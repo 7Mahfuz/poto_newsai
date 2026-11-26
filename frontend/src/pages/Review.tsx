@@ -28,6 +28,7 @@ import { CATEGORY_NAMES, categoryMeta } from '../lib/categories'
 import { useConfirm } from '../lib/confirm'
 import { ago, host, pct } from '../lib/format'
 import { alpha, inkFor } from '../lib/ink'
+import { DEFAULT_OVERLAP_THRESHOLD } from '../lib/types'
 import type { ArticleDetail, ImageCandidate, RawArticleDetail } from '../lib/types'
 
 export function Review() {
@@ -114,6 +115,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
               source={s}
               ink={inks.get(s.id)!}
               overlap={article.originality_detail?.per_source?.[String(s.id)]}
+              threshold={article.originality_detail?.threshold ?? DEFAULT_OVERLAP_THRESHOLD}
               lit={hoverSource === s.id || claimSources.includes(s.id)}
               dim={(hoverSource !== null && hoverSource !== s.id) || (hoverClaim !== null && !claimSources.includes(s.id))}
               onHover={setHoverSource}
@@ -269,6 +271,7 @@ function SourceCard({
   source,
   ink,
   overlap,
+  threshold,
   lit,
   dim,
   onHover,
@@ -276,6 +279,7 @@ function SourceCard({
   source: RawArticleDetail
   ink: string
   overlap?: { overlap: number; copied_runs: string[] }
+  threshold: number
   lit: boolean
   dim: boolean
   onHover: (id: number | null) => void
@@ -302,7 +306,7 @@ function SourceCard({
         <div className="mt-2 flex items-center justify-between font-mono text-[10px] text-faint">
           <span>{host(source.url)}</span>
           {overlap && (
-            <span className={clsx(overlap.overlap > 0.12 ? 'text-danger' : overlap.overlap > 0.05 ? 'text-accent' : 'text-success')}>
+            <span className={clsx(overlap.overlap > threshold ? 'text-danger' : overlap.overlap > threshold / 2 ? 'text-accent' : 'text-success')}>
               {pct(overlap.overlap)} wording overlap
             </span>
           )}
@@ -444,6 +448,7 @@ function Checks({ article, inks }: { article: ArticleDetail; inks: Map<number, s
     unknown: { icon: ShieldQuestion, cls: 'text-faint', label: 'Fact check not available' },
   }[verdict]
   const od = article.originality_detail
+  const threshold = od?.threshold ?? DEFAULT_OVERLAP_THRESHOLD
   return (
     <Card className="p-5">
       <Eyebrow>Checks</Eyebrow>
@@ -466,7 +471,7 @@ function Checks({ article, inks }: { article: ArticleDetail; inks: Map<number, s
                   <li key={s.id} className="flex items-center gap-2 text-xs">
                     <span className="size-2 shrink-0 rounded-full" style={{ background: inks.get(s.id) }} />
                     <span className="min-w-0 flex-1 truncate text-muted">{s.source.name}</span>
-                    <span className={clsx('font-mono', v.overlap > 0.12 ? 'text-danger' : 'text-faint')}>{pct(v.overlap)} shared</span>
+                    <span className={clsx('font-mono', v.overlap > threshold ? 'text-danger' : 'text-faint')}>{pct(v.overlap)} shared</span>
                   </li>
                 )
               })}

@@ -156,6 +156,7 @@ def generate_for_cluster(
         score, detail = originality.check(article["body_md"], source_texts)
         detail["rewritten"] = True
     detail["flagged"] = (1 - score) > s.originality_max_overlap
+    detail["threshold"] = s.originality_max_overlap  # what this draft was judged against (UI colours use it)
 
     checks = fact_check(db, article["body_md"], sources)
     candidates = image_candidates(db, article, sources)

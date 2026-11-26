@@ -119,7 +119,12 @@ export interface Originality {
   per_source: Record<string, { overlap: number; copied_runs: string[] }>
   rewritten?: boolean
   flagged?: boolean
+  /** Max allowed overlap the draft was judged against (ORIGINALITY_MAX_OVERLAP at write time). */
+  threshold?: number
 }
+
+/** Fallback for drafts written before the threshold was stored on them. */
+export const DEFAULT_OVERLAP_THRESHOLD = 0.12
 
 export interface ArticleDetail {
   id: number

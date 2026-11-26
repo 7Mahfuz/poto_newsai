@@ -36,3 +36,32 @@ services:
         sync: false
       - key: GITHUB_REPO
         sync: false
+      - key: PIPELINE_TRIGGER_TOKEN # optional: external cron calling /api/pipeline/trigger
+        sync: false
+      # Tuning: keep equal to the GitHub Actions repository variables (pipeline.yml). Leave unset for defaults.
+      - key: GEMINI_WEB_MODEL
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false
+      - key: GEMINI_EMBEDDING_MODEL
+        sync: false
+      - key: GROQ_MODEL_FAST
+        sync: false
+      - key: GROQ_MODEL_SMART
+        sync: false
+      - key: GEMINI_RPM
+        sync: false
+      - key: GROQ_RPM
+        sync: false
+      - key: MAX_ITEMS_PER_SOURCE
+        sync: false
+      - key: MAX_CLUSTERS_PER_RUN
+        sync: false
+      - key: CLUSTER_SIMILARITY
+        sync: false
+      - key: CLUSTER_WINDOW_HOURS
+        sync: false
+      - key: SINGLE_SOURCE_AFTER_HOURS
+        sync: false
+      - key: ORIGINALITY_MAX_OVERLAP
+        sync: false

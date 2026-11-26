@@ -4,7 +4,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=(".env", "../.env"), extra="ignore")
+    # env_ignore_empty: CI passes unset variables as "" (e.g. `${{ vars.MAX_ITEMS_PER_SOURCE }}`); treat
+    # those as "not set" so the default applies instead of failing to parse.
+    model_config = SettingsConfigDict(env_file=(".env", "../.env"), extra="ignore", env_ignore_empty=True)
 
     # Database (local docker Postgres, or a Supabase/Neon connection string)
     database_url: str = "postgresql+psycopg://newsai:newsai@localhost:5432/newsai"

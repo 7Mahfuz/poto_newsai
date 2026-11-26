@@ -28,7 +28,7 @@ docker compose up -d db           # Postgres + pgvector on :5432
 
 cd backend
 python -m venv .venv && .venv/Scripts/activate     # macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt                 # runtime deps (pinned) + pytest
 uvicorn app.main:app --reload --port 8000          # creates tables on start
 
 cd ../frontend
@@ -44,15 +44,21 @@ Useful commands (from `backend/`):
 | --- | --- |
 | `python -m app.worker.run_pipeline --force` | One full pipeline pass, ignoring source intervals |
 | `python scripts/seed_demo.py` / `--remove` | Add or remove a fictional demo draft (no AI keys needed) |
-| `python -m pytest -q` | Unit tests + DB integration test (skipped if the DB is down) |
+| `python -m pytest -q` | Unit + API tests (in-memory SQLite, no setup needed) |
+| `TEST_DATABASE_URL=postgresql+psycopg://newsai:newsai@localhost:5432/newsai_test python -m pytest -q` | Also runs the Postgres integration test. Create the `newsai_test` database first (`docker compose exec db createdb -U newsai newsai_test`). It never uses `DATABASE_URL`. |
 
 ## Deploy on free tiers
 
 1. **Database: Supabase.** Create a project and copy the Session pooler connection string. Change `postgresql://` to `postgresql+psycopg://` and use that as `DATABASE_URL`. Tables and the `vector` extension are created on first start.
 2. **API: Render.** New Blueprint from this repo (`render.yaml`), then set the env vars. The free plan sleeps when idle, so the first request takes ~50s. That's fine for an admin tool.
 3. **Admin UI: Vercel.** Import the `frontend/` folder and set `VITE_API_URL=https://<your-api>.onrender.com`. Add the Vercel URL to the API's `CORS_ORIGINS`.
-4. **Cron: GitHub Actions.** Add repo secrets `DATABASE_URL`, `GEMINI_API_KEYS`, `GROQ_API_KEYS` (and optional image keys). `.github/workflows/pipeline.yml` runs hourly. For the admin's **Run pipeline now** button to dispatch it, set `GITHUB_TOKEN` (fine-grained, Actions: read & write) and `GITHUB_REPO` on the API.
+4. **Cron: GitHub Actions.** Add repo secrets `DATABASE_URL`, `GEMINI_API_KEYS`, `GROQ_API_KEYS` (and optional image keys). `.github/workflows/pipeline.yml` runs hourly. Add any tuning values you changed in `.env` (models, `*_RPM`, `MAX_*`, `CLUSTER_*`, `ORIGINALITY_MAX_OVERLAP`) as repository **variables**, and the same values on Render, so the hourly worker and the API behave the same. For the admin's **Run pipeline now** button to dispatch it, set `GITHUB_TOKEN` (fine-grained, Actions: read & write) and `GITHUB_REPO` on the API.
    - Private repos get 2,000 free Action minutes per month. An hourly run of ~2–3 minutes fits; every 30 minutes may not.
+
+## Dependencies & CI
+
+- `backend/requirements.txt` pins exact versions; the hourly worker installs it on every run, so nothing upgrades by surprise. To upgrade, bump a version, run the tests, commit. Test tools are in `requirements-dev.txt`.
+- `.github/workflows/ci.yml` runs backend tests (with a throwaway Postgres) and frontend lint + typecheck + build on every push and pull request.
 
 ## Notes
 

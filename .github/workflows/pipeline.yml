@@ -34,6 +34,7 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Run pipeline
         env:
+          # Secrets: Settings > Secrets and variables > Actions > Secrets
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GEMINI_WEB_URL: ${{ secrets.GEMINI_WEB_URL }} # own Gemini web API, tried first (optional)
           GEMINI_WEB_KEY: ${{ secrets.GEMINI_WEB_KEY }}
@@ -42,4 +43,20 @@ jobs:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
           BOT_CONTACT: ${{ secrets.BOT_CONTACT }}
+          # Tuning (not secret): Settings > Secrets and variables > Actions > Variables.
+          # Keep these equal to the API's .env / Render values. Unset ones fall back to the code defaults.
+          GEMINI_WEB_MODEL: ${{ vars.GEMINI_WEB_MODEL }}
+          GEMINI_WEB_RPM: ${{ vars.GEMINI_WEB_RPM }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          GEMINI_EMBEDDING_MODEL: ${{ vars.GEMINI_EMBEDDING_MODEL }}
+          GROQ_MODEL_FAST: ${{ vars.GROQ_MODEL_FAST }}
+          GROQ_MODEL_SMART: ${{ vars.GROQ_MODEL_SMART }}
+          GEMINI_RPM: ${{ vars.GEMINI_RPM }}
+          GROQ_RPM: ${{ vars.GROQ_RPM }}
+          MAX_ITEMS_PER_SOURCE: ${{ vars.MAX_ITEMS_PER_SOURCE }}
+          MAX_CLUSTERS_PER_RUN: ${{ vars.MAX_CLUSTERS_PER_RUN }}
+          CLUSTER_SIMILARITY: ${{ vars.CLUSTER_SIMILARITY }}
+          CLUSTER_WINDOW_HOURS: ${{ vars.CLUSTER_WINDOW_HOURS }}
+          SINGLE_SOURCE_AFTER_HOURS: ${{ vars.SINGLE_SOURCE_AFTER_HOURS }}
+          ORIGINALITY_MAX_OVERLAP: ${{ vars.ORIGINALITY_MAX_OVERLAP }}
         run: python -m app.worker.run_pipeline --trigger ${{ github.event_name == 'schedule' && 'cron' || 'manual' }} ${{ inputs.force == 'true' && '--force' || '' }}

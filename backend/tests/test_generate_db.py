@@ -1,6 +1,7 @@
 """Integration test: cluster -> AI draft against the real Postgres, with a fake LLM.
 
-Skipped automatically when the database is not reachable (e.g. `docker compose up -d db` not run).
+Runs only when TEST_DATABASE_URL is set (a throwaway Postgres + pgvector, e.g. the docker compose db
+with a separate `newsai_test` database). Skipped otherwise, so it never touches DATABASE_URL.
 """
 
 import json
@@ -61,19 +62,38 @@ class ScriptedProvider:
 
 
 @pytest.fixture
-def db():
-    from app.db import SessionLocal, init_db
+def pg_db():
+    """A session on TEST_DATABASE_URL only. Never falls back to DATABASE_URL, so running the tests
+    can't write to the real (possibly hosted) database configured in .env."""
+    import os
 
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app import models  # noqa: F401
+    from app.db import Base
+    from app.services.prompts_store import seed_defaults
+
+    url = os.environ.get("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("TEST_DATABASE_URL not set (e.g. postgresql+psycopg://newsai:newsai@localhost:5432/newsai_test)")
+    engine = create_engine(url, connect_args={"connect_timeout": 5})
     try:
-        init_db()
+        with engine.begin() as conn:
+            conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        Base.metadata.create_all(engine)
     except Exception as e:  # noqa: BLE001
-        pytest.skip(f"database not reachable: {e}")
-    session = SessionLocal()
+        engine.dispose()
+        pytest.skip(f"test database not reachable: {e}")
+    session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)()
+    seed_defaults(session)
     yield session
     session.close()
+    engine.dispose()
 
 
-def test_generate_for_cluster_end_to_end(db, monkeypatch):
+def test_generate_for_cluster_end_to_end(pg_db, monkeypatch):
+    db = pg_db
     from app.models import RawArticle, Source, StoryCluster
     from app.services import writer
 
