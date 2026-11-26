@@ -18,25 +18,53 @@ import {
   X,
 } from 'lucide-react'
 import { motion } from 'motion/react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Markdown from 'react-markdown'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Button, Card, Chip, Eyebrow, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
+import { Button, Card, Chip, Eyebrow, Field, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
 import { api } from '../lib/api'
 import { CATEGORY_NAMES, categoryMeta } from '../lib/categories'
 import { useConfirm } from '../lib/confirm'
 import { ago, host, pct } from '../lib/format'
 import { alpha, inkFor } from '../lib/ink'
-import { DEFAULT_OVERLAP_THRESHOLD } from '../lib/types'
-import type { ArticleDetail, ImageCandidate, RawArticleDetail } from '../lib/types'
+import { DEFAULT_OVERLAP_THRESHOLD, reviewRisks } from '../lib/types'
+import type { ArticleDetail, ImageCandidate, RawArticleDetail, ReviewAction, ReviewRisk } from '../lib/types'
 
 export function Review() {
   const id = Number(useParams().id)
   const q = useQuery({ queryKey: ['article', id], queryFn: () => api.article(id) })
   if (q.error) return <p className="text-danger">Couldn't load this draft: {q.error.message}</p>
   if (!q.data) return <ReviewSkeleton />
-  return <ReviewDesk key={q.data.id + q.data.updated_at} article={q.data} />
+  // Keyed by id only: saving changes updated_at, and remounting on that threw away unsaved edits,
+  // notes and open panels.
+  return <ReviewDesk key={q.data.id} article={q.data} />
+}
+
+type TextDraft = { headline: string; dek: string; body_md: string; summary: string; key_points: string; tags: string }
+
+const toDraft = (a: ArticleDetail): TextDraft => ({
+  headline: a.headline,
+  dek: a.dek ?? '',
+  body_md: a.body_md,
+  summary: a.summary ?? '',
+  key_points: (a.key_points ?? []).join('\n'),
+  tags: (a.tags ?? []).join(', '),
+})
+
+const fromDraft = (d: TextDraft): Partial<ArticleDetail> => ({
+  headline: d.headline.trim(),
+  dek: d.dek.trim() || null,
+  body_md: d.body_md,
+  summary: d.summary.trim() || null,
+  key_points: d.key_points.split('\n').map((k) => k.trim()).filter(Boolean),
+  tags: d.tags.split(',').map((t) => t.trim().replace(/^#/, '')).filter(Boolean),
+})
+
+const RISK_TEXT: Record<ReviewRisk, string> = {
+  fact_check_failed: 'The fact check found claims that are unsupported or contradict the sources.',
+  fact_check_stale: 'The text was edited after the fact check ran, so its result may no longer be accurate.',
+  too_close_to_source: 'The wording is too close to one of the source articles.',
 }
 
 function ReviewDesk({ article }: { article: ArticleDetail }) {
@@ -45,7 +73,20 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
   const [hoverSource, setHoverSource] = useState<number | null>(null)
   const [hoverClaim, setHoverClaim] = useState<number | null>(null)
   const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState({ headline: article.headline, dek: article.dek ?? '', body_md: article.body_md })
+  const [draft, setDraft] = useState<TextDraft>(() => toDraft(article))
+  const dirty = editing && JSON.stringify(draft) !== JSON.stringify(toDraft(article))
+  const startEditing = () => {
+    setDraft(toDraft(article)) // always start from the latest saved text
+    setEditing(true)
+  }
+
+  // Warn before closing the tab or reloading with unsaved edits.
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
 
   // Each source gets an ink by its position; claims reference sources by raw-article id.
   const inks = useMemo(() => new Map(article.sources.map((s, i) => [s.id, inkFor(i)])), [article.sources])
@@ -53,22 +94,41 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
 
   const refresh = (data: ArticleDetail) => {
     qc.setQueryData(['article', data.id], data)
-    qc.invalidateQueries({ queryKey: ['articles'] })
-    qc.invalidateQueries({ queryKey: ['article-counts'] })
-    qc.invalidateQueries({ queryKey: ['dashboard'] })
+    for (const key of ['articles', 'article-counts', 'dashboard', 'stories']) qc.invalidateQueries({ queryKey: [key] })
   }
+  // Small field changes (topic, image, rating, notes): stay in edit mode if the editor is in it.
   const save = useMutation({
     mutationFn: (body: Partial<ArticleDetail>) => api.updateArticle(article.id, body),
     onSuccess: (d) => {
       refresh(d)
       toast.success('Changes saved')
-      setEditing(false)
     },
     onError: (e: Error) => toast.error("Changes weren't saved", { description: e.message }),
   })
+  const saveText = useMutation({
+    mutationFn: (body: Partial<ArticleDetail>) => api.updateArticle(article.id, body),
+    onSuccess: (d) => {
+      refresh(d)
+      setEditing(false)
+      if (d.fact_check?.stale) toast.success('Text saved', { description: 'Wording was re-checked. Re-run the fact check before approving.' })
+      else toast.success('Text saved')
+    },
+    onError: (e: Error) => toast.error("Text wasn't saved", { description: e.message }),
+  })
+  const recheck = useMutation({
+    mutationFn: () => api.recheck(article.id),
+    onSuccess: (d) => {
+      refresh(d)
+      const v = d.fact_check?.verdict
+      if (v === 'pass') toast.success('Checks passed', { description: 'Every claim traced to a source.' })
+      else if (v === 'unknown') toast.warning('Fact check unavailable', { description: d.fact_check?.notes })
+      else toast.warning('Checks finished with warnings', { description: 'See the Checks panel.' })
+    },
+    onError: (e: Error) => toast.error("Checks didn't run", { description: e.message }),
+  })
   const review = useMutation({
-    mutationFn: (action: 'approve' | 'reject' | 'publish' | 'reopen') => api.review(article.id, action),
-    onSuccess: (d, action) => {
+    mutationFn: ({ action, override }: { action: ReviewAction; override?: boolean }) => api.review(article.id, action, { override }),
+    onSuccess: (d, { action }) => {
       refresh(d)
       const label = { approve: 'Approved', reject: 'Rejected', publish: 'Marked as published', reopen: 'Moved back to review' }[action]
       toast.success(label, { description: d.headline })
@@ -76,6 +136,24 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
     onError: (e: Error) => toast.error("Status didn't change", { description: e.message }),
   })
   const confirm = useConfirm()
+  const decide = async (action: ReviewAction) => {
+    const risks = action === 'approve' || action === 'publish' ? reviewRisks(article) : []
+    if (!risks.length) return review.mutate({ action })
+    const verb = action === 'approve' ? 'Approve' : 'Publish'
+    const ok = await confirm({
+      tone: 'danger',
+      title: `${verb} with open warnings?`,
+      body: (
+        <>
+          <ul className="list-disc space-y-1 pl-5">{risks.map((r) => <li key={r}>{RISK_TEXT[r]}</li>)}</ul>
+          <p>If you continue, the override is recorded on this article.</p>
+        </>
+      ),
+      confirmLabel: `${verb} anyway`,
+      alternative: risks.includes('fact_check_stale') ? { label: 'Re-run checks first', onSelect: () => recheck.mutate() } : undefined,
+    })
+    if (ok) review.mutate({ action, override: true })
+  }
   const remove = useMutation({
     mutationFn: () => api.deleteArticle(article.id),
     onSuccess: () => {
@@ -145,24 +223,58 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
             <div className="flex items-center justify-between gap-3">
               <TopicPicker value={article.category} onChange={(category) => save.mutate({ category })} />
               {!editing ? (
-                <Button size="sm" variant="ghost" icon={<Pencil className="size-3.5" />} onClick={() => setEditing(true)}>
+                <Button size="sm" variant="ghost" icon={<Pencil className="size-3.5" />} onClick={startEditing}>
                   Edit text
                 </Button>
               ) : (
-                <div className="flex gap-2">
-                  <Button size="sm" variant="ghost" onClick={() => { setEditing(false); setDraft({ headline: article.headline, dek: article.dek ?? '', body_md: article.body_md }) }}>
+                <div className="flex items-center gap-2">
+                  {dirty && <span className="hidden text-xs text-accent sm:inline">Unsaved changes</span>}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={async () => {
+                      if (dirty && !(await confirm({ title: 'Discard your edits?', body: <p>Your changes to this draft haven't been saved.</p>, confirmLabel: 'Discard edits', cancelLabel: 'Keep editing', tone: 'danger' }))) return
+                      setEditing(false)
+                    }}
+                  >
                     Cancel
                   </Button>
-                  <Button size="sm" variant="primary" loading={save.isPending} onClick={() => save.mutate(draft)}>Save changes</Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    loading={saveText.isPending}
+                    disabled={!dirty || !draft.headline.trim() || !draft.body_md.trim()}
+                    title={!draft.headline.trim() || !draft.body_md.trim() ? 'Headline and body are required' : undefined}
+                    onClick={() => saveText.mutate(fromDraft(draft))}
+                  >
+                    Save changes
+                  </Button>
                 </div>
               )}
             </div>
 
             {editing ? (
-              <div className="mt-4 space-y-3">
-                <Input value={draft.headline} onChange={(e) => setDraft({ ...draft, headline: e.target.value })} className="display h-auto py-2 text-2xl font-bold" aria-label="Headline" />
-                <Input value={draft.dek} onChange={(e) => setDraft({ ...draft, dek: e.target.value })} placeholder="Subheadline" aria-label="Subheadline" />
-                <Textarea value={draft.body_md} onChange={(e) => setDraft({ ...draft, body_md: e.target.value })} rows={22} className="font-serif text-[17px]" aria-label="Article body (Markdown)" />
+              <div className="mt-4 space-y-4">
+                <Field label="Headline">
+                  <Input value={draft.headline} onChange={(e) => setDraft({ ...draft, headline: e.target.value })} className="display h-auto py-2 text-2xl font-bold" maxLength={480} />
+                </Field>
+                <Field label="Subheadline">
+                  <Input value={draft.dek} onChange={(e) => setDraft({ ...draft, dek: e.target.value })} placeholder="One sentence under the headline" />
+                </Field>
+                <Field label="Body" hint="Markdown: blank line between paragraphs, ## for subheads. Saving re-checks the wording against the sources.">
+                  <Textarea value={draft.body_md} onChange={(e) => setDraft({ ...draft, body_md: e.target.value })} rows={22} className="font-serif text-[17px]" />
+                </Field>
+                <Field label="Summary">
+                  <Textarea value={draft.summary} onChange={(e) => setDraft({ ...draft, summary: e.target.value })} rows={3} placeholder="2–3 sentences" />
+                </Field>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Key points" hint="One per line">
+                    <Textarea value={draft.key_points} onChange={(e) => setDraft({ ...draft, key_points: e.target.value })} rows={5} />
+                  </Field>
+                  <Field label="Tags" hint="Comma-separated">
+                    <Input value={draft.tags} onChange={(e) => setDraft({ ...draft, tags: e.target.value })} placeholder="congress, budget" />
+                  </Field>
+                </div>
               </div>
             ) : (
               <>
@@ -211,7 +323,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
 
         {/* RIGHT: desk notes and decisions */}
         <aside className="space-y-4">
-          <Decision article={article} pending={review.isPending} deleting={remove.isPending} onReview={(a) => review.mutate(a)} onDelete={async () => {
+          <Decision article={article} pending={review.isPending} deleting={remove.isPending} lockedReason={editing ? 'Save or cancel your text edits first.' : undefined} onReview={decide} onDelete={async () => {
             const ok = await confirm({
               tone: 'danger',
               title: 'Delete this draft?',
@@ -220,8 +332,8 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
             })
             if (ok) remove.mutate()
           }} />
-          <Regenerate article={article} onDone={refresh} />
-          <Checks article={article} inks={inks} />
+          <Regenerate article={article} onDone={refresh} editing={editing} onReopen={() => decide('reopen')} />
+          <Checks article={article} inks={inks} onRecheck={() => recheck.mutate()} rechecking={recheck.isPending} />
           <Card className="p-5">
             <Eyebrow>Summary</Eyebrow>
             <p className="mt-2 text-sm leading-relaxed text-muted">{article.summary}</p>
@@ -347,26 +459,53 @@ function SourceCard({
   )
 }
 
-function Decision({ article, pending, deleting, onReview, onDelete }: { article: ArticleDetail; pending: boolean; deleting: boolean; onReview: (a: 'approve' | 'reject' | 'publish' | 'reopen') => void; onDelete: () => void }) {
+function Decision({
+  article,
+  pending,
+  deleting,
+  lockedReason,
+  onReview,
+  onDelete,
+}: {
+  article: ArticleDetail
+  pending: boolean
+  deleting: boolean
+  /** Set while something (e.g. unsaved text edits) must be finished before deciding. */
+  lockedReason?: string
+  onReview: (a: ReviewAction) => void
+  onDelete: () => void
+}) {
+  const risks = reviewRisks(article)
+  const locked = Boolean(lockedReason)
   return (
     <Card className="p-5">
       <Eyebrow>Decision</Eyebrow>
       {article.status === 'draft' && (
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <Button variant="success" loading={pending} icon={<Check className="size-4" />} onClick={() => onReview('approve')}>Approve</Button>
-          <Button variant="danger" disabled={pending} icon={<X className="size-4" />} onClick={() => onReview('reject')}>Reject</Button>
+          <Button variant="success" loading={pending} disabled={locked} icon={<Check className="size-4" />} onClick={() => onReview('approve')}>Approve</Button>
+          <Button variant="danger" disabled={pending || locked} icon={<X className="size-4" />} onClick={() => onReview('reject')}>Reject</Button>
         </div>
       )}
       {article.status === 'approved' && (
         <div className="mt-3 space-y-2">
-          <Button variant="primary" className="w-full" loading={pending} onClick={() => onReview('publish')}>Mark as published</Button>
-          <Button variant="ghost" className="w-full" size="sm" onClick={() => onReview('reopen')}>Move back to review</Button>
+          <Button variant="primary" className="w-full" loading={pending} disabled={locked} onClick={() => onReview('publish')}>Mark as published</Button>
+          <Button variant="ghost" className="w-full" size="sm" disabled={pending || locked} onClick={() => onReview('reopen')}>Move back to review</Button>
         </div>
       )}
       {(article.status === 'rejected' || article.status === 'published') && (
         <div className="mt-3">
-          <Button variant="outline" className="w-full" loading={pending} onClick={() => onReview('reopen')}>Move back to review</Button>
+          <Button variant="outline" className="w-full" loading={pending} disabled={locked} onClick={() => onReview('reopen')}>Move back to review</Button>
         </div>
+      )}
+      {lockedReason ? (
+        <p className="mt-2 text-xs text-faint">{lockedReason}</p>
+      ) : (
+        risks.length > 0 && (article.status === 'draft' || article.status === 'approved') && (
+          <p className="mt-2 flex items-start gap-1.5 text-xs text-accent">
+            <ShieldAlert className="mt-px size-3.5 shrink-0" />
+            {risks.length === 1 ? '1 open warning' : `${risks.length} open warnings`} in Checks. You will be asked to confirm.
+          </p>
+        )
       )}
       <div className="mt-3 flex items-center justify-between border-t border-line-soft pt-3">
         <div className="flex gap-1">
@@ -407,7 +546,17 @@ function ExportButton({ id, format }: { id: number; format: 'md' | 'json' }) {
   )
 }
 
-function Regenerate({ article, onDone }: { article: ArticleDetail; onDone: (d: ArticleDetail) => void }) {
+function Regenerate({
+  article,
+  onDone,
+  editing,
+  onReopen,
+}: {
+  article: ArticleDetail
+  onDone: (d: ArticleDetail) => void
+  editing: boolean
+  onReopen: () => void
+}) {
   const [tone, setTone] = useState('neutral')
   const [note, setNote] = useState('')
   const regen = useMutation({
@@ -418,26 +567,49 @@ function Regenerate({ article, onDone }: { article: ArticleDetail; onDone: (d: A
     },
     onError: (e: Error) => toast.error("Draft wasn't rewritten", { description: e.message }),
   })
+  const signedOff = article.status === 'approved' || article.status === 'published'
   return (
     <Card className="p-5">
       <Eyebrow>Rewrite with AI</Eyebrow>
-      <div className="mt-3 space-y-2">
-        <Select value={tone} onChange={(e) => setTone(e.target.value)} aria-label="Style">
-          <option value="neutral">Neutral news story</option>
-          <option value="explanatory">Explainer (why it matters)</option>
-          <option value="brief">Brief (250–350 words)</option>
-          <option value="detailed">Detailed (600–800 words)</option>
-        </Select>
-        <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note to the writer (optional)" maxLength={500} />
-        <Button className="w-full" loading={regen.isPending} icon={<RefreshCw className="size-4" />} onClick={() => regen.mutate()}>
-          {regen.isPending ? 'Rewriting…' : 'Rewrite draft'}
-        </Button>
-      </div>
+      {signedOff ? (
+        <div className="mt-3 space-y-3">
+          <p className="text-sm text-muted">
+            This article is {article.status}. Rewriting replaces its text, so move it back to review first.
+          </p>
+          <Button variant="outline" size="sm" className="w-full" onClick={onReopen}>Move back to review</Button>
+        </div>
+      ) : (
+        <div className="mt-3 space-y-2">
+          <Select value={tone} onChange={(e) => setTone(e.target.value)} aria-label="Style" disabled={regen.isPending}>
+            <option value="neutral">Neutral news story</option>
+            <option value="explanatory">Explainer (why it matters)</option>
+            <option value="brief">Brief (250–350 words)</option>
+            <option value="detailed">Detailed (600–800 words)</option>
+          </Select>
+          <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note to the writer (optional)" maxLength={500} disabled={regen.isPending} />
+          <Button className="w-full" loading={regen.isPending} disabled={editing} icon={<RefreshCw className="size-4" />} onClick={() => regen.mutate()}>
+            {regen.isPending ? 'Rewriting… (up to a minute)' : 'Rewrite draft'}
+          </Button>
+          <p className="text-xs text-faint">
+            {editing ? 'Save or cancel your text edits first.' : 'Replaces the current text and re-runs every check. Manual edits are not kept.'}
+          </p>
+        </div>
+      )}
     </Card>
   )
 }
 
-function Checks({ article, inks }: { article: ArticleDetail; inks: Map<number, string> }) {
+function Checks({
+  article,
+  inks,
+  onRecheck,
+  rechecking,
+}: {
+  article: ArticleDetail
+  inks: Map<number, string>
+  onRecheck: () => void
+  rechecking: boolean
+}) {
   const sources = article.sources
   const fc = article.fact_check
   const verdict = fc?.verdict ?? 'unknown'
@@ -451,7 +623,19 @@ function Checks({ article, inks }: { article: ArticleDetail; inks: Map<number, s
   const threshold = od?.threshold ?? DEFAULT_OVERLAP_THRESHOLD
   return (
     <Card className="p-5">
-      <Eyebrow>Checks</Eyebrow>
+      <div className="flex items-center justify-between">
+        <Eyebrow>Checks</Eyebrow>
+        <Button size="sm" variant="ghost" loading={rechecking} icon={<RefreshCw className="size-3.5" />} onClick={onRecheck} title="Re-run the wording check and the AI fact check on the current text">
+          {rechecking ? 'Checking…' : 'Re-run'}
+        </Button>
+      </div>
+      {fc?.stale && (
+        <div className="mt-3 rounded-lg border border-accent/30 bg-accent/10 p-3 text-xs leading-relaxed">
+          <p className="font-medium text-ink">Text changed since the fact check</p>
+          <p className="mt-0.5 text-muted">The result below describes the earlier text. Re-run the checks before approving.</p>
+          <Button size="sm" variant="primary" className="mt-2" loading={rechecking} onClick={onRecheck}>Re-run checks now</Button>
+        </div>
+      )}
       <div className="mt-3 space-y-4">
         <div>
           <div className="flex items-center justify-between">
@@ -461,6 +645,7 @@ function Checks({ article, inks }: { article: ArticleDetail; inks: Map<number, s
           <p className="mt-1 text-xs text-faint">
             {od?.flagged ? 'Too close to a source. Rewrite before approving.' : 'No long passages copied from any source.'}
             {od?.rewritten && ' Auto-rewritten once by the originality check.'}
+            {od?.edited && ' Re-scored after your edit.'}
           </p>
           {od?.per_source && (
             <ul className="mt-3 space-y-1.5">

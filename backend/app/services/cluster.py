@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
 from app.models import RawArticle, StoryCluster
@@ -76,14 +76,35 @@ def cluster_new_articles(db: Session) -> dict:
     return {"clustered": len(pending), "new_clusters": new_clusters, "embeddings": provider}
 
 
+# A failed story is retried at most hourly, and only while it is this young. Without a bound, a story
+# that always fails (e.g. the writer keeps returning an empty body) used LLM quota every hour forever.
+FAILED_RETRY_WINDOW = timedelta(hours=12)
+
+
 def mark_ready_clusters(db: Session) -> list[StoryCluster]:
-    """A cluster is ready when >= 2 outlets cover it, or one outlet's story has aged past the wait."""
+    """A cluster is ready when >= 2 outlets cover it, or one outlet's story has aged past the wait.
+
+    Only stories inside the clustering window are considered: older ones can no longer gain coverage,
+    and re-scanning them every run grew without bound."""
     s = get_settings()
     now = datetime.now(timezone.utc)
     ready: list[StoryCluster] = []
-    retry_failed = (StoryCluster.status == "failed") & (StoryCluster.updated_at < now - timedelta(hours=1))
-    candidates = select(StoryCluster).where(StoryCluster.status.in_(["collecting", "ready"]) | retry_failed)
+    retry_failed = (
+        (StoryCluster.status == "failed")
+        & (StoryCluster.updated_at < now - timedelta(hours=1))
+        & (StoryCluster.first_seen >= now - FAILED_RETRY_WINDOW)
+    )
+    open_recent = StoryCluster.status.in_(["collecting", "ready"]) & (
+        StoryCluster.first_seen >= now - timedelta(hours=s.cluster_window_hours)
+    )
+    candidates = (
+        select(StoryCluster)
+        .where(open_recent | retry_failed)
+        .options(selectinload(StoryCluster.articles), selectinload(StoryCluster.generated))
+    )
     for c in db.scalars(candidates):
+        if c.generated:  # already has a draft (e.g. written by hand from Stories while a run was going)
+            continue
         outlets = {a.source_id for a in c.articles if a.text}
         # Need at least one full article; feed summaries alone are too thin to write from.
         if not outlets or not any(len(a.text or "") >= FULL_TEXT_CHARS for a in c.articles):

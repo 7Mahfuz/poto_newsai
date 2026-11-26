@@ -169,6 +169,9 @@ class ArticlePatch(BaseModel):
 class ReviewIn(BaseModel):
     action: Literal["approve", "reject", "publish", "reopen"]
     notes: str | None = None
+    # Approve/publish a draft that still has check warnings (failed or stale fact check, too close to a
+    # source). The override is recorded on the article.
+    override: bool = False
 
 
 class RegenerateIn(BaseModel):

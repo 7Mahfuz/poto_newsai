@@ -11,7 +11,8 @@ from app.models import GeneratedArticle, RawArticle, StoryCluster
 from app.schemas import ArticleCard, ArticleDetail, ArticlePatch, RegenerateIn, ReviewIn
 from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
-from app.services.writer import generate_for_cluster, slugify
+from app.services import editorial
+from app.services.writer import fact_check, generate_for_cluster, slugify
 
 router = APIRouter(prefix="/api/articles", tags=["articles"], dependencies=[Depends(require_admin)])
 
@@ -99,17 +100,35 @@ def update_article(article_id: int, body: ArticlePatch, db: Session = Depends(ge
     if "category" in data:
         if data["category"] not in CATEGORIES:
             raise HTTPException(422, f"Unknown topic. Use one of: {', '.join(CATEGORIES)}")
+    body_changed = "body_md" in data and data["body_md"] != a.body_md
     for k, v in data.items():
         setattr(a, k, v)
     if "headline" in data:
         a.slug = slugify(a.headline)
+    if body_changed:
+        # The automatic checks described the old text: re-score wording now (no LLM), and mark the
+        # fact check as stale until the editor re-runs it.
+        editorial.recheck_originality(a)
+        editorial.mark_fact_check_stale(a)
     db.commit()
     return _get(db, article_id)
 
 
 @router.post("/{article_id}/review", response_model=ArticleDetail)
-def review_article(article_id: int, body: ReviewIn, db: Session = Depends(get_db)):
+def review_article(
+    article_id: int, body: ReviewIn, db: Session = Depends(get_db), editor: str = Depends(require_admin)
+):
     a = _get(db, article_id)
+    if body.action == "publish" and a.status != "approved":
+        raise HTTPException(409, "Approve this draft before marking it as published.")
+    if body.action in ("approve", "publish"):
+        risks = editorial.review_risks(a)
+        if risks and not body.override:
+            raise HTTPException(
+                409, "This draft has unresolved check warnings (" + ", ".join(risks) + "). Confirm to override."
+            )
+        if risks:
+            editorial.record_override(a, body.action, risks, editor)
     a.status = {"approve": "approved", "reject": "rejected", "publish": "published", "reopen": "draft"}[body.action]
     a.reviewed_at = None if body.action == "reopen" else datetime.now(timezone.utc)
     if body.notes is not None:
@@ -121,6 +140,8 @@ def review_article(article_id: int, body: ReviewIn, db: Session = Depends(get_db
 @router.post("/{article_id}/regenerate", response_model=ArticleDetail)
 def regenerate_article(article_id: int, body: RegenerateIn, db: Session = Depends(get_db)):
     a = _get(db, article_id)
+    if a.status in ("approved", "published"):
+        raise HTTPException(409, f"This article is {a.status}. Move it back to review before rewriting it.")
     cluster = db.get(StoryCluster, a.cluster_id) if a.cluster_id else None
     if cluster is None:
         raise HTTPException(409, "The story cluster for this article no longer exists")
@@ -129,6 +150,16 @@ def regenerate_article(article_id: int, body: RegenerateIn, db: Session = Depend
         generate_for_cluster(db, cluster, style_note=note, existing=a)
     except LLMError as e:
         raise HTTPException(503, str(e)) from e
+    return _get(db, article_id)
+
+
+@router.post("/{article_id}/recheck", response_model=ArticleDetail)
+def recheck_article(article_id: int, db: Session = Depends(get_db)):
+    """Re-run the wording check and the AI fact check on the current text (e.g. after manual edits)."""
+    a = _get(db, article_id)
+    editorial.recheck_originality(a)
+    a.fact_check = {**fact_check(db, a.body_md, list(a.sources)), "overrides": (a.fact_check or {}).get("overrides") or []}
+    db.commit()
     return _get(db, article_id)
 
 

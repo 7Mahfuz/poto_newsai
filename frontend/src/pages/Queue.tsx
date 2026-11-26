@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { LayoutGrid, Newspaper, Search, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { LayoutGrid, Newspaper, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -24,20 +24,37 @@ export function Queue() {
   const [params, setParams] = useSearchParams()
   const status = (params.get('status') ?? 'draft') as ArticleStatus | ''
   const category = params.get('category') ?? ''
-  const page = Number(params.get('page') ?? 1)
-  const [search, setSearch] = useState(params.get('q') ?? '')
-  const [q, setQ] = useState(search)
+  const page = Math.max(1, Number(params.get('page') ?? 1) || 1)
+  // The URL is the source of truth for the search (shareable, survives back/forward); the input is
+  // debounced into it. A new search starts again from page 1.
+  const q = params.get('q') ?? ''
+  const [search, setSearch] = useState(q)
   useEffect(() => {
-    const t = setTimeout(() => setQ(search), 300)
+    const next = search.trim()
+    if (next === q) return
+    const t = setTimeout(() => {
+      setParams(
+        (prev) => {
+          const p = new URLSearchParams(prev)
+          if (next) p.set('q', next)
+          else p.delete('q')
+          p.delete('page')
+          return p
+        },
+        { replace: true },
+      )
+    }, 300)
     return () => clearTimeout(t)
-  }, [search])
+  }, [search, q, setParams])
 
   const go = (next: { status?: string; category?: string; page?: number }) => {
     const p: Record<string, string> = { status: next.status ?? status }
     const c = next.category ?? category
     if (c) p.category = c
+    if (q) p.q = q
     if (next.page && next.page > 1) p.page = String(next.page)
     setParams(p)
+    if (next.page) window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const list = useQuery({
@@ -77,7 +94,25 @@ export function Queue() {
         </div>
         <div className="relative w-full sm:w-72">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search headlines" className="pl-9" />
+          <Input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setSearch('')}
+            placeholder="Search headlines and summaries"
+            aria-label="Search drafts"
+            className="pl-9 pr-9"
+          />
+          {search && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setSearch('')}
+              className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md text-faint hover:bg-panel-2 hover:text-ink"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
         </div>
       </div>
 

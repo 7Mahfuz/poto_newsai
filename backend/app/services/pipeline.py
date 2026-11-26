@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -151,6 +151,9 @@ def step_generate(db: Session, run_errors: list, limit: int) -> dict:
         run_errors.append({"step": "generate", "error": "No AI keys configured (GEMINI_WEB_KEY / GEMINI_API_KEY / GROQ_API_KEY). Stories are waiting."})
         return stats
     for cluster in ready[:limit]:
+        db.refresh(cluster)
+        if cluster.status != "ready" or cluster.generated:
+            continue  # written or ignored by an editor since this run picked it
         try:
             generate_for_cluster(db, cluster)
             stats["generated"] += 1
@@ -164,7 +167,16 @@ def step_generate(db: Session, run_errors: list, limit: int) -> dict:
     return stats
 
 
+# Any constant: identifies the "start a pipeline run" critical section across processes.
+RUN_LOCK_KEY = 0x4E657773  # "News"
+
+
 def start_run(db: Session, trigger: str) -> PipelineRun:
+    """Create a run unless one is in progress. On Postgres the check-then-insert is serialized with a
+    transaction-scoped advisory lock, so the hourly Action, "Run now" and an external cron can't both
+    start a run at the same moment (which could write two drafts for one story)."""
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": RUN_LOCK_KEY})
     running = db.scalar(select(PipelineRun).where(PipelineRun.status == "running").order_by(PipelineRun.id.desc()).limit(1))
     if running and _now() - running.started_at < STALE_RUN:
         raise AlreadyRunning(f"Run #{running.id} is still in progress")

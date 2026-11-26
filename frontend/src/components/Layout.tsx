@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { clsx } from 'clsx'
 import { Layers, LayoutDashboard, LogOut, Menu, Newspaper, Rss, Search, Settings, X } from 'lucide-react'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
 import { CommandPalette } from './CommandPalette'
+import { ErrorBoundary } from './ErrorBoundary'
+import { Skeleton } from './ui'
 import { ThemeToggle } from './ThemeToggle'
 
 const NAV = [
@@ -93,7 +95,11 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
           <ThemeToggle className="ml-auto shrink-0" />
         </header>
         <main key={location.pathname} className="mx-auto w-full max-w-[1480px] flex-1 px-4 py-8 sm:px-8">
-          <Outlet />
+          <ErrorBoundary>
+            <Suspense fallback={<PageLoading />}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
       <CommandPalette open={palette} setOpen={setPalette} />
@@ -114,6 +120,18 @@ function Brand({ compact }: { compact?: boolean }) {
           <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-faint">Editor's desk</div>
         </div>
       )}
+    </div>
+  )
+}
+
+function PageLoading() {
+  return (
+    <div aria-busy="true" aria-label="Loading page" className="space-y-4">
+      <Skeleton className="h-10 w-64" />
+      <Skeleton className="h-5 w-96 max-w-full" />
+      <div className="grid gap-3 pt-4 sm:grid-cols-2 xl:grid-cols-3">
+        {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-32" />)}
+      </div>
     </div>
   )
 }

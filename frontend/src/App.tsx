@@ -1,15 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { lazy, useEffect, useState } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { auth } from './lib/api'
-import { Dashboard } from './pages/Dashboard'
 import { Login } from './pages/Login'
-import { Queue } from './pages/Queue'
-import { Review } from './pages/Review'
-import { Settings } from './pages/Settings'
-import { Sources } from './pages/Sources'
-import { Stories } from './pages/Stories'
+
+// Each page is its own chunk, so the first load only downloads the page being opened.
+const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })))
+const Queue = lazy(() => import('./pages/Queue').then((m) => ({ default: m.Queue })))
+const Review = lazy(() => import('./pages/Review').then((m) => ({ default: m.Review })))
+const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })))
+const Sources = lazy(() => import('./pages/Sources').then((m) => ({ default: m.Sources })))
+const Stories = lazy(() => import('./pages/Stories').then((m) => ({ default: m.Stories })))
 
 export default function App() {
   const qc = useQueryClient()

@@ -20,6 +20,8 @@ export function Dashboard() {
     queryFn: api.dashboard,
     refetchInterval: (query) => (query.state.data?.runs[0]?.status === 'running' ? 3000 : 30_000),
   })
+  // Computed once per visit (a render-time `new Date()` is impure and blocks React Compiler optimizations).
+  const [today] = useState(() => new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }))
   if (q.isLoading || !q.data) return <DashboardSkeleton error={q.error?.message} />
   const d = q.data
   const latest = d.runs[0]
@@ -30,7 +32,7 @@ export function Dashboard() {
       <section className="flex flex-wrap items-end justify-between gap-6 pb-2">
         <div>
           <Eyebrow>
-            {new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · Editor's desk
+            {today} · Editor's desk
           </Eyebrow>
           <motion.h1
             initial={{ opacity: 0, y: 12 }}

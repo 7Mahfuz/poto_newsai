@@ -112,6 +112,22 @@ export interface FactCheck {
   unsupported: { claim: string; reason: string }[]
   notes?: string
   model?: string
+  /** The text was edited after this check ran. */
+  stale?: boolean
+  overrides?: { action: string; risks: ReviewRisk[]; by: string; at: string }[]
+}
+
+export type ReviewAction = 'approve' | 'reject' | 'publish' | 'reopen'
+
+/** Mirrors backend app/services/editorial.py review_risks(). */
+export type ReviewRisk = 'fact_check_failed' | 'fact_check_stale' | 'too_close_to_source'
+
+export function reviewRisks(a: { fact_check: FactCheck | null; originality_detail: Originality | null }): ReviewRisk[] {
+  const risks: ReviewRisk[] = []
+  if (a.fact_check?.verdict === 'fail') risks.push('fact_check_failed')
+  if (a.fact_check?.stale) risks.push('fact_check_stale')
+  if (a.originality_detail?.flagged) risks.push('too_close_to_source')
+  return risks
 }
 
 export interface Originality {
@@ -121,6 +137,8 @@ export interface Originality {
   flagged?: boolean
   /** Max allowed overlap the draft was judged against (ORIGINALITY_MAX_OVERLAP at write time). */
   threshold?: number
+  /** Re-scored after an editor changed the text. */
+  edited?: boolean
 }
 
 /** Fallback for drafts written before the threshold was stored on them. */

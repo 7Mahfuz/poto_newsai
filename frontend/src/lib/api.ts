@@ -6,6 +6,7 @@ import type {
   Dashboard,
   Prompt,
   RawArticleDetail,
+  ReviewAction,
   Run,
   Source,
   SourceInput,
@@ -97,8 +98,9 @@ export const api = {
   article: (id: number) => request<ArticleDetail>(`/api/articles/${id}`),
   updateArticle: (id: number, body: Partial<ArticleDetail>) =>
     request<ArticleDetail>(`/api/articles/${id}`, { method: 'PATCH', body: json(body) }),
-  review: (id: number, action: 'approve' | 'reject' | 'publish' | 'reopen', notes?: string) =>
-    request<ArticleDetail>(`/api/articles/${id}/review`, { method: 'POST', body: json({ action, notes }) }),
+  review: (id: number, action: ReviewAction, opts: { notes?: string; override?: boolean } = {}) =>
+    request<ArticleDetail>(`/api/articles/${id}/review`, { method: 'POST', body: json({ action, ...opts }) }),
+  recheck: (id: number) => request<ArticleDetail>(`/api/articles/${id}/recheck`, { method: 'POST' }),
   regenerate: (id: number, tone: string, note?: string) =>
     request<ArticleDetail>(`/api/articles/${id}/regenerate`, { method: 'POST', body: json({ tone, note }) }),
   deleteArticle: (id: number) => request<void>(`/api/articles/${id}`, { method: 'DELETE' }),

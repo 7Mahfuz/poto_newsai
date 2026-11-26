@@ -72,9 +72,21 @@ function StoryRow({ c }: { c: Cluster }) {
   })
   const ignore = useMutation({
     mutationFn: () => api.ignoreStory(c.id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['stories'] }),
+    onSuccess: (updated) => {
+      qc.invalidateQueries({ queryKey: ['stories'] })
+      if (updated.status === 'ignored')
+        toast('Story ignored', {
+          description: c.title,
+          action: { label: 'Undo', onClick: () => api.ignoreStory(c.id).then(() => qc.invalidateQueries({ queryKey: ['stories'] })) },
+        })
+      else toast.success('Story restored', { description: c.title })
+    },
+    onError: (e: Error) => toast.error("Story wasn't updated", { description: e.message }),
   })
   const multi = c.outlets.length >= 2
+  // A deleted draft leaves the story marked "generated" so the pipeline won't silently rewrite it.
+  const draftDeleted = c.status === 'generated' && !c.generated_id
+  const statusLabel = draftDeleted ? 'Draft deleted' : STATUS_LABEL[c.status] ?? c.status
 
   return (
     <Card className={clsx('transition-colors', c.status === 'ignored' && 'opacity-50')}>
@@ -95,7 +107,7 @@ function StoryRow({ c }: { c: Cluster }) {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Eyebrow className={clsx(c.status === 'ready' && 'text-success', c.status === 'failed' && 'text-danger')}>{STATUS_LABEL[c.status] ?? c.status}</Eyebrow>
+          <Eyebrow className={clsx(c.status === 'ready' && 'text-success', c.status === 'failed' && 'text-danger')}>{statusLabel}</Eyebrow>
           {c.generated_id ? (
             <Link to={`/review/${c.generated_id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] hover:border-faint">
               Open draft <ArrowUpRight className="size-3.5" />

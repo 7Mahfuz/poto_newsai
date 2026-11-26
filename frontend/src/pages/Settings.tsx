@@ -50,7 +50,7 @@ export function Settings() {
               {config.data &&
                 Object.entries({
                   gemini_web: `Gemini web API (first choice) · ${config.data.models.gemini_web ?? 'gemini'}`,
-                  gemini: `Gemini ·${keysLabel(config.data.key_counts.gemini)} · ${config.data.models.gemini}`,
+                  gemini: `Gemini · ${keysLabel(config.data.key_counts.gemini)} · ${config.data.models.gemini}`,
                   groq: `Groq · ${keysLabel(config.data.key_counts.groq)} · ${config.data.models.groq_smart}`,
                   pexels: 'Pexels images',
                   unsplash: 'Unsplash images',
@@ -79,7 +79,7 @@ export function Settings() {
               <p className="mt-1 text-xs text-faint">Since the API started. A key that hits a rate limit rests, and the next one takes over.</p>
               {Object.entries(config.data.key_usage).filter(([, keys]) => keys.length).map(([provider, keys]) => (
                 <div key={provider} className="mt-4">
-                  <p className="text-sm capitalize">{provider}</p>
+                  <p className="text-sm">{PROVIDER_NAME[provider] ?? provider}</p>
                   <ul className="mt-1.5 space-y-1 font-mono text-[11px]">
                     {keys.map((k) => (
                       <li key={k.key} className="flex items-center gap-3 text-muted">
@@ -114,6 +114,8 @@ export function Settings() {
     </div>
   )
 }
+
+const PROVIDER_NAME: Record<string, string> = { gemini_web: 'Gemini web API', gemini: 'Gemini', groq: 'Groq' }
 
 function keysLabel(n: number) {
   return n === 0 ? 'no keys' : n === 1 ? '1 key' : `${n} keys`
