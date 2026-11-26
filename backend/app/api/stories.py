@@ -58,9 +58,16 @@ def generate_story(cluster_id: int, db: Session = Depends(get_db)):
     if c.generated:
         raise HTTPException(409, "This story already has a draft")
     try:
-        return generate_for_cluster(db, c)
+        gen = generate_for_cluster(db, c)
     except LLMError as e:
+        db.rollback()
+        c = db.get(StoryCluster, cluster_id)
+        c.last_error = f"LLMError: {e}"[:1000]  # shown on Stories next to the story
+        db.commit()
         raise HTTPException(503, str(e)) from e
+    c.last_error = None
+    db.commit()
+    return gen
 
 
 @router.post("/stories/{cluster_id}/ignore", response_model=ClusterOut)

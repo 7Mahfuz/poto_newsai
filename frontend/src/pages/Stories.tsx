@@ -57,6 +57,17 @@ export function Stories() {
   )
 }
 
+const MAX_AUTO_TRIES = 3 // backend MAX_GENERATION_ATTEMPTS
+
+/** Turn provider error dumps into one readable line (the full text stays in the tooltip). */
+function friendlyError(raw: string) {
+  if (/rate.?limit|429|quota/i.test(raw)) return 'the AI providers were rate-limited.'
+  if (/not configured|No AI keys/i.test(raw)) return 'no AI provider is configured.'
+  if (/no body|no extracted source text/i.test(raw)) return 'the AI returned an empty article.'
+  const first = raw.replace(/^\w+Error:\s*/, '').split(' | ')[0]
+  return first.length > 160 ? `${first.slice(0, 160)}…` : first
+}
+
 function StoryRow({ c }: { c: Cluster }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
@@ -68,7 +79,10 @@ function StoryRow({ c }: { c: Cluster }) {
       qc.invalidateQueries({ queryKey: ['stories'] })
       navigate(`/review/${a.id}`)
     },
-    onError: (e: Error) => toast.error("Draft wasn't written", { description: e.message }),
+    onError: (e: Error) => {
+      toast.error("Draft wasn't written", { description: friendlyError(e.message) })
+      qc.invalidateQueries({ queryKey: ['stories'] }) // shows the reason on the story row
+    },
   })
   const ignore = useMutation({
     mutationFn: () => api.ignoreStory(c.id),
@@ -105,6 +119,13 @@ function StoryRow({ c }: { c: Cluster }) {
             ))}
             <span className="font-mono text-faint">· {c.article_count} articles · first seen {ago(c.first_seen)}</span>
           </div>
+          {c.status === 'failed' && c.last_error && (
+            <p className="mt-2 rounded-lg bg-danger/8 px-3 py-2 text-xs leading-relaxed text-danger" title={c.last_error}>
+              <span className="font-medium">Couldn't write a draft</span>
+              {c.generation_attempts > 0 && ` (automatic try ${Math.min(c.generation_attempts, MAX_AUTO_TRIES)} of ${MAX_AUTO_TRIES})`}: {friendlyError(c.last_error)}
+              {c.generation_attempts >= MAX_AUTO_TRIES && ' The pipeline has stopped retrying; use Write draft to try again.'}
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Eyebrow className={clsx(c.status === 'ready' && 'text-success', c.status === 'failed' && 'text-danger')}>{statusLabel}</Eyebrow>

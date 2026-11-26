@@ -24,6 +24,11 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def as_utc(dt: datetime) -> datetime:
+    """Treat naive datetimes as UTC (SQLite returns naive values; Postgres returns aware ones)."""
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
+
 class Source(Base):
     __tablename__ = "sources"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -58,8 +63,11 @@ class StoryCluster(Base):
     status: Mapped[str] = mapped_column(String(20), default="collecting", index=True)
     centroid: Mapped[list[float] | None] = mapped_column(Vector(EMB_DIM))
     embedding_provider: Mapped[str | None] = mapped_column(String(20))
-    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, index=True)
+    # Automatic draft attempts by the pipeline, and why the last one failed (shown on Stories).
+    generation_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    last_error: Mapped[str | None] = mapped_column(Text)
 
     articles: Mapped[list["RawArticle"]] = relationship(back_populates="cluster")
     generated: Mapped[list["GeneratedArticle"]] = relationship(back_populates="cluster")

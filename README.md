@@ -55,6 +55,16 @@ Useful commands (from `backend/`):
 4. **Cron: GitHub Actions.** Add repo secrets `DATABASE_URL`, `GEMINI_API_KEYS`, `GROQ_API_KEYS` (and optional image keys). `.github/workflows/pipeline.yml` runs hourly. Add any tuning values you changed in `.env` (models, `*_RPM`, `MAX_*`, `CLUSTER_*`, `ORIGINALITY_MAX_OVERLAP`) as repository **variables**, and the same values on Render, so the hourly worker and the API behave the same. For the admin's **Run pipeline now** button to dispatch it, set `GITHUB_TOKEN` (fine-grained, Actions: read & write) and `GITHUB_REPO` on the API.
    - Private repos get 2,000 free Action minutes per month. An hourly run of ~2–3 minutes fits; every 30 minutes may not.
 
+## Database migrations
+
+The schema is managed with Alembic (`backend/app/migrations`). The API and the worker apply pending migrations on start, so deploys need no manual step. A database created by an older version (before migrations existed) is detected and adopted automatically: it is marked as the baseline revision and nothing is re-created.
+
+To change the schema:
+
+1. Edit `backend/app/models.py`.
+2. `cd backend && alembic revision --autogenerate -m "what changed"` (needs `DATABASE_URL` pointing at an up-to-date database), then review the generated file in `app/migrations/versions/`. Use `op.batch_alter_table` for column changes so the SQLite tests can run them.
+3. `python -m pytest`: `test_migrations.py` fails if the migrations and the models disagree.
+
 ## Dependencies & CI
 
 - `backend/requirements.txt` pins exact versions; the hourly worker installs it on every run, so nothing upgrades by surprise. To upgrade, bump a version, run the tests, commit. Test tools are in `requirements-dev.txt`.

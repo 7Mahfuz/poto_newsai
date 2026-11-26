@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
-from app.models import RawArticle, StoryCluster
+from app.models import RawArticle, StoryCluster, as_utc
 from app.services.embeddings import cosine, embed_texts, similarity_threshold, weighted_centroid
 
 FULL_TEXT_CHARS = 800
@@ -85,9 +85,10 @@ def cluster_new_articles(db: Session) -> dict:
     return {"clustered": len(pending), "new_clusters": new_clusters, "embeddings": provider}
 
 
-# A failed story is retried at most hourly, and only while it is this young. Without a bound, a story
-# that always fails (e.g. the writer keeps returning an empty body) used LLM quota every hour forever.
-FAILED_RETRY_WINDOW = timedelta(hours=12)
+# A failed story is retried at most hourly, up to this many automatic attempts in total. Without a cap, a
+# story that always fails (e.g. the writer keeps returning an empty body) used LLM quota every hour forever.
+# Editors can still try again by hand from Stories.
+MAX_GENERATION_ATTEMPTS = 3
 
 
 def mark_ready_clusters(db: Session) -> list[StoryCluster]:
@@ -101,7 +102,7 @@ def mark_ready_clusters(db: Session) -> list[StoryCluster]:
     retry_failed = (
         (StoryCluster.status == "failed")
         & (StoryCluster.updated_at < now - timedelta(hours=1))
-        & (StoryCluster.first_seen >= now - FAILED_RETRY_WINDOW)
+        & (StoryCluster.generation_attempts < MAX_GENERATION_ATTEMPTS)
     )
     open_recent = StoryCluster.status.in_(["collecting", "ready"]) & (
         StoryCluster.first_seen >= now - timedelta(hours=s.cluster_window_hours)
@@ -118,7 +119,7 @@ def mark_ready_clusters(db: Session) -> list[StoryCluster]:
         # Need at least one full article; feed summaries alone are too thin to write from.
         if not outlets or not any(len(a.text or "") >= FULL_TEXT_CHARS for a in c.articles):
             continue
-        aged = now - c.first_seen >= timedelta(hours=s.single_source_after_hours)
+        aged = now - as_utc(c.first_seen) >= timedelta(hours=s.single_source_after_hours)
         if len(outlets) >= 2 or aged:
             c.status = "ready"
             ready.append(c)

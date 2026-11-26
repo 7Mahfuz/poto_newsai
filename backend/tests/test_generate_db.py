@@ -73,7 +73,7 @@ def pg_db():
     from sqlalchemy.orm import sessionmaker
 
     from app import models  # noqa: F401
-    from app.db import Base
+    from app.db import run_migrations
     from app.services.prompts_store import seed_defaults
 
     url = os.environ.get("TEST_DATABASE_URL")
@@ -81,12 +81,12 @@ def pg_db():
         pytest.skip("TEST_DATABASE_URL not set (e.g. postgresql+psycopg://newsai:newsai@localhost:5432/newsai_test)")
     engine = create_engine(url, connect_args={"connect_timeout": 5})
     try:
-        with engine.begin() as conn:
-            conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-        Base.metadata.create_all(engine)
+        with engine.connect():
+            pass
     except Exception as e:  # noqa: BLE001
         engine.dispose()
         pytest.skip(f"test database not reachable: {e}")
+    run_migrations(engine)  # the real migrations, exactly as production runs them
     session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)()
     seed_defaults(session)
     yield session
@@ -142,3 +142,14 @@ def test_generate_for_cluster_end_to_end(pg_db, monkeypatch):
         db.execute(text("DELETE FROM story_clusters WHERE id = :c"), {"c": cluster.id})
         db.commit()
     assert db.scalar(text("SELECT count(*) FROM generated_articles WHERE cluster_id = :c"), {"c": cluster_id}) == 0
+
+
+def test_postgres_schema_matches_models_including_types(pg_db):
+    """On Postgres (CI) the comparison includes column types, e.g. the pgvector dimensions."""
+    from alembic.autogenerate import compare_metadata
+    from alembic.migration import MigrationContext
+
+    from app.db import Base
+
+    ctx = MigrationContext.configure(pg_db.connection(), opts={"compare_type": True})
+    assert compare_metadata(ctx, Base.metadata) == []

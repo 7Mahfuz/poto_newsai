@@ -193,6 +193,9 @@ export interface Cluster {
   article_count: number
   outlets: string[]
   generated_id: number | null
+  /** Automatic draft attempts by the pipeline (it stops after 3). */
+  generation_attempts: number
+  last_error: string | null
   articles: RawArticle[]
 }
 

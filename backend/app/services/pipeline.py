@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import PipelineRun, RawArticle, Source, StoryCluster
+from app.models import PipelineRun, RawArticle, Source, StoryCluster, as_utc
 from app.services.cluster import cluster_new_articles, mark_ready_clusters
 from app.services.extract import content_hash, fetch_and_extract
 from app.services.fetch.http import Blocked, client, reset_breakers
@@ -40,7 +40,7 @@ def _now() -> datetime:
 def _due(source: Source) -> bool:
     if source.last_fetched_at is None:
         return True
-    return _now() - source.last_fetched_at >= timedelta(minutes=source.fetch_interval_min - 2)
+    return _now() - as_utc(source.last_fetched_at) >= timedelta(minutes=source.fetch_interval_min - 2)
 
 
 def step_fetch(db: Session, run_errors: list, force: bool = False) -> dict:
@@ -161,6 +161,8 @@ def step_generate(db: Session, run_errors: list, limit: int) -> dict:
             db.rollback()
             c = db.get(StoryCluster, cluster.id)
             c.status = "failed"
+            c.generation_attempts = (c.generation_attempts or 0) + 1
+            c.last_error = f"{type(e).__name__}: {e}"[:1000]
             db.commit()
             stats["failed"] += 1
             run_errors.append({"step": "generate", "cluster": cluster.id, "error": f"{type(e).__name__}: {e}"[:500]})
@@ -178,7 +180,7 @@ def start_run(db: Session, trigger: str) -> PipelineRun:
     if db.get_bind().dialect.name == "postgresql":
         db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": RUN_LOCK_KEY})
     running = db.scalar(select(PipelineRun).where(PipelineRun.status == "running").order_by(PipelineRun.id.desc()).limit(1))
-    if running and _now() - running.started_at < STALE_RUN:
+    if running and _now() - as_utc(running.started_at) < STALE_RUN:
         raise AlreadyRunning(f"Run #{running.id} is still in progress")
     if running:  # crashed run (e.g. worker killed) - close it
         running.status, running.finished_at = "failed", _now()

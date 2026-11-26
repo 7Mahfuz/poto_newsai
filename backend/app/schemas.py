@@ -189,6 +189,8 @@ class ClusterOut(ORM):
     article_count: int = 0
     outlets: list[str] = []
     generated_id: int | None = None
+    generation_attempts: int = 0
+    last_error: str | None = None
     articles: list[RawArticleOut] = []
 
 

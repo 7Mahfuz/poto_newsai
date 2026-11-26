@@ -128,8 +128,10 @@ def test_mark_ready_skips_expired_and_long_failed_clusters(db):
     _cluster_with_text(db, src, status="collecting", first_seen=now - timedelta(days=5), title="expired")
     retry = _cluster_with_text(db, src, status="failed", first_seen=now - timedelta(hours=7),
                                updated_at=now - timedelta(hours=2), title="retry")
-    _cluster_with_text(db, src, status="failed", first_seen=now - timedelta(days=2),
-                       updated_at=now - timedelta(hours=2), title="given-up")
+    given_up = _cluster_with_text(db, src, status="failed", first_seen=now - timedelta(hours=7),
+                                  updated_at=now - timedelta(hours=2), title="given-up")
+    given_up.generation_attempts = cluster_svc.MAX_GENERATION_ATTEMPTS
+    db.commit()
 
     ready = {c.title for c in cluster_svc.mark_ready_clusters(db)}
     assert ready == {fresh.title, retry.title}
@@ -146,3 +148,34 @@ def test_only_one_pipeline_run_at_a_time(db):
     db.refresh(first)
     assert first.status == "failed" and second.status == "running"
     assert db.query(PipelineRun).count() == 2
+
+
+def test_failing_story_records_error_and_stops_after_max_attempts(db, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.services import pipeline
+    from app.services.llm.router import LLMError
+
+    now = datetime.now(timezone.utc)
+    src = Source(name="O", url="https://o.test/rss")
+    db.add(src)
+    db.commit()
+    c = _cluster_with_text(db, src, status="collecting", first_seen=now - timedelta(hours=7), title="bad")
+    always_available = SimpleNamespace(providers={"x": SimpleNamespace(available=lambda: True)})
+    monkeypatch.setattr(pipeline, "get_router", lambda: always_available)
+
+    def boom(db, cluster):
+        raise LLMError("Writer returned no body")
+
+    monkeypatch.setattr(pipeline, "generate_for_cluster", boom)
+
+    for attempt in range(1, cluster_svc.MAX_GENERATION_ATTEMPTS + 2):
+        c.updated_at = now - timedelta(hours=2)  # pretend the hourly back-off has passed
+        db.commit()
+        stats = pipeline.step_generate(db, [], limit=5)
+        db.refresh(c)
+        tried = attempt <= cluster_svc.MAX_GENERATION_ATTEMPTS
+        assert stats["failed"] == (1 if tried else 0), attempt
+    assert c.status == "failed"
+    assert c.generation_attempts == cluster_svc.MAX_GENERATION_ATTEMPTS
+    assert "Writer returned no body" in c.last_error
