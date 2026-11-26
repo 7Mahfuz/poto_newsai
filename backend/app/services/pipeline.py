@@ -1,0 +1,218 @@
+"""The scheduled pipeline: fetch -> extract -> cluster -> generate. Progress is written to
+`pipeline_runs.current_step` so the dashboard can show a live stepper."""
+
+from __future__ import annotations
+
+import logging
+import traceback
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import SessionLocal
+from app.models import PipelineRun, RawArticle, Source, StoryCluster
+from app.services.cluster import cluster_new_articles, mark_ready_clusters
+from app.services.extract import content_hash, fetch_and_extract
+from app.services.fetch.http import Blocked, client, reset_breakers
+from app.services.sources import fetch_source
+from app.services.llm.router import get_router
+from app.services.writer import generate_for_cluster
+
+log = logging.getLogger(__name__)
+STEPS = ["fetch", "extract", "cluster", "generate"]
+MAX_EXTRACT_PER_RUN = 80
+MIN_SUMMARY_CHARS = 200
+STALE_RUN = timedelta(minutes=45)
+
+
+class AlreadyRunning(Exception):
+    pass
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _due(source: Source) -> bool:
+    if source.last_fetched_at is None:
+        return True
+    return _now() - source.last_fetched_at >= timedelta(minutes=source.fetch_interval_min - 2)
+
+
+def step_fetch(db: Session, run_errors: list, force: bool = False) -> dict:
+    s = get_settings()
+    stats = {"sources_checked": 0, "items_seen": 0, "new_articles": 0}
+    sources = [src for src in db.scalars(select(Source).where(Source.active.is_(True))) if force or _due(src)]
+    with client() as http:
+        for src in sources:
+            stats["sources_checked"] += 1
+            try:
+                res = fetch_source(
+                    type=src.type,
+                    url=src.url,
+                    limit=s.max_items_per_source,
+                    feed_url=src.feed_url,
+                    selectors=src.selectors,
+                    etag=src.etag,
+                    last_modified=src.last_modified,
+                    http=http,
+                )
+                src.feed_url = res.feed_url or src.feed_url
+                src.etag, src.last_modified = res.etag, res.last_modified
+                stats["items_seen"] += len(res.items)
+                urls = [i.url for i in res.items]
+                existing = set(db.scalars(select(RawArticle.url).where(RawArticle.url.in_(urls)))) if urls else set()
+                for item in res.items:
+                    if item.url in existing:
+                        continue
+                    existing.add(item.url)
+                    db.add(
+                        RawArticle(
+                            source_id=src.id,
+                            url=item.url,
+                            title=item.title[:780],
+                            author=(item.author or None) and item.author[:290],
+                            published_at=item.published_at,
+                            feed_summary=item.summary,
+                            image_url=item.image_url,
+                        )
+                    )
+                    stats["new_articles"] += 1
+                src.health, src.last_error = ("ok" if res.items or res.method == "not-modified" else "warning"), None
+            except Exception as e:  # noqa: BLE001
+                # Refusals (403/429) and timeouts are often temporary: warn and retry next run.
+                transient = isinstance(e, (Blocked, httpx.TimeoutException))
+                src.health = "warning" if transient else "error"
+                src.last_error = f"{type(e).__name__}: {e}"[:1000]
+                run_errors.append({"step": "fetch", "source": src.name, "error": src.last_error})
+            src.last_fetched_at = _now()
+            db.commit()
+    return stats
+
+
+def step_extract(db: Session, run_errors: list) -> dict:
+    stats = {"extracted": 0, "summary_only": 0, "failed": 0, "duplicates": 0}
+    blocked_hosts: dict[str, int] = {}
+    pending = list(
+        db.scalars(
+            select(RawArticle).where(RawArticle.status == "new").order_by(RawArticle.fetched_at.desc()).limit(MAX_EXTRACT_PER_RUN)
+        )
+    )
+    with client() as http:
+        for a in pending:
+            try:
+                ex = fetch_and_extract(a.url, http)
+            except (Blocked, httpx.TimeoutException):
+                ex = None
+                host = urlparse(a.url).netloc
+                blocked_hosts[host] = blocked_hosts.get(host, 0) + 1
+            except Exception as e:  # noqa: BLE001
+                ex = None
+                run_errors.append({"step": "extract", "url": a.url, "error": f"{type(e).__name__}: {e}"[:300]})
+            text = ex.text if ex else None
+            if not text and a.feed_summary and len(a.feed_summary) >= MIN_SUMMARY_CHARS:
+                # Page unreachable: the feed's own summary still corroborates the story as a
+                # supporting source (clusters need one full-text article before writing).
+                text = a.feed_summary
+                stats["summary_only"] += 1
+            if not text:
+                a.status = "failed"
+                stats["failed"] += 1
+                db.commit()
+                continue
+            h = content_hash(text)
+            if db.scalar(select(RawArticle.id).where(RawArticle.content_hash == h, RawArticle.id != a.id).limit(1)):
+                a.status = "duplicate"
+                stats["duplicates"] += 1
+            else:
+                a.status = "extracted"
+                stats["extracted"] += 1
+            a.text, a.content_hash = text, h
+            if ex:
+                a.author = a.author or (ex.author and ex.author[:290])
+                a.published_at = a.published_at or ex.published_at
+                a.image_url = a.image_url or ex.image_url
+            a.source.articles_count = (a.source.articles_count or 0) + 1
+            db.commit()
+    for host, n in blocked_hosts.items():
+        run_errors.append({"step": "extract", "url": host, "error": f"{n} page(s) unreachable or blocked; used feed summaries where available"})
+    return stats
+
+
+def step_generate(db: Session, run_errors: list, limit: int) -> dict:
+    stats = {"ready_clusters": 0, "generated": 0, "failed": 0}
+    ready = mark_ready_clusters(db)
+    stats["ready_clusters"] = len(ready)
+    if not any(p.available() for p in get_router().providers.values()):
+        run_errors.append({"step": "generate", "error": "No AI keys configured (GEMINI_WEB_KEY / GEMINI_API_KEY / GROQ_API_KEY). Stories are waiting."})
+        return stats
+    for cluster in ready[:limit]:
+        try:
+            generate_for_cluster(db, cluster)
+            stats["generated"] += 1
+        except Exception as e:  # noqa: BLE001
+            db.rollback()
+            c = db.get(StoryCluster, cluster.id)
+            c.status = "failed"
+            db.commit()
+            stats["failed"] += 1
+            run_errors.append({"step": "generate", "cluster": cluster.id, "error": f"{type(e).__name__}: {e}"[:500]})
+    return stats
+
+
+def start_run(db: Session, trigger: str) -> PipelineRun:
+    running = db.scalar(select(PipelineRun).where(PipelineRun.status == "running").order_by(PipelineRun.id.desc()).limit(1))
+    if running and _now() - running.started_at < STALE_RUN:
+        raise AlreadyRunning(f"Run #{running.id} is still in progress")
+    if running:  # crashed run (e.g. worker killed) - close it
+        running.status, running.finished_at = "failed", _now()
+    run = PipelineRun(trigger=trigger, status="running", current_step="fetch", stats={}, errors=[])
+    db.add(run)
+    db.commit()
+    return run
+
+
+def execute(run_id: int, *, force_fetch: bool = False) -> PipelineRun:
+    s = get_settings()
+    db = SessionLocal()
+    run = db.get(PipelineRun, run_id)
+    errors: list = []
+    stats: dict = {}
+    reset_breakers()
+    try:
+        for step in STEPS:
+            run.current_step = step
+            db.commit()
+            if step == "fetch":
+                stats["fetch"] = step_fetch(db, errors, force=force_fetch)
+            elif step == "extract":
+                stats["extract"] = step_extract(db, errors)
+            elif step == "cluster":
+                stats["cluster"] = cluster_new_articles(db)
+            elif step == "generate":
+                stats["generate"] = step_generate(db, errors, s.max_clusters_per_run)
+            run.stats = dict(stats)
+            run.errors = list(errors)
+            db.commit()
+        run.status = "partial" if errors else "success"
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        run = db.get(PipelineRun, run_id)
+        errors.append({"step": run.current_step, "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-2000:]})
+        run.status = "failed"
+    run.current_step = "done"
+    run.stats, run.errors = stats, errors
+    run.finished_at = _now()
+    db.commit()
+    db.close()
+    return run
+
+
+def run_pipeline(trigger: str = "cron", force_fetch: bool = False) -> PipelineRun:
+    with SessionLocal() as db:
+        run = start_run(db, trigger)
+    return execute(run.id, force_fetch=force_fetch)

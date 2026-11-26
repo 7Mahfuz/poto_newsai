@@ -1,0 +1,81 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.auth import require_admin
+from app.config import get_settings
+from app.db import get_db
+from app.models import Prompt
+from app.schemas import PromptIn, PromptOut
+from app.services.llm.router import key_status
+from app.services.prompts_store import DEFAULT_PROMPTS, get_active, save_new_version
+
+router = APIRouter(prefix="/api/settings", tags=["settings"], dependencies=[Depends(require_admin)])
+
+
+@router.get("/prompts", response_model=list[PromptOut])
+def list_prompts(db: Session = Depends(get_db)):
+    return [get_active(db, key) for key in DEFAULT_PROMPTS]
+
+
+@router.get("/prompts/{key}/history", response_model=list[PromptOut])
+def prompt_history(key: str, db: Session = Depends(get_db)):
+    _check_key(key)
+    return db.scalars(select(Prompt).where(Prompt.key == key).order_by(Prompt.version.desc())).all()
+
+
+@router.put("/prompts/{key}", response_model=PromptOut)
+def update_prompt(key: str, body: PromptIn, db: Session = Depends(get_db)):
+    _check_key(key)
+    return save_new_version(db, key, body.system)
+
+
+@router.post("/prompts/{key}/reset", response_model=PromptOut)
+def reset_prompt(key: str, db: Session = Depends(get_db)):
+    _check_key(key)
+    return save_new_version(db, key, DEFAULT_PROMPTS[key])
+
+
+@router.get("/config")
+def config_view():
+    s = get_settings()
+    return {
+        "models": {
+            "gemini_web": s.gemini_web_model,
+            "gemini": s.gemini_model,
+            "gemini_embedding": s.gemini_embedding_model,
+            "groq_fast": s.groq_model_fast,
+            "groq_smart": s.groq_model_smart,
+        },
+        "keys": {
+            "gemini_web": bool(s.gemini_web_url and s.gemini_web_key),
+            "gemini": bool(s.gemini_keys),
+            "groq": bool(s.groq_keys),
+            "pexels": bool(s.pexels_api_key),
+            "unsplash": bool(s.unsplash_access_key),
+            "wikimedia": bool(s.bot_contact),
+            "github_actions": bool(s.github_token and s.github_repo),
+        },
+        # How many keys each provider rotates through, and per-key usage since the server started.
+        "key_counts": {
+            "gemini_web": int(bool(s.gemini_web_url and s.gemini_web_key)),
+            "gemini": len(s.gemini_keys),
+            "groq": len(s.groq_keys),
+        },
+        "key_usage": key_status(),
+        "pipeline": {
+            "max_items_per_source": s.max_items_per_source,
+            "max_clusters_per_run": s.max_clusters_per_run,
+            "cluster_similarity": s.cluster_similarity,
+            "cluster_window_hours": s.cluster_window_hours,
+            "single_source_after_hours": s.single_source_after_hours,
+            "originality_max_overlap": s.originality_max_overlap,
+            "gemini_rpm": s.gemini_rpm,
+            "groq_rpm": s.groq_rpm,
+        },
+    }
+
+
+def _check_key(key: str) -> None:
+    if key not in DEFAULT_PROMPTS:
+        raise HTTPException(404, "Unknown prompt")

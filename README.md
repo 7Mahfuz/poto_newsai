@@ -1,0 +1,63 @@
+# NewsAI: AI news desk (prototype)
+
+NewsAI pulls US news from free RSS feeds and websites and groups articles about the same event across outlets. It then writes an **original** article from the extracted facts using Gemini and Groq (free tiers). Every draft waits for an admin to review it next to its sources, summary, fact check and originality score. Nothing is published automatically.
+
+```
+GitHub Actions (hourly) ─► worker: fetch → extract → cluster → write drafts
+React admin (Vercel) ─► FastAPI (Render) ─► Postgres + pgvector (Supabase)
+```
+
+## How it avoids copying
+
+1. **Facts, not prose.** Each source article becomes a structured fact sheet (Groq). The writer model (Gemini) only ever sees the fact sheets, never the outlets' text.
+2. **Multi-source first.** Stories covered by 2+ outlets are written first. Single-source stories wait 6 hours for corroboration.
+3. **Originality gate.** Word 5-gram overlap is measured against every source, excluding quotes. A draft that is too close is rewritten automatically once, and flagged to the admin if it is still too close.
+4. **Fact check.** Every claim must trace back to a fact sheet. The review screen shows which outlet each claim came from.
+5. **Images.** Only free-licensed images (Pexels, Unsplash, Wikimedia Commons) are auto-selected. Outlets' own photos are shown as "reference only".
+6. **Credit.** Every article ends with "Based on reporting from …" plus links.
+
+This lowers legal risk, but it does not remove it. Get a legal review before publishing publicly.
+
+## Run locally
+
+Requires Python 3.12+, Node 20+ and Docker.
+
+```bash
+cp .env.example .env              # add GEMINI_API_KEYS and/or GROQ_API_KEYS (comma-separated)
+docker compose up -d db           # Postgres + pgvector on :5432
+
+cd backend
+python -m venv .venv && .venv/Scripts/activate     # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000          # creates tables on start
+
+cd ../frontend
+npm install
+npm run dev                                         # http://localhost:5173 (proxies /api to :8000)
+```
+
+Sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env`, add sources on **Sources** (use **Test source** first), then click **Run pipeline now**.
+
+Useful commands (from `backend/`):
+
+| Command | What it does |
+| --- | --- |
+| `python -m app.worker.run_pipeline --force` | One full pipeline pass, ignoring source intervals |
+| `python scripts/seed_demo.py` / `--remove` | Add or remove a fictional demo draft (no AI keys needed) |
+| `python -m pytest -q` | Unit tests + DB integration test (skipped if the DB is down) |
+
+## Deploy on free tiers
+
+1. **Database: Supabase.** Create a project and copy the Session pooler connection string. Change `postgresql://` to `postgresql+psycopg://` and use that as `DATABASE_URL`. Tables and the `vector` extension are created on first start.
+2. **API: Render.** New Blueprint from this repo (`render.yaml`), then set the env vars. The free plan sleeps when idle, so the first request takes ~50s. That's fine for an admin tool.
+3. **Admin UI: Vercel.** Import the `frontend/` folder and set `VITE_API_URL=https://<your-api>.onrender.com`. Add the Vercel URL to the API's `CORS_ORIGINS`.
+4. **Cron: GitHub Actions.** Add repo secrets `DATABASE_URL`, `GEMINI_API_KEYS`, `GROQ_API_KEYS` (and optional image keys). `.github/workflows/pipeline.yml` runs hourly. For the admin's **Run pipeline now** button to dispatch it, set `GITHUB_TOKEN` (fine-grained, Actions: read & write) and `GITHUB_REPO` on the API.
+   - Private repos get 2,000 free Action minutes per month. An hourly run of ~2–3 minutes fits; every 30 minutes may not.
+
+## Notes
+
+- **Bot-blocking sites.** Some sites (e.g. www.npr.org pages, nytimes.com) refuse automated requests. NewsAI never impersonates a browser. It uses the feed summary as a supporting source and skips that host for the rest of the run. Prefer official RSS feeds.
+- **Multiple API keys.** `GEMINI_API_KEYS` / `GROQ_API_KEYS` take several comma-separated keys. Each key is paced separately (`GEMINI_RPM`, `GROQ_RPM` per key). A key that gets a 429 rests (1 min, or 1 h for daily quota) while the next key is used; when all keys of one provider are resting, calls fall back to the other provider. Settings shows per-key usage. A Gemini key that is refused outright (403, e.g. "free tier is not available for this project") rests for an hour. Respect each provider's terms: extra accounts made only to get around free limits are not allowed. `MAX_CLUSTERS_PER_RUN` caps drafts per run.
+- **Own Gemini web API first.** With `GEMINI_WEB_URL` (base URL ending in `/v1`) and `GEMINI_WEB_KEY` set, every AI task tries that OpenAI-style server first, then Gemini, then Groq. It is slower (15-40 s a reply) and has no real JSON mode, so replies are parsed leniently. When its key expires (401) it rests for an hour, when its Google cookies expire (503) for 10 minutes, and when it can't be reached for 5 minutes; the other providers cover in the meantime. Put the new key in `.env` and restart the API. Embeddings always use the Gemini API keys.
+- **Model names** change over time. Override them in `.env` (`GEMINI_MODEL`, `GROQ_MODEL_SMART`, …) without code changes.
+- **Prompts** are editable in **Settings**. Each edit is a new version, and each draft records the prompt version that wrote it.

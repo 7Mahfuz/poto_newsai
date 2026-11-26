@@ -1,0 +1,161 @@
+from datetime import datetime, timezone
+
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.config import get_settings
+from app.db import Base
+
+EMB_DIM = get_settings().embedding_dim
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Source(Base):
+    __tablename__ = "sources"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    type: Mapped[str] = mapped_column(String(20), default="rss")  # rss | website | sitemap
+    url: Mapped[str] = mapped_column(String(1000), unique=True)
+    feed_url: Mapped[str | None] = mapped_column(String(1000))  # discovered feed for websites
+    category: Mapped[str] = mapped_column(String(60), default="General")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    fetch_interval_min: Mapped[int] = mapped_column(Integer, default=60)
+    selectors: Mapped[dict | None] = mapped_column(JSON)  # {"link": "css selector"} for website scraping
+    etag: Mapped[str | None] = mapped_column(String(300))
+    last_modified: Mapped[str | None] = mapped_column(String(100))
+    last_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    health: Mapped[str] = mapped_column(String(20), default="unknown")  # ok | warning | error | unknown
+    articles_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    articles: Mapped[list["RawArticle"]] = relationship(back_populates="source")
+
+
+class StoryCluster(Base):
+    __tablename__ = "story_clusters"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(800))
+    # collecting | ready | generated | ignored | failed
+    status: Mapped[str] = mapped_column(String(20), default="collecting", index=True)
+    centroid: Mapped[list[float] | None] = mapped_column(Vector(EMB_DIM))
+    embedding_provider: Mapped[str | None] = mapped_column(String(20))
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    articles: Mapped[list["RawArticle"]] = relationship(back_populates="cluster")
+    generated: Mapped[list["GeneratedArticle"]] = relationship(back_populates="cluster")
+
+
+class RawArticle(Base):
+    __tablename__ = "raw_articles"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"), index=True)
+    url: Mapped[str] = mapped_column(String(1500), unique=True)
+    title: Mapped[str] = mapped_column(String(800))
+    author: Mapped[str | None] = mapped_column(String(300))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    feed_summary: Mapped[str | None] = mapped_column(Text)
+    text: Mapped[str | None] = mapped_column(Text)
+    image_url: Mapped[str | None] = mapped_column(String(1500))
+    content_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMB_DIM))
+    embedding_provider: Mapped[str | None] = mapped_column(String(20))  # gemini | local (never mix)
+    facts: Mapped[dict | None] = mapped_column(JSON)
+    cluster_id: Mapped[int | None] = mapped_column(
+        ForeignKey("story_clusters.id", ondelete="SET NULL"), index=True
+    )
+    # new | extracted | failed | clustered | duplicate
+    status: Mapped[str] = mapped_column(String(20), default="new", index=True)
+
+    source: Mapped[Source] = relationship(back_populates="articles")
+    cluster: Mapped[StoryCluster | None] = relationship(back_populates="articles")
+
+
+class GeneratedArticle(Base):
+    __tablename__ = "generated_articles"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cluster_id: Mapped[int | None] = mapped_column(
+        ForeignKey("story_clusters.id", ondelete="SET NULL"), index=True
+    )
+    headline: Mapped[str] = mapped_column(String(500))
+    slug: Mapped[str] = mapped_column(String(300), index=True)
+    dek: Mapped[str | None] = mapped_column(Text)
+    body_md: Mapped[str] = mapped_column(Text)
+    summary: Mapped[str | None] = mapped_column(Text)
+    key_points: Mapped[list | None] = mapped_column(JSON)
+    fact_map: Mapped[list | None] = mapped_column(JSON)  # [{"claim": str, "source_ids": [raw_article_id]}]
+    category: Mapped[str] = mapped_column(String(60), default="General")
+    tags: Mapped[list | None] = mapped_column(JSON)
+    image_url: Mapped[str | None] = mapped_column(String(1500))
+    image_credit: Mapped[str | None] = mapped_column(String(500))
+    image_candidates: Mapped[list | None] = mapped_column(JSON)
+    # draft | approved | rejected | published
+    status: Mapped[str] = mapped_column(String(20), default="draft", index=True)
+    originality_score: Mapped[float | None] = mapped_column(Float)  # 1.0 = fully original
+    originality_detail: Mapped[dict | None] = mapped_column(JSON)
+    fact_check: Mapped[dict | None] = mapped_column(JSON)
+    model_used: Mapped[str | None] = mapped_column(String(120))
+    prompt_version: Mapped[int | None] = mapped_column(Integer)
+    reviewer_notes: Mapped[str | None] = mapped_column(Text)
+    rating: Mapped[int | None] = mapped_column(Integer)  # +1 / -1 admin feedback
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    cluster: Mapped[StoryCluster | None] = relationship(back_populates="generated")
+    sources: Mapped[list[RawArticle]] = relationship(secondary="generated_article_sources")
+
+
+class GeneratedArticleSource(Base):
+    __tablename__ = "generated_article_sources"
+    generated_article_id: Mapped[int] = mapped_column(
+        ForeignKey("generated_articles.id", ondelete="CASCADE"), primary_key=True
+    )
+    raw_article_id: Mapped[int] = mapped_column(
+        ForeignKey("raw_articles.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class PipelineRun(Base):
+    __tablename__ = "pipeline_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    trigger: Mapped[str] = mapped_column(String(30), default="cron")  # cron | manual | api
+    status: Mapped[str] = mapped_column(String(20), default="running")  # running | success | partial | failed
+    current_step: Mapped[str | None] = mapped_column(String(40))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    stats: Mapped[dict | None] = mapped_column(JSON)
+    errors: Mapped[list | None] = mapped_column(JSON)
+
+
+class Prompt(Base):
+    __tablename__ = "prompts"
+    __table_args__ = (UniqueConstraint("key", "version"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(60), index=True)  # facts | writer | factcheck | image_keywords
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    system: Mapped[str] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AppSetting(Base):
+    __tablename__ = "app_settings"
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(JSON)

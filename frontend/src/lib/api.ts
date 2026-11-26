@@ -1,0 +1,122 @@
+import type {
+  AppConfig,
+  ArticleDetail,
+  ArticleList,
+  Cluster,
+  Dashboard,
+  Prompt,
+  RawArticleDetail,
+  Run,
+  Source,
+  SourceInput,
+  SourceTest,
+} from './types'
+
+const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
+const TOKEN_KEY = 'newsai.token'
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+function readToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY)
+  } catch {
+    return null
+  }
+}
+
+export const auth = {
+  token: readToken(),
+  set(token: string | null) {
+    this.token = token
+    try {
+      if (token) localStorage.setItem(TOKEN_KEY, token)
+      else localStorage.removeItem(TOKEN_KEY)
+    } catch {
+      /* storage unavailable: keep the token in memory for this tab */
+    }
+  },
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers)
+  if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json')
+  if (auth.token) headers.set('authorization', `Bearer ${auth.token}`)
+  const res = await fetch(`${BASE}${path}`, { ...init, headers })
+  if (res.status === 401 && path !== '/api/auth/login') {
+    auth.set(null)
+    window.dispatchEvent(new Event('newsai:logout'))
+  }
+  if (!res.ok) {
+    let message = `${res.status} ${res.statusText}`
+    try {
+      const body = await res.json()
+      if (typeof body.detail === 'string') message = body.detail
+      else if (Array.isArray(body.detail)) message = body.detail.map((d: { msg: string }) => d.msg).join('; ')
+    } catch {
+      /* not JSON */
+    }
+    throw new ApiError(res.status, message)
+  }
+  if (res.status === 204) return undefined as T
+  const type = res.headers.get('content-type') ?? ''
+  return (type.includes('application/json') ? res.json() : res.text()) as Promise<T>
+}
+
+const json = (body: unknown) => JSON.stringify(body)
+const qs = (params: Record<string, string | number | undefined | null>) => {
+  const p = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') p.set(k, String(v))
+  const s = p.toString()
+  return s ? `?${s}` : ''
+}
+
+export const api = {
+  login: (email: string, password: string) =>
+    request<{ token: string; email: string }>('/api/auth/login', { method: 'POST', body: json({ email, password }) }),
+
+  dashboard: () => request<Dashboard>('/api/dashboard'),
+
+  sources: () => request<Source[]>('/api/sources'),
+  suggestedSources: () => request<SourceInput[]>('/api/sources/suggested'),
+  createSource: (body: SourceInput) => request<Source>('/api/sources', { method: 'POST', body: json(body) }),
+  updateSource: (id: number, body: Partial<SourceInput>) =>
+    request<Source>(`/api/sources/${id}`, { method: 'PATCH', body: json(body) }),
+  deleteSource: (id: number) => request<void>(`/api/sources/${id}`, { method: 'DELETE' }),
+  testSource: (body: Pick<SourceInput, 'type' | 'url' | 'selectors'>) =>
+    request<SourceTest>('/api/sources/test', { method: 'POST', body: json(body) }),
+
+  articles: (params: { status?: string; q?: string; category?: string; page?: number; size?: number }) =>
+    request<ArticleList>(`/api/articles${qs(params)}`),
+  article: (id: number) => request<ArticleDetail>(`/api/articles/${id}`),
+  updateArticle: (id: number, body: Partial<ArticleDetail>) =>
+    request<ArticleDetail>(`/api/articles/${id}`, { method: 'PATCH', body: json(body) }),
+  review: (id: number, action: 'approve' | 'reject' | 'publish' | 'reopen', notes?: string) =>
+    request<ArticleDetail>(`/api/articles/${id}/review`, { method: 'POST', body: json({ action, notes }) }),
+  regenerate: (id: number, tone: string, note?: string) =>
+    request<ArticleDetail>(`/api/articles/${id}/regenerate`, { method: 'POST', body: json({ tone, note }) }),
+  deleteArticle: (id: number) => request<void>(`/api/articles/${id}`, { method: 'DELETE' }),
+  exportArticle: (id: number, format: 'md' | 'json') => request<string>(`/api/articles/${id}/export?format=${format}`),
+
+  stories: (params: { hours?: number; status?: string; min_outlets?: number }) =>
+    request<Cluster[]>(`/api/stories${qs(params)}`),
+  generateStory: (id: number) => request<ArticleDetail>(`/api/stories/${id}/generate`, { method: 'POST' }),
+  ignoreStory: (id: number) => request<Cluster>(`/api/stories/${id}/ignore`, { method: 'POST' }),
+  raw: (id: number) => request<RawArticleDetail>(`/api/raw/${id}`),
+
+  runNow: () => request<{ mode: string; run_id?: number; message: string }>('/api/pipeline/run', { method: 'POST' }),
+  runs: (limit = 30) => request<Run[]>(`/api/pipeline/runs?limit=${limit}`),
+
+  prompts: () => request<Prompt[]>('/api/settings/prompts'),
+  promptHistory: (key: string) => request<Prompt[]>(`/api/settings/prompts/${key}/history`),
+  savePrompt: (key: string, system: string) =>
+    request<Prompt>(`/api/settings/prompts/${key}`, { method: 'PUT', body: json({ system }) }),
+  resetPrompt: (key: string) => request<Prompt>(`/api/settings/prompts/${key}/reset`, { method: 'POST' }),
+  config: () => request<AppConfig>('/api/settings/config'),
+}

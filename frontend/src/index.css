@@ -1,0 +1,132 @@
+@import 'tailwindcss';
+@plugin '@tailwindcss/typography';
+
+/* `dark:` utilities follow the app's theme switch, not only the OS setting. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/*
+ * Theme tokens. Light is the default: warm ivory paper with a clay accent.
+ * Dark is a warm charcoal (not blue-black). Utilities such as bg-panel or text-accent read these
+ * variables, so switching data-theme on <html> re-colors the whole app.
+ */
+:root {
+  --c-canvas: #f4f3ee;
+  --c-panel: #ffffff;
+  --c-panel-2: #efede5;
+  --c-proof: #ffffff;
+  --c-line: #dcd9cd;
+  --c-line-soft: #e8e5db;
+  --c-ink: #1f1e1d;
+  --c-muted: #5e5d59;
+  --c-faint: #8f8c83;
+  --c-accent: #c15f3c;
+  --c-accent-hover: #a94f2f;
+  --c-on-accent: #ffffff;
+
+  /* status colors */
+  --c-success: #2f7d55;
+  --c-danger: #b3412e;
+  --c-info: #2f6fa8;
+
+  /* source inks: one per outlet on the review screen */
+  --src-1: #2f6fa8;
+  --src-2: #7b5bc9;
+  --src-3: #2f8a6e;
+  --src-4: #b5487a;
+  --src-5: #a86a12;
+
+  --grid-line: rgb(31 30 29 / 0.03);
+  --glow: rgb(193 95 60 / 0.08);
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --c-canvas: #262624;
+  --c-panel: #30302e;
+  --c-panel-2: #3a3a37;
+  --c-proof: #2c2c2a;
+  --c-line: #4a4945;
+  --c-line-soft: #3e3d3a;
+  --c-ink: #f4f3ee;
+  --c-muted: #c2beb2;
+  --c-faint: #8f8b81;
+  --c-accent: #d97757;
+  --c-accent-hover: #e48b6d;
+  --c-on-accent: #1f1e1d;
+
+  --c-success: #7bc29a;
+  --c-danger: #e8866f;
+  --c-info: #7fb2e5;
+
+  --src-1: #7fb2e5;
+  --src-2: #b5a2f2;
+  --src-3: #6fc7a8;
+  --src-4: #e58fb7;
+  --src-5: #e2b05a;
+
+  --grid-line: rgb(244 243 238 / 0.035);
+  --glow: rgb(217 119 87 / 0.07);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-canvas: var(--c-canvas);
+  --color-panel: var(--c-panel);
+  --color-panel-2: var(--c-panel-2);
+  --color-proof: var(--c-proof);
+  --color-line: var(--c-line);
+  --color-line-soft: var(--c-line-soft);
+  --color-ink: var(--c-ink);
+  --color-muted: var(--c-muted);
+  --color-faint: var(--c-faint);
+  --color-accent: var(--c-accent);
+  --color-accent-hover: var(--c-accent-hover);
+  --color-on-accent: var(--c-on-accent);
+  --color-success: var(--c-success);
+  --color-danger: var(--c-danger);
+  --color-info: var(--c-info);
+}
+
+@theme {
+  --font-display: 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-serif: 'Newsreader', ui-serif, Georgia, serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --animate-pulse-dot: pulse-dot 1.4s ease-in-out infinite;
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.35; transform: scale(0.8); }
+  }
+}
+
+html, body, #root { height: 100%; }
+body {
+  background: var(--c-canvas);
+  color: var(--c-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Faint paper grid behind the app, with a soft accent glow at the top. */
+.press-bg {
+  background-image:
+    radial-gradient(1200px 500px at 85% -10%, var(--glow), transparent 60%),
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: auto, 48px 48px, 48px 48px;
+  background-attachment: fixed;
+}
+
+.display { font-family: var(--font-display); font-variation-settings: 'wdth' 85; letter-spacing: -0.02em; }
+
+:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; border-radius: 6px; }
+
+::selection { background: color-mix(in srgb, var(--c-accent) 25%, transparent); }
+
+* { scrollbar-width: thin; scrollbar-color: var(--c-line) transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}

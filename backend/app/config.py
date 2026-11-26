@@ -1,0 +1,90 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=(".env", "../.env"), extra="ignore")
+
+    # Database (local docker Postgres, or a Supabase/Neon connection string)
+    database_url: str = "postgresql+psycopg://newsai:newsai@localhost:5432/newsai"
+
+    # Admin login (prototype: one admin account from env)
+    admin_email: str = "admin@newsai.local"
+    admin_password: str = "change-me"
+    jwt_secret: str = "dev-secret-change-me"
+    jwt_expire_hours: int = 24 * 7
+    cors_origins: str = "http://localhost:5173"
+    # Shared secret for an external cron (e.g. cron-job.org) calling /api/pipeline/trigger
+    pipeline_trigger_token: str = ""
+
+    # Our own OpenAI-style Gemini web API, tried first for every task (no billing). Base URL ends in /v1.
+    gemini_web_url: str = ""
+    gemini_web_key: str = ""
+    gemini_web_model: str = "gemini"
+    gemini_web_rpm: int = 10
+    gemini_web_timeout: float = 180.0
+
+    # LLM providers. One key, or several comma-separated keys that are rotated:
+    #   GEMINI_API_KEYS=key1,key2   GROQ_API_KEYS=key1,key2
+    # (The singular GEMINI_API_KEY / GROQ_API_KEY also work and are merged in.)
+    gemini_api_key: str = ""
+    groq_api_key: str = ""
+    gemini_api_keys: str = ""
+    groq_api_keys: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_embedding_model: str = "gemini-embedding-001"
+    groq_model_fast: str = "openai/gpt-oss-20b"
+    groq_model_smart: str = "openai/gpt-oss-120b"
+    embedding_dim: int = 768
+    # Free-tier pacing (requests per minute)
+    gemini_rpm: int = 10
+    groq_rpm: int = 30
+
+    # Images (optional free APIs)
+    pexels_api_key: str = ""
+    unsplash_access_key: str = ""
+    # Operator contact (website or email) sent in the API User-Agent. Wikimedia Commons requires it
+    # (https://w.wiki/4wJS), so Wikimedia image search is enabled only when this is set.
+    bot_contact: str = ""
+
+    # "Run now" via GitHub Actions (optional; otherwise runs inside the API process)
+    github_token: str = ""
+    github_repo: str = ""  # owner/repo
+    github_workflow: str = "pipeline.yml"
+    github_ref: str = "main"
+
+    # Pipeline tuning
+    # Honest bot UA. We never impersonate a browser: sites that block bots should be added via their RSS feed.
+    http_user_agent: str = "Mozilla/5.0 (compatible; NewsAI-Prototype/0.1; news aggregation research)"
+    robots_agent: str = "NewsAI"  # token matched against robots.txt User-agent lines
+    max_items_per_source: int = 15
+    max_clusters_per_run: int = 5
+    cluster_similarity: float = 0.80
+    cluster_window_hours: int = 48
+    single_source_after_hours: int = 6
+    originality_max_overlap: float = 0.12  # max share of 5-grams copied from any one source
+
+    @property
+    def gemini_keys(self) -> list[str]:
+        return _split_keys(self.gemini_api_key, self.gemini_api_keys)
+
+    @property
+    def groq_keys(self) -> list[str]:
+        return _split_keys(self.groq_api_key, self.groq_api_keys)
+
+
+def _split_keys(*values: str) -> list[str]:
+    """Merge single + comma/newline-separated keys, dropping blanks and duplicates (order kept)."""
+    keys: list[str] = []
+    for value in values:
+        for k in value.replace("\n", ",").split(","):
+            k = k.strip().strip('"').strip("'")
+            if k and k not in keys:
+                keys.append(k)
+    return keys
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

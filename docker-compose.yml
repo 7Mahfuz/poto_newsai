@@ -1,0 +1,32 @@
+# Local development: Postgres + pgvector (Supabase/Neon replace this in the cloud).
+# Run the API and UI directly (see README) or uncomment the api service.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: newsai
+      POSTGRES_PASSWORD: newsai
+      POSTGRES_DB: newsai
+    ports:
+      - "5432:5432"
+    volumes:
+      - newsai_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U newsai"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://newsai:newsai@db:5432/newsai
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles: ["full"]
+
+volumes:
+  newsai_pg:

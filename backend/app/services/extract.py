@@ -1,0 +1,58 @@
+"""Full-text extraction of a news article page (trafilatura)."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+import httpx
+import trafilatura
+
+from app.services.fetch.http import polite_get
+
+
+@dataclass
+class Extracted:
+    text: str
+    title: str | None
+    author: str | None
+    published_at: datetime | None
+    image_url: str | None
+
+
+def extract_html(html: str, url: str) -> Extracted | None:
+    doc = trafilatura.bare_extraction(
+        html, url=url, with_metadata=True, include_comments=False, include_tables=False, favor_precision=True
+    )
+    if doc is None:
+        return None
+    data = doc if isinstance(doc, dict) else doc.as_dict()
+    text = (data.get("text") or "").strip()
+    if len(text) < 300:  # paywall stub, video page, etc.
+        return None
+    published = None
+    if data.get("date"):
+        try:
+            published = datetime.fromisoformat(data["date"]).replace(tzinfo=timezone.utc)
+        except ValueError:
+            published = None
+    return Extracted(
+        text=text,
+        title=data.get("title"),
+        author=data.get("author"),
+        published_at=published,
+        image_url=data.get("image"),
+    )
+
+
+def fetch_and_extract(url: str, http: httpx.Client) -> Extracted | None:
+    r = polite_get(http, url)
+    r.raise_for_status()
+    return extract_html(r.text, str(r.url))
+
+
+def content_hash(text: str) -> str:
+    normalized = re.sub(r"\W+", " ", text.lower()).strip()
+    return hashlib.sha256(normalized[:5000].encode()).hexdigest()

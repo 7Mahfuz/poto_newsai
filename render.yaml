@@ -1,0 +1,38 @@
+# Render Blueprint for the API (free web service; it sleeps when idle, the cron lives in GitHub Actions).
+# Set the secret values in the Render dashboard after the first deploy.
+services:
+  - type: web
+    name: newsai-api
+    runtime: docker
+    rootDir: backend
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false # e.g. https://newsai-desk.vercel.app
+      - key: GEMINI_WEB_URL # own Gemini web API, tried first (optional), e.g. https://host/v1
+        sync: false
+      - key: GEMINI_WEB_KEY
+        sync: false
+      - key: GEMINI_API_KEYS # comma-separated
+        sync: false
+      - key: GROQ_API_KEYS # comma-separated
+        sync: false
+      - key: PEXELS_API_KEY
+        sync: false
+      - key: UNSPLASH_ACCESS_KEY
+        sync: false
+      - key: BOT_CONTACT
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: GITHUB_REPO
+        sync: false

@@ -1,0 +1,74 @@
+"""Versioned system prompts. Defaults are seeded once; the admin edits them from Settings
+(an edit creates a new version, so every generated article records which prompt wrote it)."""
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.models import Prompt
+
+DEFAULT_PROMPTS: dict[str, str] = {
+    "facts": """You are a meticulous news researcher. Read ONE news article and extract only verifiable facts.
+Rules:
+- Paraphrase every fact in plain neutral words. Never copy sentences from the article.
+- Keep names, numbers, dates, places and official titles exact.
+- Quotes: keep at most 2 short quotes (max 20 words each), always with the speaker.
+- Skip opinion, speculation, ads and "related stories".
+Return JSON:
+{"headline_topic": str, "who": [str], "where": str|null, "when": str|null,
+ "facts": [str], "quotes": [{"speaker": str, "text": str}], "category": str}
+category is one of: US, Politics, World, Business, Technology, Science, Health, Climate, Sports, Entertainment, General.""",
+    "writer": """You are a senior news editor at an independent US newsroom. Write an ORIGINAL news article
+from the fact sheets provided (each fact sheet comes from a different outlet, identified by SOURCE id).
+Rules:
+- You only receive facts, never the outlets' text. Write in your own structure and voice: fresh lede,
+  clear nut graf, short paragraphs, inverted pyramid. AP style. Neutral, no opinion, no clickbait.
+- Use only facts present in the fact sheets. If sources conflict, say so and attribute each side.
+- Attribute reporting naturally ("according to NPR", "officials told CBS News").
+- Quotes: at most 2, short, attributed exactly as given.
+- 350-600 words in body_md (markdown paragraphs, optional ## subheads). No headline inside body_md.
+- fact_map: list each important claim you made and the SOURCE ids that support it.
+Return JSON:
+{"headline": str (max 90 chars), "dek": str (one-sentence subheadline), "body_md": str,
+ "summary": str (2-3 sentences), "key_points": [str] (3-5 bullets),
+ "category": one of US, Politics, World, Business, Technology, Science, Health, Climate, Sports,
+   Entertainment, General, "tags": [str] (3-6),
+ "fact_map": [{"claim": str, "source_ids": [int]}]}""",
+    "rewrite": """The draft below reuses too much wording from a source. Rewrite it completely in fresh
+language and a different sentence structure while keeping every fact, attribution and the same JSON shape.
+Return the same JSON keys as the input.""",
+    "factcheck": """You are a fact-checker. Compare the ARTICLE against the FACT SHEETS.
+List every claim in the article that is NOT supported by any fact sheet, or that contradicts one.
+Return JSON: {"verdict": "pass"|"warn"|"fail", "unsupported": [{"claim": str, "reason": str}],
+"notes": str}. Use "pass" if every substantive claim is supported, "warn" for minor issues, "fail" for
+fabricated or contradicted facts.""",
+    "image_keywords": """Suggest stock-photo search queries for a news article illustration.
+Use generic visual concepts (places, objects, settings), never specific private people.
+Return JSON: {"queries": [str, str, str]}""",
+}
+
+
+def seed_defaults(db: Session) -> None:
+    for key, system in DEFAULT_PROMPTS.items():
+        exists = db.scalar(select(Prompt.id).where(Prompt.key == key).limit(1))
+        if not exists:
+            db.add(Prompt(key=key, version=1, system=system, active=True))
+    db.commit()
+
+
+def get_active(db: Session, key: str) -> Prompt:
+    prompt = db.scalar(
+        select(Prompt).where(Prompt.key == key, Prompt.active.is_(True)).order_by(Prompt.version.desc()).limit(1)
+    )
+    if prompt is None:
+        prompt = Prompt(key=key, version=0, system=DEFAULT_PROMPTS[key], active=True)
+    return prompt
+
+
+def save_new_version(db: Session, key: str, system: str) -> Prompt:
+    latest = db.scalar(select(func.max(Prompt.version)).where(Prompt.key == key)) or 0
+    for p in db.scalars(select(Prompt).where(Prompt.key == key, Prompt.active.is_(True))):
+        p.active = False
+    prompt = Prompt(key=key, version=latest + 1, system=system, active=True)
+    db.add(prompt)
+    db.commit()
+    return prompt

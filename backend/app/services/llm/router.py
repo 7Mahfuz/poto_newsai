@@ -1,0 +1,178 @@
+"""One interface for all LLM calls, with per-task provider order, free-tier pacing and fallback.
+
+    router.complete_json("writer", system, user)  -> (dict, "gemini:gemini-2.5-flash")
+
+Each task lists providers in preference order. If a provider is not configured, is rate-limited
+(429) or errors, the next one is tried. Calls are paced with a simple per-provider rate limiter
+so the free tiers are not exhausted by bursts.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+from typing import Protocol
+
+log = logging.getLogger(__name__)
+
+
+class LLMError(Exception):
+    pass
+
+
+class RateLimited(LLMError):
+    pass
+
+
+class Provider(Protocol):
+    name: str
+
+    def available(self) -> bool: ...
+
+    def complete(self, system: str, user: str, *, model_tier: str, json_mode: bool, temperature: float) -> str: ...
+
+
+def call_with_keys(pool, call, is_rate_limit):
+    """Run `call(slot)` on the pool's next free key. On a 429 the key is benched and the next
+    key is tried at once; when every key is benched, raise RateLimited for provider fallback."""
+    from app.services.llm.keypool import AllKeysLimited
+
+    tried: set[int] = set()
+    while True:
+        try:
+            slot = pool.acquire(exclude=tried)
+        except AllKeysLimited as e:
+            raise RateLimited(str(e)) from e
+        try:
+            return call(slot)
+        except Exception as e:  # noqa: BLE001
+            if not is_rate_limit(e):
+                raise
+            log.info("%s rate-limited or refused, rotating to next key: %s", slot.label, str(e)[:160])
+            pool.cooldown(slot, str(e), getattr(e, "rest_seconds", None))
+            tried.add(slot.index)
+
+
+class RateLimiter:
+    """Sliding-window limiter: at most `rpm` calls in any 60-second window."""
+
+    def __init__(self, rpm: int):
+        self.rpm = max(1, rpm)
+        self.calls: deque[float] = deque()
+        self.lock = threading.Lock()
+
+    def wait(self) -> None:
+        while True:
+            with self.lock:
+                now = time.monotonic()
+                while self.calls and now - self.calls[0] > 60:
+                    self.calls.popleft()
+                if len(self.calls) < self.rpm:
+                    self.calls.append(now)
+                    return
+                sleep_for = 60 - (now - self.calls[0]) + 0.05
+            time.sleep(max(0.05, sleep_for))
+
+
+@dataclass
+class Route:
+    providers: list[str]  # preference order: "gemini_web" / "gemini" / "groq"
+    model_tier: str  # "fast" | "smart"
+    temperature: float = 0.3
+
+
+# Our own Gemini web API (GEMINI_WEB_URL) goes first: no billing. If it is not configured, down, or its
+# key expired, the official APIs take over. Among those, Groq is very fast for per-article extraction and
+# Gemini's long context suits multi-source writing.
+ROUTES: dict[str, Route] = {
+    "facts": Route(["gemini_web", "groq", "gemini"], "fast", 0.1),
+    "writer": Route(["gemini_web", "gemini", "groq"], "smart", 0.6),
+    "rewrite": Route(["gemini_web", "gemini", "groq"], "smart", 0.8),
+    "factcheck": Route(["gemini_web", "groq", "gemini"], "smart", 0.0),
+    "image_keywords": Route(["gemini_web", "groq", "gemini"], "fast", 0.5),
+}
+
+
+_JSON_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
+
+
+def parse_json(text: str) -> dict:
+    cleaned = _JSON_FENCE.sub("", text.strip())
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        start, end = cleaned.find("{"), cleaned.rfind("}")
+        if start != -1 and end > start:
+            return json.loads(cleaned[start : end + 1])
+        raise
+
+
+class LLMRouter:
+    def __init__(self, providers: dict[str, Provider], limiters: dict[str, RateLimiter], max_attempts: int = 3):
+        self.providers = providers
+        self.limiters = limiters
+        self.max_attempts = max_attempts
+
+    def complete_json(self, task: str, system: str, user: str) -> tuple[dict, str]:
+        route = ROUTES[task]
+        errors: list[str] = []
+        for pname in route.providers:
+            provider = self.providers.get(pname)
+            if provider is None or not provider.available():
+                errors.append(f"{pname}: not configured")
+                continue
+            for attempt in range(self.max_attempts):
+                limiter = self.limiters.get(pname)
+                if limiter:
+                    limiter.wait()
+                try:
+                    raw = provider.complete(
+                        system, user, model_tier=route.model_tier, json_mode=True, temperature=route.temperature
+                    )
+                    return parse_json(raw), f"{pname}:{getattr(provider, 'last_model', route.model_tier)}"
+                except RateLimited as e:
+                    errors.append(f"{pname}: rate limited ({e})")
+                    pool = getattr(provider, "pool", None)
+                    if pool is not None and pool.all_resting():
+                        break  # every key is benched for a while: waiting seconds won't help, fall back now
+                    if attempt < self.max_attempts - 1:
+                        time.sleep(min(30, 4 * (2**attempt)))
+                        continue
+                    break  # give the next provider a go
+                except (json.JSONDecodeError, ValueError) as e:
+                    errors.append(f"{pname}: bad JSON ({e})")
+                    continue  # retry same provider once more
+                except Exception as e:  # noqa: BLE001 - provider SDK errors vary
+                    errors.append(f"{pname}: {type(e).__name__}: {e}")
+                    break
+        raise LLMError(f"All providers failed for task '{task}': " + " | ".join(errors[-6:]))
+
+
+_router: LLMRouter | None = None
+_router_lock = threading.Lock()
+
+
+def get_router() -> LLMRouter:
+    global _router
+    with _router_lock:
+        if _router is None:
+            from app.services.llm.gemini import GeminiProvider
+            from app.services.llm.gemini_web import GeminiWebProvider
+            from app.services.llm.groq_provider import GroqProvider
+
+            # Pacing is per key inside each provider's KeyPool, so no provider-wide limiter here.
+            _router = LLMRouter(
+                providers={"gemini_web": GeminiWebProvider(), "gemini": GeminiProvider(), "groq": GroqProvider()},
+                limiters={},
+            )
+        return _router
+
+
+def key_status() -> dict[str, list[dict]]:
+    """Per-key usage for the Settings page (never includes the keys themselves)."""
+    return {name: p.pool.status() for name, p in get_router().providers.items() if hasattr(p, "pool")}
