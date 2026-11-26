@@ -646,6 +646,7 @@ function Checks({
             {od?.flagged ? 'Too close to a source. Rewrite before approving.' : 'No long passages copied from any source.'}
             {od?.rewritten && ' Auto-rewritten once by the originality check.'}
             {od?.edited && ' Re-scored after your edit.'}
+            {od?.rewrite_failed && ' The automatic rewrite could not run (AI unavailable), so use Rewrite with AI.'}
           </p>
           {od?.per_source && (
             <ul className="mt-3 space-y-1.5">

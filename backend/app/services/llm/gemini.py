@@ -5,6 +5,9 @@ from app.services.llm.keypool import KeyPool
 from app.services.llm.router import call_with_keys
 
 
+EMBED_BATCH = 100  # Gemini batchEmbedContents limit
+
+
 def _is_429(e: Exception) -> bool:
     # 403 too: a key whose project has no free tier ("free tier is not available for this project")
     # is benched for an hour by the key pool, so the other keys keep working.
@@ -52,14 +55,20 @@ class GeminiProvider:
         return call_with_keys(self.pool, call, _is_429)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
+        """Embed in batches: the API rejects more than EMBED_BATCH texts per request, and one oversized
+        batch used to push the whole run onto the local fallback (splitting stories into two cluster sets)."""
         from google.genai import types
 
-        def call(slot):
-            resp = self._client(slot).models.embed_content(
-                model=self.settings.gemini_embedding_model,
-                contents=texts,
-                config=types.EmbedContentConfig(task_type="CLUSTERING", output_dimensionality=self.settings.embedding_dim),
-            )
-            return [list(e.values) for e in resp.embeddings]
+        config = types.EmbedContentConfig(task_type="CLUSTERING", output_dimensionality=self.settings.embedding_dim)
+        out: list[list[float]] = []
+        for i in range(0, len(texts), EMBED_BATCH):
+            batch = texts[i : i + EMBED_BATCH]
 
-        return call_with_keys(self.pool, call, _is_429)
+            def call(slot, batch=batch):
+                resp = self._client(slot).models.embed_content(
+                    model=self.settings.gemini_embedding_model, contents=batch, config=config
+                )
+                return [list(e.values) for e in resp.embeddings]
+
+            out.extend(call_with_keys(self.pool, call, _is_429))
+        return out

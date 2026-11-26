@@ -1,11 +1,11 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import articles, dashboard, pipeline, settings, sources, stories
-from app.auth import check_credentials, create_token
+from app.auth import check_credentials, client_key, create_token, insecure_settings, login_throttle
 from app.config import get_settings
 from app.db import init_db
 from app.schemas import LoginIn, TokenOut
@@ -13,8 +13,17 @@ from app.schemas import LoginIn, TokenOut
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
+log = logging.getLogger("newsai")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    problems = insecure_settings()
+    if problems and get_settings().is_production:
+        # Fail the deploy loudly instead of serving an admin panel anyone can log into.
+        raise RuntimeError("Refusing to start in production: " + "; ".join(problems))
+    for p in problems:
+        log.warning("Insecure setting (fine for local dev, never in production): %s", p)
     init_db()
     yield
 
@@ -35,9 +44,20 @@ def health():
 
 
 @app.post("/api/auth/login", response_model=TokenOut)
-def login(body: LoginIn):
+def login(body: LoginIn, request: Request):
+    key = client_key(request)
+    wait = login_throttle.retry_after(key)
+    if wait:
+        minutes = max(1, round(wait / 60))
+        raise HTTPException(
+            429,
+            f"Too many failed sign-in attempts. Try again in about {minutes} minute{'s' if minutes != 1 else ''}.",
+            headers={"Retry-After": str(wait)},
+        )
     if not check_credentials(body.email, body.password):
+        login_throttle.failed(key)
         raise HTTPException(401, "Wrong email or password")
+    login_throttle.succeeded(key)
     return TokenOut(token=create_token(body.email), email=body.email)
 
 

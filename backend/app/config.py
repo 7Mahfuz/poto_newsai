@@ -60,12 +60,26 @@ class Settings(BaseSettings):
     # Honest bot UA. We never impersonate a browser: sites that block bots should be added via their RSS feed.
     http_user_agent: str = "Mozilla/5.0 (compatible; NewsAI-Prototype/0.1; news aggregation research)"
     robots_agent: str = "NewsAI"  # token matched against robots.txt User-agent lines
+    # Fetching feed/article URLs on private networks (localhost, 10.x, 169.254.x) is refused unless this is
+    # set; only enable it for local testing against feeds you serve yourself.
+    allow_private_fetch: bool = False
+    # Minute past the hour the GitHub Actions cron fires (pipeline.yml "5 * * * *"); shown on the dashboard.
+    pipeline_cron_minute: int = 5
+    # Refuse to start with the placeholder admin password / JWT secret when this is "production".
+    # Render sets RENDER=true, which counts as production too.
+    app_env: str = "development"
     max_items_per_source: int = 15
     max_clusters_per_run: int = 5
     cluster_similarity: float = 0.80
     cluster_window_hours: int = 48
     single_source_after_hours: int = 6
     originality_max_overlap: float = 0.12  # max share of 5-grams copied from any one source
+
+    @property
+    def is_production(self) -> bool:
+        import os
+
+        return self.app_env.lower() in ("production", "prod") or os.environ.get("RENDER", "").lower() == "true"
 
     @property
     def gemini_keys(self) -> list[str]:

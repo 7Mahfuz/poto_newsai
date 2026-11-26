@@ -59,6 +59,13 @@ def mean_vector(vectors) -> list[float]:
     return (m / n).tolist() if n else m.tolist()
 
 
+def weighted_centroid(centroid, count: int, vec) -> list[float]:
+    """Add one vector to a (normalized) centroid that already averages `count` vectors."""
+    m = (np.asarray(centroid, dtype=np.float32) * count + np.asarray(vec, dtype=np.float32)) / (count + 1)
+    n = float(np.linalg.norm(m))
+    return (m / n).tolist() if n else m.tolist()
+
+
 def similarity_threshold(provider: str) -> float:
     # Hashed vectors are much sparser than neural ones, so they need a lower bar.
     return get_settings().cluster_similarity if provider == "gemini" else 0.35

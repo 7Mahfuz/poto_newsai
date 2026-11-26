@@ -96,9 +96,17 @@ def write_article(db: Session, sources: list[RawArticle], *, style_note: str | N
     return _clean_article(data, {a.id for a in sources}), model, prompt.version
 
 
-def rewrite_article(db: Session, article: dict, sources: list[RawArticle]) -> tuple[dict, str]:
+def rewrite_article(
+    db: Session, article: dict, sources: list[RawArticle], originality_detail: dict | None = None
+) -> tuple[dict, str]:
     prompt = get_active(db, "rewrite")
-    data, model = get_router().complete_json("rewrite", prompt.system, json.dumps(article, ensure_ascii=False))
+    user = json.dumps(article, ensure_ascii=False)
+    # Tell the model exactly which phrases were copied, so it fixes those instead of rewriting blindly.
+    per_source = (originality_detail or {}).get("per_source") or {}
+    runs = [r for v in per_source.values() for r in v.get("copied_runs") or []]
+    if runs:
+        user += "\n\nPHRASES COPIED FROM SOURCES (reword these):\n" + "\n".join(f"- {r}" for r in runs[:15])
+    data, model = get_router().complete_json("rewrite", prompt.system, user)
     if not data.get("body_md"):
         return article, ""
     return _clean_article(data, {a.id for a in sources}), model
@@ -151,10 +159,17 @@ def generate_for_cluster(
     score, detail = originality.check(article["body_md"], source_texts)
     if 1 - score > s.originality_max_overlap:
         log.info("Cluster %s draft too close to a source (%.2f overlap), rewriting", cluster.id, 1 - score)
-        article, rmodel = rewrite_article(db, article, sources)
-        model = f"{model} + rewrite {rmodel}" if rmodel else model
-        score, detail = originality.check(article["body_md"], source_texts)
-        detail["rewritten"] = True
+        try:
+            article, rmodel = rewrite_article(db, article, sources, detail)
+        except LLMError as e:
+            # Keep the draft (it will be flagged) rather than failing the whole story: the editor can
+            # still rewrite it from the Review screen.
+            log.warning("Cluster %s rewrite failed, keeping flagged draft: %s", cluster.id, e)
+            detail["rewrite_failed"] = str(e)[:300]
+        else:
+            model = f"{model} + rewrite {rmodel}" if rmodel else model
+            score, detail = originality.check(article["body_md"], source_texts)
+            detail["rewritten"] = True
     detail["flagged"] = (1 - score) > s.originality_max_overlap
     detail["threshold"] = s.originality_max_overlap  # what this draft was judged against (UI colours use it)
 

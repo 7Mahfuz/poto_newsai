@@ -35,7 +35,12 @@ def extract_html(html: str, url: str) -> Extracted | None:
     published = None
     if data.get("date"):
         try:
-            published = datetime.fromisoformat(data["date"]).replace(tzinfo=timezone.utc)
+            published = datetime.fromisoformat(data["date"])
+            # Date-only or naive values are taken as UTC; real offsets are converted, not overwritten.
+            if published.tzinfo is None:
+                published = published.replace(tzinfo=timezone.utc)
+            else:
+                published = published.astimezone(timezone.utc)
         except ValueError:
             published = None
     return Extracted(

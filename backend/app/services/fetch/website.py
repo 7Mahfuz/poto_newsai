@@ -12,7 +12,7 @@ from urllib.parse import urljoin, urlparse
 import httpx
 from bs4 import BeautifulSoup
 
-from app.services.fetch.http import BOT_BLOCK_HINT, Blocked, polite_get
+from app.services.fetch.http import BOT_BLOCK_HINT, Blocked, is_public_http_url, polite_get
 from app.services.fetch.rss import FeedItem, looks_like_feed
 
 COMMON_FEED_PATHS = ["/feed", "/rss", "/rss.xml", "/feed.xml", "/atom.xml", "/index.xml", "/feeds/all.rss"]
@@ -65,7 +65,7 @@ def from_news_sitemap(url: str, http: httpx.Client, limit: int) -> list[FeedItem
         for u in soup.find_all("url")[:limit]:
             loc = u.find("loc")
             title = u.find("news:title") or u.find("title")
-            if loc and title:
+            if loc and title and is_public_http_url(loc.text.strip()):
                 items.append(FeedItem(url=loc.text.strip(), title=title.text.strip()))
         if items:
             return items

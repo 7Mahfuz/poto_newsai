@@ -104,12 +104,15 @@ _JSON_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
 def parse_json(text: str) -> dict:
     cleaned = _JSON_FENCE.sub("", text.strip())
     try:
-        return json.loads(cleaned)
+        data = json.loads(cleaned)
     except json.JSONDecodeError:
         start, end = cleaned.find("{"), cleaned.rfind("}")
-        if start != -1 and end > start:
-            return json.loads(cleaned[start : end + 1])
-        raise
+        if start == -1 or end <= start:
+            raise
+        data = json.loads(cleaned[start : end + 1])
+    if not isinstance(data, dict):  # e.g. a bare list: callers expect an object (ValueError -> retried)
+        raise ValueError(f"expected a JSON object, got {type(data).__name__}")
+    return data
 
 
 class LLMRouter:

@@ -40,9 +40,30 @@ def copied_runs(generated: str, source: str, min_words: int = 8, limit: int = 5)
     return sorted(runs, key=len, reverse=True)[:limit]
 
 
+# Quoted words excluded from the comparison, at most: max(MIN, SHARE of the article). Beyond that, quotes
+# count like any other text, so wrapping copied sentences in quotation marks can't hide them.
+QUOTE_ALLOWANCE_MIN_WORDS = 40
+QUOTE_ALLOWANCE_SHARE = 0.15
+
+
+def strip_allowed_quotes(text: str) -> tuple[str, int]:
+    """Remove short quotes up to the allowance. Returns (text, quoted words excluded)."""
+    budget = max(QUOTE_ALLOWANCE_MIN_WORDS, int(len(_words(text)) * QUOTE_ALLOWANCE_SHARE))
+    used, last, out = 0, 0, []
+    for m in _QUOTE.finditer(text):
+        n = len(_words(m.group(0)))
+        if used + n > budget:
+            continue
+        used += n
+        out.append(text[last : m.start()] + " ")
+        last = m.end()
+    out.append(text[last:])
+    return "".join(out), used
+
+
 def check(generated: str, sources: dict[int, str]) -> tuple[float, dict]:
     """Returns (originality score 0..1 where 1 = fully original, detail)."""
-    text = _QUOTE.sub(" ", generated)
+    text, quoted_words = strip_allowed_quotes(generated)
     gen = shingles(text)
     per_source: dict[str, dict] = {}
     worst = 0.0
@@ -56,4 +77,9 @@ def check(generated: str, sources: dict[int, str]) -> tuple[float, dict]:
                 "overlap": round(overlap, 4),
                 "copied_runs": copied_runs(text, src_text) if overlap > 0.02 else [],
             }
-    return round(1.0 - worst, 4), {"max_overlap": round(worst, 4), "per_source": per_source, "ngram": N}
+    return round(1.0 - worst, 4), {
+        "max_overlap": round(worst, 4),
+        "per_source": per_source,
+        "ngram": N,
+        "quoted_words_excluded": quoted_words,
+    }

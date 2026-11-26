@@ -48,7 +48,9 @@ class ScriptedProvider:
             })
         if "reuses too much wording" in system:
             self.calls.append("rewrite")
-            data = json.loads(user)
+            article_json, _, copied = user.partition("\n\nPHRASES COPIED FROM SOURCES")
+            assert copied, "rewrite prompt should list the copied phrases"
+            data = json.loads(article_json)
             data["body_md"] = (
                 "Congress has bought itself more time. In a narrow 52-48 tally, senators cleared a short-term "
                 "measure that funds agencies into late January, according to reporting from both outlets."

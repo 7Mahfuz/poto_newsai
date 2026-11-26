@@ -141,10 +141,14 @@ export function Dashboard() {
 function IntakeChart({ series }: { series: DashboardData['series'] }) {
   const p = usePalette()
   const tick = { fill: p.faint, fontSize: 11, fontFamily: 'JetBrains Mono' }
+  // Label hours in the editor's own timezone (the API sends ISO times; older APIs only a UTC "HH:00").
+  const localHour = (at?: string, fallback?: string) =>
+    at ? new Date(at).toLocaleTimeString([], { hour: 'numeric' }) : fallback ?? ''
+  const data = series.map((s) => ({ ...s, label: localHour(s.at, s.hour) }))
   return (
     <div className="mt-4 h-60">
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={series} margin={{ top: 8, right: 4, left: -24, bottom: 0 }}>
+        <AreaChart data={data} margin={{ top: 8, right: 4, left: -24, bottom: 0 }}>
           <defs>
             <linearGradient id="gFetched" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={p.info} stopOpacity={0.3} />
@@ -156,7 +160,7 @@ function IntakeChart({ series }: { series: DashboardData['series'] }) {
             </linearGradient>
           </defs>
           <CartesianGrid stroke={p.lineSoft} vertical={false} />
-          <XAxis dataKey="hour" tick={tick} tickLine={false} axisLine={false} interval={3} />
+          <XAxis dataKey="label" tick={tick} tickLine={false} axisLine={false} interval={3} />
           <YAxis allowDecimals={false} tick={tick} tickLine={false} axisLine={false} />
           <Tooltip
             contentStyle={{ background: p.panel, border: `1px solid ${p.line}`, borderRadius: 10, fontSize: 12, color: p.ink }}

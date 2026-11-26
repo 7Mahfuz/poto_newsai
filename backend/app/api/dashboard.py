@@ -38,7 +38,13 @@ def dashboard(db: Session = Depends(get_db)):
     generated = db.execute(select(GeneratedArticle.created_at).where(GeneratedArticle.created_at >= day_ago)).all()
     fetched_b, generated_b = _hour_buckets(fetched, now), _hour_buckets(generated, now)
     series = [
-        {"hour": (now - timedelta(hours=23 - i)).strftime("%H:00"), "fetched": fetched_b[i], "generated": generated_b[i]}
+        {
+            # "at": ISO time so the browser can label hours in the editor's own timezone ("hour" is UTC, kept for old clients).
+            "at": (now - timedelta(hours=23 - i)).replace(minute=0, second=0, microsecond=0).isoformat(),
+            "hour": (now - timedelta(hours=23 - i)).strftime("%H:00"),
+            "fetched": fetched_b[i],
+            "generated": generated_b[i],
+        }
         for i in range(24)
     ]
     categories = db.execute(
@@ -58,7 +64,10 @@ def dashboard(db: Session = Depends(get_db)):
     latest_drafts = db.scalars(
         select(GeneratedArticle).where(GeneratedArticle.status == "draft").order_by(GeneratedArticle.created_at.desc()).limit(5)
     ).all()
-    next_run = (now + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
+    # The hourly GitHub Actions cron fires at :MM (pipeline.yml); scheduled runs can start a few minutes late.
+    next_run = now.replace(minute=s.pipeline_cron_minute, second=0, microsecond=0)
+    if next_run <= now:
+        next_run += timedelta(hours=1)
 
     return {
         "articles": {

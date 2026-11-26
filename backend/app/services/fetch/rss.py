@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 
 import feedparser
 
+from app.services.fetch.http import is_public_http_url
+
 _TAG = re.compile(r"<[^>]+>")
 
 
@@ -53,10 +55,10 @@ def parse_feed(content: bytes | str, limit: int = 20) -> tuple[str | None, list[
     parsed = feedparser.parse(content)
     items: list[FeedItem] = []
     for entry in parsed.entries[:limit]:
-        link = entry.get("link")
+        link = (entry.get("link") or "").strip()
         title = strip_html(entry.get("title"))
-        if not link or not title:
-            continue
+        if not link or not title or not is_public_http_url(link):
+            continue  # javascript:, data:, relative or empty links can't be fetched or linked safely
         items.append(
             FeedItem(
                 url=link.strip(),

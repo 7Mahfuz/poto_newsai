@@ -139,6 +139,8 @@ export interface Originality {
   threshold?: number
   /** Re-scored after an editor changed the text. */
   edited?: boolean
+  /** The automatic originality rewrite failed (AI unavailable); the draft kept its first wording. */
+  rewrite_failed?: string
 }
 
 /** Fallback for drafts written before the threshold was stored on them. */
@@ -211,7 +213,7 @@ export interface Dashboard {
   sources: { active: number; total: number; health: Partial<Record<Health, number>> }
   stories: { open: number; multi_source_today: number }
   avg_originality: number | null
-  series: { hour: string; fetched: number; generated: number }[]
+  series: { at?: string; hour: string; fetched: number; generated: number }[]
   categories: { name: string; count: number }[]
   runs: Run[]
   latest_drafts: { id: number; headline: string; created_at: string; image_url: string | null }[]

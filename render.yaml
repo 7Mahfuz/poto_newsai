@@ -16,6 +16,8 @@ services:
         sync: false
       - key: JWT_SECRET
         generateValue: true
+      - key: APP_ENV # the API refuses to start with a weak ADMIN_PASSWORD (< 12 chars) in production
+        value: production
       - key: CORS_ORIGINS
         sync: false # e.g. https://newsai-desk.vercel.app
       - key: GEMINI_WEB_URL # own Gemini web API, tried first (optional), e.g. https://host/v1

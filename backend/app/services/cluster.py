@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
 from app.models import RawArticle, StoryCluster
-from app.services.embeddings import cosine, embed_texts, mean_vector, similarity_threshold
+from app.services.embeddings import cosine, embed_texts, similarity_threshold, weighted_centroid
 
 FULL_TEXT_CHARS = 800
 
@@ -48,7 +48,16 @@ def cluster_new_articles(db: Session) -> dict:
         )
     )
     centroids = {c.id: list(c.centroid) for c in open_clusters if c.centroid is not None}
-    members: dict[int, list[list[float]]] = {}
+    # How many articles each centroid already averages, so a newcomer gets weight 1/(n+1). (Before, the
+    # stored centroid counted as a single article and every arrival pulled it ~50% toward itself.)
+    sizes: dict[int, int] = dict(
+        db.execute(
+            select(RawArticle.cluster_id, func.count())
+            .where(RawArticle.cluster_id.in_(list(centroids)), RawArticle.embedding.is_not(None))
+            .group_by(RawArticle.cluster_id)
+        ).all()
+    ) if centroids else {}
+    changed: set[int] = set()
     new_clusters = 0
 
     for article, vec in zip(pending, vectors):
@@ -61,17 +70,17 @@ def cluster_new_articles(db: Session) -> dict:
             db.flush()
             cid = cluster.id
             new_clusters += 1
-            members[cid] = []
+            centroids[cid], sizes[cid] = vec, 1
         else:
-            members.setdefault(cid, [centroids[cid]])
-        members[cid].append(vec)
-        centroids[cid] = mean_vector(members[cid])
+            n = max(1, sizes.get(cid, 1))
+            centroids[cid] = weighted_centroid(centroids[cid], n, vec)
+            sizes[cid] = n + 1
+        changed.add(cid)
         article.cluster_id = cid
         article.status = "clustered"
 
-    for cid, centroid in centroids.items():
-        if cid in members:
-            db.get(StoryCluster, cid).centroid = centroid
+    for cid in changed:
+        db.get(StoryCluster, cid).centroid = centroids[cid]
     db.commit()
     return {"clustered": len(pending), "new_clusters": new_clusters, "embeddings": provider}
 
