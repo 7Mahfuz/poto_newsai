@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import App from './App'
+import { ConfirmProvider } from './components/ConfirmDialog'
 import './index.css'
 import { ThemeProvider, usePalette, useTheme } from './lib/theme'
 
@@ -30,7 +31,9 @@ createRoot(document.getElementById('root')!).render(
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
-          <App />
+          <ConfirmProvider>
+            <App />
+          </ConfirmProvider>
           <ThemedToaster />
         </BrowserRouter>
       </QueryClientProvider>

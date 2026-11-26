@@ -43,7 +43,11 @@ class Source(Base):
     articles_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
-    articles: Mapped[list["RawArticle"]] = relationship(back_populates="source")
+    # The DB deletes a source's articles (ON DELETE CASCADE). passive_deletes stops the ORM from first
+    # trying to NULL raw_articles.source_id, which is NOT NULL and made every source delete fail.
+    articles: Mapped[list["RawArticle"]] = relationship(
+        back_populates="source", cascade="all, delete-orphan", passive_deletes=True
+    )
 
 
 class StoryCluster(Base):

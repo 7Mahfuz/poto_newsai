@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button, Card, Eyebrow, PageHeader, Skeleton, Textarea } from '../components/ui'
 import { api } from '../lib/api'
+import { useConfirm } from '../lib/confirm'
 import { ago } from '../lib/format'
 
 const PROMPT_INFO: Record<string, { title: string; desc: string }> = {
@@ -129,7 +130,16 @@ function PromptEditor({ promptKey, version, system }: { promptKey: string; versi
     qc.invalidateQueries({ queryKey: ['prompt-history', promptKey] })
   }
   const save = useMutation({ mutationFn: () => api.savePrompt(promptKey, text), onSuccess: done('Prompt saved as a new version'), onError: (e: Error) => toast.error("Prompt wasn't saved", { description: e.message }) })
-  const reset = useMutation({ mutationFn: () => api.resetPrompt(promptKey), onSuccess: done('Prompt reset to default') })
+  const reset = useMutation({ mutationFn: () => api.resetPrompt(promptKey), onSuccess: done('Prompt reset to default'), onError: (e: Error) => toast.error("Prompt wasn't reset", { description: e.message }) })
+  const confirm = useConfirm()
+  const askReset = async () => {
+    const ok = await confirm({
+      title: 'Reset this prompt to the default?',
+      body: <p>The default text is saved as version {version + 1}. Your current version stays in History, so you can copy it back later.{text !== system && ' Unsaved edits in the editor will be lost.'}</p>,
+      confirmLabel: 'Reset to default',
+    })
+    if (ok) reset.mutate()
+  }
 
   return (
     <div className="p-5">
@@ -140,7 +150,7 @@ function PromptEditor({ promptKey, version, system }: { promptKey: string; versi
         </div>
         <div className="flex gap-2">
           <Button size="sm" variant="ghost" icon={<History className="size-3.5" />} onClick={() => setShowHistory(!showHistory)}>History</Button>
-          <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} loading={reset.isPending} onClick={() => confirm('Reset this prompt to the default text?') && reset.mutate()}>Reset</Button>
+          <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} loading={reset.isPending} onClick={askReset}>Reset</Button>
           <Button size="sm" variant="primary" disabled={text === system || text.length < 20} loading={save.isPending} onClick={() => save.mutate()}>Save as v{version + 1}</Button>
         </div>
       </div>

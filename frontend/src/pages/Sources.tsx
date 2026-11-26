@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { Button, Card, Empty, Eyebrow, Field, HealthDot, Input, PageHeader, SafeImg, Select, Skeleton, Toggle } from '../components/ui'
 import { api } from '../lib/api'
 import { CATEGORY_NAMES } from '../lib/categories'
+import { useConfirm } from '../lib/confirm'
 import { ago, host } from '../lib/format'
 import type { Source, SourceInput, SourceTest, SourceType } from '../lib/types'
 
@@ -112,11 +113,16 @@ function SourceForm({ source, prefill, onClose }: { source: Source | null; prefi
     },
     onError: (e: Error) => toast.error("Test didn't run", { description: e.message }),
   })
+  const confirm = useConfirm()
+  const refreshLists = () => {
+    qc.invalidateQueries({ queryKey: ['sources'] })
+    qc.invalidateQueries({ queryKey: ['dashboard'] })
+  }
   const saveM = useMutation({
     mutationFn: () => (source ? api.updateSource(source.id, form) : api.createSource(form)),
     onSuccess: (s) => {
       toast.success(source ? 'Source updated' : 'Source added', { description: s.name })
-      qc.invalidateQueries({ queryKey: ['sources'] })
+      refreshLists()
       onClose()
     },
     onError: (e: Error) => toast.error("Source wasn't saved", { description: e.message }),
@@ -124,11 +130,39 @@ function SourceForm({ source, prefill, onClose }: { source: Source | null; prefi
   const del = useMutation({
     mutationFn: () => api.deleteSource(source!.id),
     onSuccess: () => {
-      toast.success('Source deleted')
-      qc.invalidateQueries({ queryKey: ['sources'] })
+      toast.success('Source deleted', { description: source?.name })
+      refreshLists()
+      qc.invalidateQueries({ queryKey: ['stories'] })
+      qc.invalidateQueries({ queryKey: ['articles'] })
       onClose()
     },
+    onError: (e: Error) => toast.error("Source wasn't deleted", { description: e.message }),
   })
+  const pause = useMutation({
+    mutationFn: () => api.updateSource(source!.id, { active: false }),
+    onSuccess: () => {
+      toast.success('Source paused', { description: `${source?.name} won't be checked until you resume it.` })
+      refreshLists()
+      onClose()
+    },
+    onError: (e: Error) => toast.error("Source wasn't paused", { description: e.message }),
+  })
+  const askDelete = async () => {
+    if (!source) return
+    const ok = await confirm({
+      tone: 'danger',
+      title: `Delete ${source.name}?`,
+      body: (
+        <>
+          <p>This removes the source and every article fetched from it. Drafts already written stay in the queue, but they lose their link to this outlet.</p>
+          {source.active && <p>To stop new articles without losing anything, pause the source instead.</p>}
+        </>
+      ),
+      confirmLabel: 'Delete source',
+      alternative: source.active ? { label: 'Pause instead', onSelect: () => pause.mutate() } : undefined,
+    })
+    if (ok) del.mutate()
+  }
 
   return (
     <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="mb-6 overflow-hidden">
@@ -182,7 +216,7 @@ function SourceForm({ source, prefill, onClose }: { source: Source | null; prefi
                 {source ? 'Save changes' : 'Add source'}
               </Button>
               {source && (
-                <Button variant="ghost" className="ml-auto text-danger" icon={<Trash2 className="size-4" />} onClick={() => confirm(`Delete ${source.name} and all its fetched articles?`) && del.mutate()}>
+                <Button variant="ghost" className="ml-auto text-danger" icon={<Trash2 className="size-4" />} loading={del.isPending || pause.isPending} onClick={askDelete}>
                   Delete
                 </Button>
               )}

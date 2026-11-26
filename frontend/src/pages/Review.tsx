@@ -25,6 +25,7 @@ import { toast } from 'sonner'
 import { Button, Card, Chip, Eyebrow, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
 import { api } from '../lib/api'
 import { CATEGORY_NAMES, categoryMeta } from '../lib/categories'
+import { useConfirm } from '../lib/confirm'
 import { ago, host, pct } from '../lib/format'
 import { alpha, inkFor } from '../lib/ink'
 import type { ArticleDetail, ImageCandidate, RawArticleDetail } from '../lib/types'
@@ -72,6 +73,17 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
       toast.success(label, { description: d.headline })
     },
     onError: (e: Error) => toast.error("Status didn't change", { description: e.message }),
+  })
+  const confirm = useConfirm()
+  const remove = useMutation({
+    mutationFn: () => api.deleteArticle(article.id),
+    onSuccess: () => {
+      toast.success('Draft deleted', { description: article.headline })
+      qc.removeQueries({ queryKey: ['article', article.id] })
+      for (const key of ['articles', 'article-counts', 'dashboard', 'stories']) qc.invalidateQueries({ queryKey: [key] })
+      navigate('/queue')
+    },
+    onError: (e: Error) => toast.error("Draft wasn't deleted", { description: e.message }),
   })
 
   return (
@@ -197,12 +209,14 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
 
         {/* RIGHT: desk notes and decisions */}
         <aside className="space-y-4">
-          <Decision article={article} pending={review.isPending} onReview={(a) => review.mutate(a)} onDelete={async () => {
-            if (!confirm('Delete this draft? The story stays in Stories and can be written again.')) return
-            await api.deleteArticle(article.id)
-            toast.success('Draft deleted')
-            qc.invalidateQueries({ queryKey: ['articles'] })
-            navigate('/queue')
+          <Decision article={article} pending={review.isPending} deleting={remove.isPending} onReview={(a) => review.mutate(a)} onDelete={async () => {
+            const ok = await confirm({
+              tone: 'danger',
+              title: 'Delete this draft?',
+              body: <p>The story stays in Stories, so you can write a fresh draft from it later. Your edits and notes on this draft are lost.</p>,
+              confirmLabel: 'Delete draft',
+            })
+            if (ok) remove.mutate()
           }} />
           <Regenerate article={article} onDone={refresh} />
           <Checks article={article} inks={inks} />
@@ -329,7 +343,7 @@ function SourceCard({
   )
 }
 
-function Decision({ article, pending, onReview, onDelete }: { article: ArticleDetail; pending: boolean; onReview: (a: 'approve' | 'reject' | 'publish' | 'reopen') => void; onDelete: () => void }) {
+function Decision({ article, pending, deleting, onReview, onDelete }: { article: ArticleDetail; pending: boolean; deleting: boolean; onReview: (a: 'approve' | 'reject' | 'publish' | 'reopen') => void; onDelete: () => void }) {
   return (
     <Card className="p-5">
       <Eyebrow>Decision</Eyebrow>
@@ -355,7 +369,7 @@ function Decision({ article, pending, onReview, onDelete }: { article: ArticleDe
           <ExportButton id={article.id} format="md" />
           <ExportButton id={article.id} format="json" />
         </div>
-        <button onClick={onDelete} className="whitespace-nowrap text-xs text-faint hover:text-danger">Delete</button>
+        <button onClick={onDelete} disabled={deleting} className="whitespace-nowrap text-xs text-faint hover:text-danger disabled:opacity-50">{deleting ? 'Deleting…' : 'Delete'}</button>
       </div>
     </Card>
   )
@@ -482,6 +496,7 @@ function Checks({ article, inks }: { article: ArticleDetail; inks: Map<number, s
 
 function ImagePicker({ article, onPick }: { article: ArticleDetail; onPick: (c: ImageCandidate) => void }) {
   const candidates = article.image_candidates ?? []
+  const confirm = useConfirm()
   return (
     <Card className="p-5">
       <Eyebrow>Image</Eyebrow>
@@ -496,8 +511,22 @@ function ImagePicker({ article, onPick }: { article: ArticleDetail; onPick: (c: 
                 <button
                   key={c.url}
                   title={`${c.credit}${c.license ? ` · ${c.license}` : ''}`}
-                  onClick={() => {
-                    if (!c.safe && !confirm("This is the outlet's own photo and is likely copyrighted. Use it anyway? (Only if you have rights to it.)")) return
+                  onClick={async () => {
+                    if (!c.safe) {
+                      const ok = await confirm({
+                        tone: 'danger',
+                        title: "Use the outlet's own photo?",
+                        body: (
+                          <>
+                            <p>This image comes from {host(c.url)} and is most likely copyrighted. Publishing it without a licence can lead to takedown or damages claims.</p>
+                            <p>Only use it if your newsroom has rights to it (for example, a wire subscription).</p>
+                          </>
+                        ),
+                        confirmLabel: 'I have rights, use it',
+                        cancelLabel: 'Pick another image',
+                      })
+                      if (!ok) return
+                    }
                     onPick(c)
                   }}
                   className={clsx('group relative aspect-square overflow-hidden rounded-lg border-2 transition-all', active ? 'border-accent' : 'border-transparent hover:border-line')}

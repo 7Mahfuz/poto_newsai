@@ -1,0 +1,51 @@
+"""Shared fixtures: an API client backed by an in-memory SQLite database.
+
+SQLite accepts the pgvector column type name and enforces ON DELETE CASCADE once foreign keys are
+switched on, so API behaviour can be tested without Postgres.
+"""
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+
+@pytest.fixture
+def sqlite_session_factory():
+    from app import models  # noqa: F401  (registers tables)
+    from app.db import Base
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+
+    @event.listens_for(engine, "connect")
+    def _fk_on(conn, _):
+        conn.execute("PRAGMA foreign_keys=ON")
+
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    yield factory
+    engine.dispose()
+
+
+@pytest.fixture
+def db(sqlite_session_factory):
+    with sqlite_session_factory() as session:
+        yield session
+
+
+@pytest.fixture
+def api(sqlite_session_factory):
+    """TestClient with auth bypassed and get_db pointed at SQLite. Lifespan (init_db) is not run."""
+    from app.auth import require_admin
+    from app.db import get_db
+    from app.main import app
+
+    def _db():
+        with sqlite_session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = _db
+    app.dependency_overrides[require_admin] = lambda: "admin@test"
+    yield TestClient(app)
+    app.dependency_overrides.clear()
