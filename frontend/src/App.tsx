@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { lazy, useEffect, useState } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
+import { ServerWakeGate } from './components/ServerWakeGate'
 import { auth } from './lib/api'
 import { Login } from './pages/Login'
 
@@ -23,8 +24,6 @@ export default function App() {
     return () => window.removeEventListener('newsai:logout', onLogout)
   }, [])
 
-  if (!signedIn) return <Login onLogin={() => setSignedIn(true)} />
-
   const logout = () => {
     auth.set(null)
     qc.clear()
@@ -32,16 +31,22 @@ export default function App() {
   }
 
   return (
-    <Routes>
-      <Route element={<Layout onLogout={logout} />}>
-        <Route index element={<Dashboard />} />
-        <Route path="queue" element={<Queue />} />
-        <Route path="review/:id" element={<Review />} />
-        <Route path="stories" element={<Stories />} />
-        <Route path="sources" element={<Sources />} />
-        <Route path="settings" element={<Settings />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Route>
-    </Routes>
+    <ServerWakeGate>
+      {!signedIn ? (
+        <Login onLogin={() => setSignedIn(true)} />
+      ) : (
+        <Routes>
+          <Route element={<Layout onLogout={logout} />}>
+            <Route index element={<Dashboard />} />
+            <Route path="queue" element={<Queue />} />
+            <Route path="review/:id" element={<Review />} />
+            <Route path="stories" element={<Stories />} />
+            <Route path="sources" element={<Sources />} />
+            <Route path="settings" element={<Settings />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        </Routes>
+      )}
+    </ServerWakeGate>
   )
 }
