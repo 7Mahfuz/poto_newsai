@@ -1,3 +1,4 @@
+import { checkHealth } from '../components/wakeup/wakeupModel'
 import type {
   AppConfig,
   ArticleDetail,
@@ -79,6 +80,8 @@ const qs = (params: Record<string, string | number | undefined | null>) => {
 }
 
 export const api = {
+  health: (signal?: AbortSignal) => checkHealth(BASE, signal),
+
   login: (email: string, password: string) =>
     request<{ token: string; email: string }>('/api/auth/login', { method: 'POST', body: json({ email, password }) }),
 
