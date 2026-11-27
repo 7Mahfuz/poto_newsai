@@ -13,8 +13,8 @@ import {
 import type { WakePhase } from './wakeup/wakeupModel'
 
 // Lazy-loaded so warm visits (<500ms) never download Three.js.
-const WakeupCampfire = lazy(() =>
-  import('./wakeup/WakeupCampfire').then((m) => ({ default: m.WakeupCampfire })),
+const WakeupHyperdrive = lazy(() =>
+  import('./wakeup/WakeupHyperdrive').then((m) => ({ default: m.WakeupHyperdrive })),
 )
 
 export function ServerWakeGate({ children }: { children: ReactNode }) {
@@ -151,7 +151,7 @@ export function ServerWakeGate({ children }: { children: ReactNode }) {
 
   return (
     <Suspense fallback={<ChunkLoadingFallback />}>
-      <WakeupCampfire
+      <WakeupHyperdrive
         phase={phase}
         elapsedMs={elapsedMs}
         stalled={elapsedMs >= STALL_THRESHOLD_MS}
@@ -166,11 +166,11 @@ export function ServerWakeGate({ children }: { children: ReactNode }) {
 
 function ChunkLoadingFallback() {
   return (
-    <div className="fixed inset-0 z-50 grid place-items-end justify-center bg-[#0b0e16] p-5 text-[#f4f3ee] sm:p-8">
-      <div className="w-full max-w-md rounded-2xl border border-[#d97757]/25 bg-[#1f1e1d]/75 p-4 backdrop-blur-md sm:p-5">
+    <div className="fixed inset-0 z-50 grid place-items-end justify-center bg-[#060913] p-5 text-[#f4f3ee] sm:p-8">
+      <div className="w-full max-w-md rounded-2xl border border-[#7fb2e5]/25 bg-[#111623]/80 p-4 backdrop-blur-md sm:p-5">
         <div className="flex items-center gap-2.5">
-          <span className="size-2.5 animate-pulse-dot rounded-full bg-[#d97757]" />
-          <span className="display text-lg font-semibold">Firing up the engine…</span>
+          <span className="size-2.5 animate-pulse-dot rounded-full bg-[#7fb2e5]" />
+          <span className="display text-lg font-semibold">Spooling hyperdrive…</span>
         </div>
       </div>
     </div>

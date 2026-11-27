@@ -37,37 +37,37 @@ function lerp(start: number, end: number, t: number): number {
 
 export function getIgnitionStage(elapsedMs: number, phase: WakePhase, stalled: boolean): IgnitionStage {
   if (phase === 'ignited' || phase === 'ready') {
-    return { stage: 4, label: 'Engine lit — opening desk', intensity: 1 }
+    return { stage: 4, label: 'Hyperdrive engaged — jumping to desk', intensity: 1 }
   }
   if (stalled) {
-    return { stage: 3, label: 'Holding steady — waiting on engine', intensity: 0.58 }
+    return { stage: 3, label: 'Holding burn — awaiting clearance', intensity: 0.58 }
   }
   const ms = Math.max(0, elapsedMs)
   if (ms < 4_000) {
     return {
       stage: 0,
-      label: 'Striking sparks in the cold',
-      intensity: lerp(0.12, 0.28, ms / 4_000),
+      label: 'Priming thrusters',
+      intensity: lerp(0.14, 0.3, ms / 4_000),
     }
   }
   if (ms < 14_000) {
     return {
       stage: 1,
-      label: 'Kindling catching',
-      intensity: lerp(0.28, 0.55, (ms - 4_000) / 10_000),
+      label: 'Igniting rear boosters',
+      intensity: lerp(0.3, 0.56, (ms - 4_000) / 10_000),
     }
   }
   if (ms < 32_000) {
     return {
       stage: 2,
-      label: 'Warming the clearing',
-      intensity: lerp(0.55, 0.8, (ms - 14_000) / 18_000),
+      label: 'Charging warp core',
+      intensity: lerp(0.56, 0.82, (ms - 14_000) / 18_000),
     }
   }
   return {
     stage: 3,
-    label: 'Holding steady — waiting on engine',
-    intensity: lerp(0.8, 0.88, Math.min(1, (ms - 32_000) / 18_000)),
+    label: 'Holding burn — awaiting clearance',
+    intensity: lerp(0.82, 0.9, Math.min(1, (ms - 32_000) / 18_000)),
   }
 }
 

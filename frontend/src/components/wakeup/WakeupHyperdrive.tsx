@@ -1,11 +1,11 @@
-import { Flame, RefreshCw } from 'lucide-react'
+import { RefreshCw, Rocket } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { createCampfireWorld } from './CampfireWorld'
-import type { CampfireWorldHandle } from './CampfireWorld'
+import { createStarshipWorld } from './StarshipWorld'
+import type { StarshipWorldHandle } from './StarshipWorld'
 import { formatElapsed, getIgnitionStage } from './wakeupModel'
 import type { WakePhase } from './wakeupModel'
 
-export interface WakeupCampfireProps {
+export interface WakeupHyperdriveProps {
   phase: WakePhase
   elapsedMs: number
   stalled: boolean
@@ -24,7 +24,7 @@ function hasWebGLSupport(): boolean {
   }
 }
 
-export function WakeupCampfire({
+export function WakeupHyperdrive({
   phase,
   elapsedMs,
   stalled,
@@ -32,11 +32,11 @@ export function WakeupCampfire({
   preview,
   onRetry,
   onSkipPreview,
-}: WakeupCampfireProps) {
+}: WakeupHyperdriveProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
-  const worldRef = useRef<CampfireWorldHandle | null>(null)
+  const worldRef = useRef<StarshipWorldHandle | null>(null)
   const [webglFailed, setWebglFailed] = useState(() => !hasWebGLSupport())
-  const [stokedOnce, setStokedOnce] = useState(false)
+  const [boostedOnce, setBoostedOnce] = useState(false)
   const stage = getIgnitionStage(elapsedMs, phase, stalled)
 
   useEffect(() => {
@@ -46,7 +46,7 @@ export function WakeupCampfire({
 
     const media = window.matchMedia('(prefers-reduced-motion: reduce)')
     try {
-      const world = createCampfireWorld(container, {
+      const world = createStarshipWorld(container, {
         initialIntensity: 0.16,
         reducedMotion: media.matches,
       })
@@ -69,29 +69,33 @@ export function WakeupCampfire({
     worldRef.current?.setIntensity(stage.intensity)
   }, [stage.intensity])
 
-  const handleStoke = () => {
-    setStokedOnce(true)
+  const ignited = phase === 'ignited'
+
+  useEffect(() => {
+    worldRef.current?.setIgnited(ignited)
+  }, [ignited])
+
+  const handleBoost = () => {
+    setBoostedOnce(true)
     worldRef.current?.stoke()
   }
 
-  const ignited = phase === 'ignited'
-
   return (
     <div
-      className={`fixed inset-0 z-50 overflow-hidden bg-[#0b0e16] text-[#f4f3ee] transition-opacity duration-500 ${
+      className={`fixed inset-0 z-50 overflow-hidden bg-[#060913] text-[#f4f3ee] transition-opacity duration-500 ${
         ignited ? 'opacity-0' : 'opacity-100'
       }`}
       role="status"
       aria-live="polite"
     >
-      {/* Interactive 3D canvas host (or calm SVG/CSS woodland fallback if WebGL is unavailable) */}
+      {/* Interactive 3D starship hyperdrive viewport */}
       <div
         ref={hostRef}
-        onClick={handleStoke}
+        onClick={handleBoost}
         className="absolute inset-0 cursor-pointer select-none"
-        aria-label="Campfire in the woods"
+        aria-label="Starship hyperdrive ignition"
       >
-        {webglFailed && <WoodlandFallback intensity={stage.intensity} />}
+        {webglFailed && <HyperdriveFallback intensity={stage.intensity} />}
       </div>
 
       {/* Top editorial mark + preview/interaction hints */}
@@ -107,16 +111,16 @@ export function WakeupCampfire({
         </div>
 
         <div className="flex items-center gap-2">
-          {!webglFailed && !stokedOnce && (
-            <span className="hidden rounded-full border border-[#f4f3ee]/10 bg-[#1f1e1d]/55 px-3 py-1 font-mono text-[11px] text-[#c2beb2] backdrop-blur-sm sm:inline-flex">
-              Click woods to stoke the fire
+          {!webglFailed && !boostedOnce && (
+            <span className="hidden rounded-full border border-[#f4f3ee]/10 bg-[#141926]/65 px-3 py-1 font-mono text-[11px] text-[#c2beb2] backdrop-blur-sm min-[440px]:inline-flex">
+              Click space to fire afterburners
             </span>
           )}
           {preview && (
             <button
               type="button"
               onClick={onSkipPreview}
-              className="pointer-events-auto inline-flex h-8 items-center rounded-lg border border-[#f4f3ee]/15 bg-[#1f1e1d]/75 px-3 font-mono text-[11px] text-[#f4f3ee] backdrop-blur-md transition-colors hover:border-[#d97757]/60 hover:text-[#d97757]"
+              className="pointer-events-auto inline-flex h-8 items-center rounded-lg border border-[#f4f3ee]/15 bg-[#141926]/80 px-3 font-mono text-[11px] text-[#f4f3ee] backdrop-blur-md transition-colors hover:border-[#7fb2e5]/65 hover:text-[#7fb2e5]"
             >
               Skip preview
             </button>
@@ -126,23 +130,23 @@ export function WakeupCampfire({
 
       {/* Bottom status card */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center p-5 sm:p-8">
-        <div className="w-full max-w-md rounded-2xl border border-[#d97757]/25 bg-[#1f1e1d]/75 p-4 text-[#f4f3ee] shadow-2xl backdrop-blur-md sm:p-5">
+        <div className="w-full max-w-md rounded-2xl border border-[#7fb2e5]/25 bg-[#111623]/78 p-4 text-[#f4f3ee] shadow-2xl backdrop-blur-md sm:p-5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <span
                 className={`size-2.5 rounded-full ${
-                  ignited ? 'bg-[#7bc29a]' : 'animate-pulse-dot bg-[#d97757]'
+                  ignited ? 'bg-[#7bc29a]' : 'animate-pulse-dot bg-[#7fb2e5]'
                 }`}
               />
               <h1 className="display text-lg font-semibold sm:text-xl">
-                {ignited ? 'Engine lit — opening desk' : 'Firing up the engine…'}
+                {ignited ? 'Hyperdrive engaged — jumping to desk' : 'Spooling hyperdrive…'}
               </h1>
             </div>
             <span className="font-mono text-xs tabular-nums text-[#c2beb2]">{formatElapsed(elapsedMs)}</span>
           </div>
 
           <div className="mt-2 flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] text-[#c2beb2]">
-            <Flame className="size-3.5 shrink-0 text-[#d97757]" />
+            <Rocket className="size-3.5 shrink-0 text-[#7fb2e5]" />
             <span>{stage.label}</span>
           </div>
 
@@ -168,25 +172,25 @@ export function WakeupCampfire({
   )
 }
 
-function WoodlandFallback({ intensity }: { intensity: number }) {
-  const glowScale = 0.75 + intensity * 0.55
+function HyperdriveFallback({ intensity }: { intensity: number }) {
+  const glowScale = 0.75 + intensity * 0.6
   return (
     <div
       className="relative grid size-full place-items-center overflow-hidden"
       style={{
         background:
-          'radial-gradient(circle at 50% 62%, rgba(217, 119, 87, 0.24), rgba(16, 22, 36, 0.96) 52%, #090c14 100%)',
+          'radial-gradient(circle at 50% 52%, rgba(127, 178, 229, 0.24), rgba(11, 16, 30, 0.96) 54%, #060913 100%)',
       }}
     >
       <div
         aria-hidden
-        className="size-40 rounded-full blur-2xl transition-transform duration-700"
+        className="size-44 rounded-full blur-2xl transition-transform duration-700"
         style={{
-          background: 'radial-gradient(circle, rgba(255, 214, 138, 0.75), rgba(193, 95, 60, 0.35), transparent 70%)',
+          background: 'radial-gradient(circle, rgba(168, 224, 255, 0.8), rgba(217, 119, 87, 0.28), transparent 70%)',
           transform: `scale(${glowScale})`,
         }}
       />
-      <Flame className="absolute size-14 text-[#e48b6d]" />
+      <Rocket className="absolute size-14 -rotate-45 text-[#7fb2e5]" />
     </div>
   )
 }

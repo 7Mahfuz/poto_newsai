@@ -26,26 +26,26 @@ test('formatElapsed formats whole seconds as MM:SS', () => {
   assert.equal(formatElapsed(65_000), '01:05')
 })
 
-test('getIgnitionStage progresses smoothly across cold-start phases', () => {
+test('getIgnitionStage progresses smoothly across hyperdrive cold-start phases', () => {
   const s0 = getIgnitionStage(0, 'waking', false)
   assert.equal(s0.stage, 0)
-  assert.equal(s0.label, 'Striking sparks in the cold')
-  assert.ok(s0.intensity >= 0.12 && s0.intensity <= 0.28)
+  assert.equal(s0.label, 'Priming thrusters')
+  assert.ok(s0.intensity >= 0.14 && s0.intensity <= 0.3)
 
   const s1 = getIgnitionStage(6_000, 'waking', false)
   assert.equal(s1.stage, 1)
-  assert.equal(s1.label, 'Kindling catching')
-  assert.ok(s1.intensity > 0.28 && s1.intensity <= 0.55)
+  assert.equal(s1.label, 'Igniting rear boosters')
+  assert.ok(s1.intensity > 0.3 && s1.intensity <= 0.56)
 
   const s2 = getIgnitionStage(20_000, 'waking', false)
   assert.equal(s2.stage, 2)
-  assert.equal(s2.label, 'Warming the clearing')
-  assert.ok(s2.intensity > 0.55 && s2.intensity <= 0.8)
+  assert.equal(s2.label, 'Charging warp core')
+  assert.ok(s2.intensity > 0.56 && s2.intensity <= 0.82)
 
   const s3 = getIgnitionStage(45_000, 'waking', false)
   assert.equal(s3.stage, 3)
-  assert.equal(s3.label, 'Holding steady — waiting on engine')
-  assert.ok(s3.intensity >= 0.8 && s3.intensity <= 0.88)
+  assert.equal(s3.label, 'Holding burn — awaiting clearance')
+  assert.ok(s3.intensity >= 0.82 && s3.intensity <= 0.9)
 
   const stalled = getIgnitionStage(95_000, 'waking', true)
   assert.equal(stalled.stage, 3)
@@ -53,7 +53,7 @@ test('getIgnitionStage progresses smoothly across cold-start phases', () => {
 
   const ignited = getIgnitionStage(12_000, 'ignited', false)
   assert.equal(ignited.stage, 4)
-  assert.equal(ignited.label, 'Engine lit — opening desk')
+  assert.equal(ignited.label, 'Hyperdrive engaged — jumping to desk')
   assert.equal(ignited.intensity, 1)
 })
 
