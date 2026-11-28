@@ -6,18 +6,18 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.auth import require_admin
 from app.db import get_db
-from app.models import RawArticle, StoryCluster
+from app.models import DraftJob, RawArticle, StoryCluster
 from app.schemas import (
     ArticleDetail,
     ClusterOut,
     ComposeIn,
     ComposePickedIn,
-    ComposePickedOut,
+    DraftJobOut,
     RawArticleDetail,
     RawArticleOut,
-    SkippedPick,
+
 )
-from app.services.picked import Pick, store_picks
+from app.services import draft_jobs
 from app.services.llm.router import LLMError
 from app.services.writer import MAX_COMPOSE_SOURCES, generate_for_cluster, generate_from_sources, style_note_for
 
@@ -110,30 +110,63 @@ def compose_story(body: ComposeIn, db: Session = Depends(get_db)):
     return gen
 
 
-@router.post("/stories/compose-picked", response_model=ComposePickedOut, status_code=201)
+def _job_out(job: DraftJob) -> DraftJobOut:
+    return DraftJobOut.model_validate(job).model_copy(update={"picked": len(job.request.get("items", []))})
+
+
+@router.post("/stories/compose-picked", response_model=DraftJobOut, status_code=202)
 def compose_picked(body: ComposePickedIn, db: Session = Depends(get_db)):
-    """Read the picked pages in full, store them, and write one new draft from the readable ones."""
-    picks = [
-        Pick(
-            url=str(i.url), title=i.title, outlet=i.outlet, feed_url=i.feed_url, category=i.category,
-            summary=i.summary, published_at=i.published_at, image_url=i.image_url,
-        )
-        for i in body.items
-    ]
-    picks = list({p.url: p for p in picks}.values())  # same article picked twice
-    sources, skipped = store_picks(db, picks)
-    skipped_out = [SkippedPick(url=s.url, title=s.title, reason=s.reason) for s in skipped]
-    if not sources:
-        db.rollback()
-        detail = "; ".join(f"{s.title[:70]}: {s.reason}" for s in skipped[:4])
-        raise HTTPException(422, f"None of the picked articles could be read in full, so there is nothing to write from. {detail}")
-    db.commit()  # keep the stored articles even if the AI step fails, so a retry doesn't re-download them
-    try:
-        gen = generate_from_sources(db, sources, style_note=style_note_for(body.tone, body.note))
-    except LLMError as e:
-        db.rollback()
-        raise HTTPException(503, f"The articles were read, but the AI couldn't write the draft: {e}") from e
-    return ComposePickedOut(article_id=gen.id, headline=gen.headline, used=len(sources), skipped=skipped_out)
+    """Start writing one draft from articles picked in a scan. Returns at once; the job runs in the
+    background and GET /api/draft-jobs shows its progress."""
+    items = list({str(i.url): i.model_dump(mode="json") for i in body.items}.values())  # same article picked twice
+    job = draft_jobs.create(db, {"items": items, "tone": body.tone, "note": body.note})
+    return _job_out(job)
+
+
+@router.get("/draft-jobs", response_model=list[DraftJobOut])
+def list_draft_jobs(db: Session = Depends(get_db)):
+    """Stories being written, plus ones that finished in the last day and weren't cleared."""
+    draft_jobs.mark_stale(db)
+    since = datetime.now(timezone.utc) - timedelta(days=1)
+    jobs = db.scalars(
+        select(DraftJob)
+        .where(DraftJob.dismissed.is_(False), DraftJob.created_at >= since)
+        .order_by(DraftJob.id.desc())
+        .limit(50)
+    )
+    return [_job_out(j) for j in jobs]
+
+
+def _get_job(db: Session, job_id: int) -> DraftJob:
+    job = db.get(DraftJob, job_id)
+    if job is None:
+        raise HTTPException(404, "That writing job no longer exists")
+    return job
+
+
+@router.post("/draft-jobs/{job_id}/retry", response_model=DraftJobOut, status_code=202)
+def retry_draft_job(job_id: int, db: Session = Depends(get_db)):
+    old = _get_job(db, job_id)
+    if old.status != "failed":
+        raise HTTPException(409, "Only a failed job can be tried again")
+    old.dismissed = True
+    return _job_out(draft_jobs.create(db, old.request))
+
+
+@router.post("/draft-jobs/{job_id}/dismiss", status_code=204)
+def dismiss_draft_job(job_id: int, db: Session = Depends(get_db)):
+    job = _get_job(db, job_id)
+    if job.status in ("queued", "running"):
+        raise HTTPException(409, "This story is still being written; it can be cleared once it finishes")
+    job.dismissed = True
+    db.commit()
+
+
+@router.post("/draft-jobs/clear-finished", status_code=204)
+def clear_finished_draft_jobs(db: Session = Depends(get_db)):
+    for job in db.scalars(select(DraftJob).where(DraftJob.status.in_(["done", "failed"]), DraftJob.dismissed.is_(False))):
+        job.dismissed = True
+    db.commit()
 
 
 @router.post("/stories/{cluster_id}/ignore", response_model=ClusterOut)

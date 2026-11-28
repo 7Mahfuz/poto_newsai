@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from app.services import potomac24_scan
 from app.services.fetch.rss import FeedItem
 from app.services.sources import FetchResult
@@ -95,51 +97,122 @@ def _fake_doc(url, http):
     return Extracted(text=f"Full article text for {url}. " * 30, title="Page title", author="Reporter", published_at=None, image_url=None)
 
 
-def test_compose_picked_stores_readable_articles_and_writes_one_draft(api, db, monkeypatch):
-    import app.api.stories as stories_api
-    import app.services.picked as picked
-    from app.models import GeneratedArticle, RawArticle, Source
+@pytest.fixture
+def jobs_inline(sqlite_session_factory, monkeypatch):
+    """Run writing jobs immediately (no thread) against the test database."""
+    from app.services import draft_jobs
 
-    monkeypatch.setattr(picked, "fetch_and_extract", _fake_doc)
-    seen = {}
+    monkeypatch.setattr(draft_jobs, "session_factory", sqlite_session_factory)
+    monkeypatch.setattr(draft_jobs, "start", draft_jobs.run)
+    return draft_jobs
+
+
+def _fake_generate_factory(seen):
+    from app.models import GeneratedArticle
 
     def fake_generate(db_, sources, style_note=None):
         seen["sources"] = [(a.title, a.source.name, a.status) for a in sources]
+        seen["style_note"] = style_note
         gen = GeneratedArticle(headline="Composed", slug="composed", body_md="Body")
         db_.add(gen)
         db_.commit()
         return gen
 
-    monkeypatch.setattr(stories_api, "generate_from_sources", fake_generate)
+    return fake_generate
+
+
+def test_compose_picked_runs_in_background_and_writes_one_draft(api, db, monkeypatch, jobs_inline):
+    import app.services.picked as picked
+    from app.models import RawArticle, Source
+
+    monkeypatch.setattr(picked, "fetch_and_extract", _fake_doc)
+    seen = {}
+    monkeypatch.setattr(jobs_inline, "generate_from_sources", _fake_generate_factory(seen))
     db.add(Source(name="Fishbowl", url="https://fishbowl.test/feed/"))
     db.commit()
 
-    r = api.post("/api/stories/compose-picked", json={"items": [
-        {"url": "https://fishbowl.test/a", "title": "A", "outlet": "Baltimore Fishbowl", "feed_url": "https://fishbowl.test/feed"},
+    r = api.post("/api/stories/compose-picked", json={"tone": "brief", "items": [
+        {"url": "https://fishbowl.test/a", "title": "A", "outlet": "Baltimore Fishbowl", "feed_url": "https://fishbowl.test/feed",
+         "published_at": "2026-11-27T12:00:00Z"},
         {"url": "https://bizjournals.test/b", "title": "B", "outlet": "bizjournals.test", "feed_url": "https://bing.test/rss"},
         {"url": "https://paper.test/paywall", "title": "C", "outlet": "Paper"},
+        {"url": "https://paper.test/paywall", "title": "C", "outlet": "Paper"},
     ]})
-    assert r.status_code == 201, r.text
-    body = r.json()
-    assert body["used"] == 2 and body["headline"] == "Composed"
-    assert [s["title"] for s in body["skipped"]] == ["C"]
+    assert r.status_code == 202, r.text
+    assert r.json()["status"] == "queued" and r.json()["picked"] == 3  # the duplicate pick is dropped
+
+    jobs = api.get("/api/draft-jobs").json()
+    assert len(jobs) == 1
+    job = jobs[0]
+    assert job["status"] == "done" and job["headline"] == "Composed" and job["article_id"]
+    assert job["used"] == 2 and [s["title"] for s in job["skipped"]] == ["C"]
+    assert job["created_at"].endswith(("Z", "+00:00"))
     # A saved source is credited by its own name; an unknown outlet gets a hidden holder source.
     assert seen["sources"] == [("A", "Fishbowl", "picked"), ("B", "bizjournals.test", "picked")]
+    assert seen["style_note"]
     assert db.query(RawArticle).count() == 2
     hidden = db.query(Source).filter(Source.type == "manual").one()
     assert hidden.active is False
     assert all(s["type"] != "manual" for s in api.get("/api/sources").json())
 
+    # Finished jobs can be cleared from the list.
+    assert api.post("/api/draft-jobs/clear-finished").status_code == 204
+    assert api.get("/api/draft-jobs").json() == []
 
-def test_compose_picked_with_nothing_readable_is_422_and_stores_nothing(api, db, monkeypatch):
+
+def test_job_with_nothing_readable_fails_and_can_be_retried(api, db, monkeypatch, jobs_inline):
     import app.services.picked as picked
     from app.models import RawArticle
 
     monkeypatch.setattr(picked, "fetch_and_extract", _fake_doc)
-    r = api.post("/api/stories/compose-picked", json={"items": [{"url": "https://paper.test/paywall", "title": "C", "outlet": "Paper"}]})
-    assert r.status_code == 422
-    assert "could be read" in r.json()["detail"]
+    api.post("/api/stories/compose-picked", json={"items": [{"url": "https://paper.test/paywall", "title": "C", "outlet": "Paper"}]})
+    job = api.get("/api/draft-jobs").json()[0]
+    assert job["status"] == "failed" and "could be read" in job["error"]
+    assert job["skipped"][0]["reason"]
     assert db.query(RawArticle).count() == 0
+
+    r = api.post(f"/api/draft-jobs/{job['id']}/retry")
+    assert r.status_code == 202
+    jobs = api.get("/api/draft-jobs").json()
+    assert [j["id"] for j in jobs] == [r.json()["id"]]  # the old job is replaced by the retry
+
+
+def test_ai_failure_is_reported_in_plain_words(api, monkeypatch, jobs_inline):
+    import app.services.picked as picked
+    from app.services.llm.router import LLMError
+
+    monkeypatch.setattr(picked, "fetch_and_extract", _fake_doc)
+
+    def boom(*a, **k):
+        raise LLMError("gemini: 429 RESOURCE_EXHAUSTED quota | groq: rate limit")
+
+    monkeypatch.setattr(jobs_inline, "generate_from_sources", boom)
+    api.post("/api/stories/compose-picked", json={"items": [{"url": "https://a.test/x", "title": "X", "outlet": "A"}]})
+    job = api.get("/api/draft-jobs").json()[0]
+    assert job["status"] == "failed" and "busy" in job["error"]
+
+
+def test_unfinished_jobs_are_marked_interrupted_at_startup(db):
+    from app.models import DraftJob
+    from app.services import draft_jobs
+
+    db.add_all([
+        DraftJob(title="Q", status="queued", request={"items": []}, used=0, dismissed=False),
+        DraftJob(title="R", status="running", request={"items": []}, used=0, dismissed=False),
+        DraftJob(title="D", status="done", request={"items": []}, used=1, dismissed=False),
+    ])
+    db.commit()
+    assert draft_jobs.recover_interrupted(db) == 2
+    assert {j.title: j.status for j in db.query(DraftJob)} == {"Q": "failed", "R": "failed", "D": "done"}
+
+
+def test_running_job_cannot_be_dismissed(api, db):
+    from app.models import DraftJob
+
+    job = DraftJob(title="R", status="running", request={"items": []}, used=0, dismissed=False)
+    db.add(job)
+    db.commit()
+    assert api.post(f"/api/draft-jobs/{job.id}/dismiss").status_code == 409
 
 
 def test_scan_saved_sources(api, db, monkeypatch):

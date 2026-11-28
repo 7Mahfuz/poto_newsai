@@ -4,6 +4,7 @@ import { LayoutGrid, Newspaper, Search, ShieldAlert, ShieldCheck, X } from 'luci
 import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { DraftJobsPanel } from '../components/DraftJobs'
 import { RunButton } from '../components/RunButton'
 import { Button, Empty, Input, OriginalityMeter, PageHeader, SafeImg, Skeleton, StatusPill } from '../components/ui'
 import { api } from '../lib/api'
@@ -73,6 +74,8 @@ export function Queue() {
       <PageHeader eyebrow="Review queue" title={category ? `${category} drafts` : 'Drafts'} actions={<RunButton />}>
         AI-written stories wait here until you approve them. Nothing is published automatically.
       </PageHeader>
+
+      <DraftJobsPanel />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-line-soft bg-panel p-1">
@@ -146,7 +149,7 @@ export function Queue() {
           {category
             ? 'Try another topic or status tab.'
             : status === 'draft' && !q
-              ? 'Scan sources and pick headlines to write a story now (Sources or Potomac24 list page), or wait for the hourly automatic check.'
+              ? 'Scan sources and pick headlines to write a story now (Potomac24 news or Sources page), or wait for the hourly automatic check.'
               : 'Try another tab or search term.'}
         </Empty>
       ) : (

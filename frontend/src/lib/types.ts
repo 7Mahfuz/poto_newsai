@@ -351,11 +351,24 @@ export interface ComposePickedInput {
   note?: string
 }
 
-export interface ComposePickedResult {
-  article_id: number
-  headline: string
+/** A story being written in the background from picked articles. */
+export interface DraftJob {
+  id: number
+  /** The first picked headline. */
+  title: string
+  status: 'queued' | 'running' | 'done' | 'failed'
+  step: 'reading' | 'writing' | null
+  article_id: number | null
+  headline: string | null
+  /** Articles read in full and used. */
   used: number
-  skipped: { url: string; title: string; reason: string }[]
+  /** Articles picked. */
+  picked: number
+  skipped: { url: string; title: string; reason: string }[] | null
+  error: string | null
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
 }
 
 /** Full text of one article page, pulled on demand. */

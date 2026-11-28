@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { Layers, LayoutDashboard, ListChecks, LogOut, Menu, Newspaper, Rss, ScrollText, Search, Settings, X } from 'lucide-react'
+import { Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, Newspaper, Rss, ScrollText, Search, Settings, X } from 'lucide-react'
 import { Suspense, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
+import { isActive, useDraftJobs } from '../lib/draftJobs'
 import { CommandPalette } from './CommandPalette'
+import { DraftJobsWatcher, WritingPill } from './DraftJobs'
 import { ErrorBoundary } from './ErrorBoundary'
 import { Skeleton } from './ui'
 import { ThemeToggle } from './ThemeToggle'
@@ -15,7 +17,7 @@ const NAV = [
   { to: '/stories', label: 'Stories', icon: Layers },
   { to: '/write', label: 'From transcript', icon: ScrollText },
   { to: '/sources', label: 'Sources', icon: Rss, end: true },
-  { to: '/sources/potomac24', label: 'Potomac24 list', icon: ListChecks },
+  { to: '/sources/potomac24', label: 'Potomac24 news', icon: ListChecks },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
 
@@ -25,6 +27,7 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
   const location = useLocation()
   const counts = useQuery({ queryKey: ['article-counts'], queryFn: () => api.articles({ size: 1 }), refetchInterval: 30_000 })
   const drafts = counts.data?.counts.draft ?? 0
+  const writing = (useDraftJobs().data ?? []).filter(isActive).length
 
   const nav = (
     <nav className="flex flex-1 flex-col gap-1">
@@ -46,8 +49,15 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
               {isActive && <span className="absolute inset-y-2 -left-3 w-[3px] rounded-r bg-accent" />}
               <item.icon className={clsx('size-[18px]', isActive ? 'text-accent' : 'text-faint group-hover:text-muted')} />
               {item.label}
-              {item.badge && drafts > 0 && (
-                <span className="ml-auto rounded-md bg-accent/15 px-1.5 py-0.5 font-mono text-[11px] text-accent">{drafts}</span>
+              {item.badge && (writing > 0 || drafts > 0) && (
+                <span className="ml-auto flex items-center gap-1.5">
+                  {writing > 0 && (
+                    <span title={`${writing} being written`} className="flex items-center gap-1 font-mono text-[11px] text-accent">
+                      <LoaderCircle className="size-3 animate-spin" />{writing}
+                    </span>
+                  )}
+                  {drafts > 0 && <span title={`${drafts} waiting for review`} className="rounded-md bg-accent/15 px-1.5 py-0.5 font-mono text-[11px] text-accent">{drafts}</span>}
+                </span>
               )}
             </>
           )}
@@ -94,7 +104,10 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
             <span className="hidden sm:inline">Search drafts or jump to…</span>
             <kbd className="ml-auto hidden rounded border border-line px-1.5 font-mono text-[10px] sm:inline">Ctrl K</kbd>
           </button>
-          <ThemeToggle className="ml-auto shrink-0" />
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <WritingPill />
+            <ThemeToggle className="shrink-0" />
+          </div>
         </header>
         <main key={location.pathname} className="mx-auto w-full max-w-[1480px] flex-1 px-4 py-8 sm:px-8">
           <ErrorBoundary>
@@ -105,6 +118,7 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
         </main>
       </div>
       <CommandPalette open={palette} setOpen={setPalette} />
+      <DraftJobsWatcher />
     </div>
   )
 }

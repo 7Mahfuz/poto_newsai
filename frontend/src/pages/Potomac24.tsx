@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { Check, CircleCheck, ExternalLink, FileText, FlaskConical, MapPin, Minus, Plus, TriangleAlert, X } from 'lucide-react'
+import { Check, ChevronDown, CircleCheck, Clock, ExternalLink, FileText, FlaskConical, MapPin, Minus, Plus, Settings2, TriangleAlert, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -8,7 +8,7 @@ import { RunButton } from '../components/RunButton'
 import { Button, Card, Empty, PageHeader, Skeleton } from '../components/ui'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
-import { host } from '../lib/format'
+import { host, plural } from '../lib/format'
 import type { CapabilityLevel, Channel, OrgFeed, OrgLinkKind, OrgStatus, SourceList, SourceListOrg, SourceTest } from '../lib/types'
 import { sourceBody } from '../lib/sources'
 import { LatestNewsScan } from './Potomac24Scan'
@@ -77,6 +77,7 @@ export function Potomac24() {
   const confirm = useConfirm()
   const list = useQuery({ queryKey: ['potomac24-sources'], queryFn: api.potomac24Sources })
   const [filter, setFilter] = useState<OrgStatus | 'all'>('all')
+  const [setupOpen, setSetupOpen] = useState(false)
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['potomac24-sources'] })
@@ -108,16 +109,17 @@ export function Potomac24() {
 
   async function askAddAll() {
     const ok = await confirm({
-      title: `Add ${pendingReady.length} ready feed${pendingReady.length === 1 ? '' : 's'} as sources?`,
+      title: `Follow ${plural(pendingReady.length, 'feed')} automatically?`,
       body: (
         <div className="space-y-2">
+          <p>NewsAI will check these every hour, save new articles, and draft a story by itself when several outlets report the same news:</p>
           <ul className="max-h-60 list-disc overflow-y-auto pl-5">
             {pendingReady.map(({ o, f }) => <li key={f.id}>{o.name} <span className="text-faint">· {f.label}</span></li>)}
           </ul>
-          <p>Partial feeds are left out; add those one by one after testing. You can pause or remove any source on the Sources page.</p>
+          <p>Partly working feeds are left out; follow those one by one below. You can pause or remove any of them on the Sources page.</p>
         </div>
       ),
-      confirmLabel: 'Add sources',
+      confirmLabel: 'Follow feeds',
     })
     if (ok) addAll.mutate(pendingReady)
   }
@@ -127,56 +129,93 @@ export function Potomac24() {
     .filter((o) => filter === 'all' || o.status === filter)
     .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status))
 
+  const orgsWithNews = orgs.filter((o) => o.feeds.length).length
+
   return (
     <div>
-      <PageHeader
-        eyebrow="Potomac24"
-        title="Organization source list"
-        actions={
-          <>
-            <GapsReportLink />
-            {addedCount > 0 && <RunButton />}
-            <Button
-              variant="primary"
-              icon={<Plus className="size-4" />}
-              disabled={!pendingReady.length}
-              loading={addAll.isPending}
-              onClick={askAddAll}
-              title={pendingReady.length ? undefined : 'Every ready feed is already a source'}
-            >
-              {pendingReady.length ? `Add ${pendingReady.length} ready feeds` : 'All ready feeds added'}
-            </Button>
-          </>
-        }
-      >
-        Every organization from the Potomac24 test spreadsheet. Scan their feeds for the latest news, see what we can and
-        can't collect from each channel, then tick headlines to have the AI write a story, or follow the feeds so NewsAI collects them every hour.
+      <PageHeader eyebrow="Potomac24" title="Potomac24 news">
+        What the {orgs.length || 16} organizations on the Potomac24 list are posting, plus what other outlets write about them.
+        Find something worth covering and the AI writes a story for you to review.
       </PageHeader>
 
       {list.isLoading ? (
         <div className="space-y-2">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-28" />)}</div>
       ) : list.isError ? (
-        <Empty icon={<X className="size-6" />} title="Couldn't load the source list" action={<Button onClick={() => list.refetch()}>Try again</Button>}>
+        <Empty icon={<X className="size-6" />} title="Couldn't load the Potomac24 list" action={<Button onClick={() => list.refetch()}>Try again</Button>}>
           {(list.error as Error).message}
         </Empty>
       ) : (
         <>
-          <LatestNewsScan list={list.data!} onAdded={refresh} />
-          <CapabilityMatrix data={list.data!} />
+          <LatestNewsScan list={list.data!} />
 
-          <div className="mb-5 mt-10 flex flex-wrap items-center gap-2">
-            <FilterChip active={filter === 'all'} onClick={() => setFilter('all')} label="All" count={orgs.length} />
-            {STATUS_ORDER.map((s) => (
-              <FilterChip key={s} active={filter === s} onClick={() => setFilter(s)} label={STATUS[s].label} count={counts[s]} title={list.data!.status_legend[s]} />
-            ))}
-            <span className="ml-auto flex items-center gap-1.5 font-mono text-[11px] text-faint">
-              <MapPin className="size-3.5" /> {list.data!.region} · checked {list.data!.checked_on}
-            </span>
-          </div>
-          {filter !== 'all' && <p className="-mt-2 mb-4 text-sm text-muted">{list.data!.status_legend[filter]}</p>}
-          <div className="space-y-3">
-            {shown.map((o) => <OrgCard key={o.id} org={o} onAdded={refresh} />)}
-          </div>
+          <section className="mt-12">
+            <button
+              onClick={() => setSetupOpen((o) => !o)}
+              aria-expanded={setupOpen}
+              className="flex w-full items-start gap-3 rounded-2xl border border-dashed border-line px-4 py-4 text-left transition-colors hover:border-faint hover:bg-panel/40 sm:px-5"
+            >
+              <Settings2 className="mt-0.5 size-5 shrink-0 text-faint" />
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">Behind the scenes: where this news comes from</p>
+                <p className="mt-0.5 text-sm text-muted">
+                  Not needed for writing stories. Open it to see which of each organization's channels we can read
+                  ({orgsWithNews} of {orgs.length} have at least one), or to have NewsAI follow them every hour by itself.
+                </p>
+              </div>
+              <ChevronDown className={clsx('mt-1 size-5 shrink-0 text-faint transition-transform', setupOpen && 'rotate-180')} />
+            </button>
+
+            {setupOpen && (
+              <div className="mt-4 space-y-8">
+                <Card className="flex flex-wrap items-center gap-3 p-4 sm:p-5">
+                  <Clock className="size-5 shrink-0 text-faint" />
+                  <div className="min-w-0 flex-1 basis-64">
+                    <p className="font-medium">Follow automatically (optional)</p>
+                    <p className="mt-0.5 text-sm text-muted">
+                      Instead of picking by hand, NewsAI can check these organizations every hour, save new articles, and draft
+                      stories by itself when several outlets report the same news. Those drafts also land in the Review queue.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {pendingReady.length ? (
+                      <Button icon={<Plus className="size-4" />} loading={addAll.isPending} onClick={askAddAll}>
+                        Follow {plural(pendingReady.length, 'working feed')}
+                      </Button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-sm text-success"><CircleCheck className="size-4" /> Following every working feed</span>
+                    )}
+                    {addedCount > 0 && <RunButton size="sm" variant="outline" />}
+                  </div>
+                </Card>
+
+                <div>
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-base font-semibold">What we can read from each organization</h2>
+                    <GapsReportLink />
+                  </div>
+                  <CapabilityMatrix data={list.data!} />
+                </div>
+
+                <div>
+                  <h2 className="text-base font-semibold">Each organization's feeds</h2>
+                  <p className="mt-1 text-sm text-muted">Test a feed to preview what it returns, or follow it so NewsAI checks it every hour.</p>
+                  <div className="mb-5 mt-4 flex flex-wrap items-center gap-2">
+                    <FilterChip active={filter === 'all'} onClick={() => setFilter('all')} label="All" count={orgs.length} />
+                    {STATUS_ORDER.map((s) => (
+                      <FilterChip key={s} active={filter === s} onClick={() => setFilter(s)} label={STATUS[s].label} count={counts[s]} title={list.data!.status_legend[s]} />
+                    ))}
+                    <span className="ml-auto flex items-center gap-1.5 font-mono text-[11px] text-faint">
+                      <MapPin className="size-3.5" /> {list.data!.region} · checked {list.data!.checked_on}
+                    </span>
+                  </div>
+                  {filter !== 'all' && <p className="-mt-2 mb-4 text-sm text-muted">{list.data!.status_legend[filter]}</p>}
+                  <div className="space-y-3">
+                    {shown.map((o) => <OrgCard key={o.id} org={o} onAdded={refresh} />)}
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
         </>
       )}
     </div>
@@ -328,7 +367,7 @@ function OrgCard({ org, onAdded }: { org: SourceListOrg; onAdded: () => void }) 
         </ul>
       ) : (
         <p className="mt-4 rounded-xl border border-dashed border-line px-4 py-3 text-sm text-faint">
-          No feed we can collect from yet, so there's nothing to add. The matrix above shows what was tried.
+          No feed we can read yet, so there's nothing to follow. The matrix above shows what was tried.
         </p>
       )}
     </Card>
@@ -350,18 +389,18 @@ function FeedRow({ org, feed, onAdded }: { org: SourceListOrg; feed: OrgFeed; on
   const add = useMutation({
     mutationFn: () => api.createSource(sourceBody(org, feed)),
     onSuccess: () => {
-      toast.success(`${org.name} · ${feed.label} added`, { description: 'NewsAI will check it every hour by itself.' })
+      toast.success(`Following ${org.name} · ${feed.label}`, { description: 'NewsAI will check it every hour by itself.' })
       onAdded()
     },
-    onError: (e: Error) => toast.error(`${feed.label} wasn't added`, { description: e.message }),
+    onError: (e: Error) => toast.error(`${feed.label} wasn't followed`, { description: e.message }),
   })
 
   async function askAdd() {
     if (feed.quality !== 'ready') {
       const ok = await confirm({
-        title: `Add "${feed.label}" anyway?`,
+        title: `Follow "${feed.label}" anyway?`,
         body: <><p>{feed.note ?? 'This feed is only partly useful.'}</p><p className="mt-2">Run Test first to see what it would bring in.</p></>,
-        confirmLabel: 'Add anyway',
+        confirmLabel: 'Follow anyway',
       })
       if (!ok) return
     }
@@ -388,11 +427,11 @@ function FeedRow({ org, feed, onAdded }: { org: SourceListOrg; feed: OrgFeed; on
           </Button>
           {feed.added ? (
             <Link to="/sources" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] text-success hover:bg-success/10">
-              <CircleCheck className="size-4" /> Added
+              <CircleCheck className="size-4" /> Following
             </Link>
           ) : (
             <Button size="sm" variant={feed.quality === 'ready' ? 'primary' : 'outline'} icon={<Plus className="size-4" />} loading={add.isPending} onClick={askAdd}>
-              Add
+              Follow
             </Button>
           )}
         </div>

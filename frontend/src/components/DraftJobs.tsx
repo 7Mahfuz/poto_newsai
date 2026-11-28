@@ -1,0 +1,206 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { clsx } from 'clsx'
+import { CircleAlert, CircleCheck, Clock, FilePenLine, LoaderCircle, RotateCcw, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { toast } from 'sonner'
+import { api } from '../lib/api'
+import { isActive, useDraftJobs } from '../lib/draftJobs'
+import { plural } from '../lib/format'
+import type { DraftJob } from '../lib/types'
+import { Button, Card } from './ui'
+
+/** Refresh everything a finished job changes. */
+function useRefreshDrafts() {
+  const qc = useQueryClient()
+  return useCallback(() => {
+    qc.invalidateQueries({ queryKey: ['articles'] })
+    qc.invalidateQueries({ queryKey: ['article-counts'] })
+    qc.invalidateQueries({ queryKey: ['dashboard'] })
+  }, [qc])
+}
+
+/** Mounted once in the layout: tells the editor when a story finishes, whatever page they are on. */
+export function DraftJobsWatcher() {
+  const jobs = useDraftJobs()
+  const navigate = useNavigate()
+  const refresh = useRefreshDrafts()
+  const seen = useRef<Map<number, DraftJob['status']> | null>(null)
+
+  useEffect(() => {
+    if (!jobs.data) return
+    const before = seen.current
+    seen.current = new Map(jobs.data.map((j) => [j.id, j.status]))
+    if (!before) return // first load: only remember, don't announce old results
+    let changed = false
+    for (const j of jobs.data) {
+      const was = before.get(j.id)
+      if (!was || !['queued', 'running'].includes(was) || isActive(j)) continue
+      changed = true
+      if (j.status === 'done') {
+        toast.success('A story is ready for review', {
+          description: j.headline ?? j.title,
+          duration: 10_000,
+          action: j.article_id ? { label: 'Open', onClick: () => navigate(`/review/${j.article_id}`) } : undefined,
+        })
+      } else {
+        toast.error("A story couldn't be written", {
+          description: `${j.title.slice(0, 80)}: ${j.error ?? 'unknown error'}`,
+          duration: 12_000,
+          action: { label: 'Details', onClick: () => navigate('/queue') },
+        })
+      }
+    }
+    if (changed) refresh()
+  }, [jobs.data, navigate, refresh])
+
+  return null
+}
+
+/** Header indicator: visible on every page while stories are being written. */
+export function WritingPill() {
+  const jobs = useDraftJobs()
+  const active = (jobs.data ?? []).filter(isActive).length
+  if (!active) return null
+  return (
+    <Link
+      to="/queue"
+      title="Stories the AI is writing for you. Click to see their progress."
+      className="flex h-9 shrink-0 items-center gap-2 rounded-lg border border-accent/30 bg-accent/10 px-3 text-sm text-accent transition-colors hover:bg-accent/15"
+    >
+      <LoaderCircle className="size-4 animate-spin" />
+      <span className="hidden sm:inline">Writing {plural(active, 'story', 'stories')}</span>
+      <span className="font-mono text-xs sm:hidden">{active}</span>
+    </Link>
+  )
+}
+
+/** "Being written" list at the top of the Review queue. */
+export function DraftJobsPanel() {
+  const jobs = useDraftJobs()
+  const refresh = useRefreshDrafts()
+  const qc = useQueryClient()
+  const list = jobs.data ?? []
+  const reload = () => qc.invalidateQueries({ queryKey: ['draft-jobs'] })
+
+  const clear = useMutation({
+    mutationFn: api.clearFinishedDraftJobs,
+    onSettled: reload,
+    onError: (e: Error) => toast.error("The list wasn't cleared", { description: e.message }),
+  })
+
+  if (!list.length) return null
+  const active = list.filter(isActive).length
+  const finished = list.length - active
+
+  return (
+    <Card className="mb-8 overflow-hidden">
+      <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-4 py-3 sm:px-5">
+        <FilePenLine className="size-4 text-accent" />
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base font-semibold">Being written</h2>
+          <p className="text-xs text-faint">
+            {active
+              ? `The AI is working on ${plural(active, 'story', 'stories')}. You can leave this page; you'll get a message when each one is ready.`
+              : 'Recent stories written from your picks. Open one to review it.'}
+          </p>
+        </div>
+        {finished > 0 && (
+          <Button size="sm" variant="ghost" loading={clear.isPending} onClick={() => clear.mutate()} title="Hide finished and failed jobs (the drafts themselves are kept)">
+            Clear finished
+          </Button>
+        )}
+      </div>
+      <ul className="divide-y divide-line-soft">
+        {list.map((j) => <JobRow key={j.id} job={j} onChange={() => { reload(); refresh() }} />)}
+      </ul>
+    </Card>
+  )
+}
+
+function JobRow({ job, onChange }: { job: DraftJob; onChange: () => void }) {
+  const retry = useMutation({
+    mutationFn: () => api.retryDraftJob(job.id),
+    onSuccess: () => toast.success('Trying again', { description: job.title }),
+    onError: (e: Error) => toast.error("It didn't restart", { description: e.message }),
+    onSettled: onChange,
+  })
+  const dismiss = useMutation({
+    mutationFn: () => api.dismissDraftJob(job.id),
+    onError: (e: Error) => toast.error("It wasn't removed", { description: e.message }),
+    onSettled: onChange,
+  })
+
+  const more = job.picked > 1 ? ` + ${plural(job.picked - 1, 'more article')}` : ''
+  const icon =
+    job.status === 'done' ? <CircleCheck className="size-5 text-success" />
+    : job.status === 'failed' ? <CircleAlert className="size-5 text-danger" />
+    : job.status === 'queued' ? <Clock className="size-5 text-faint" />
+    : <LoaderCircle className="size-5 animate-spin text-accent" />
+
+  return (
+    <li className={clsx('flex flex-wrap items-start gap-3 px-4 py-3 sm:px-5', job.status === 'failed' && 'bg-danger/[0.03]')}>
+      <span className="mt-0.5 shrink-0">{icon}</span>
+      <div className="min-w-0 flex-1 basis-60">
+        {job.status === 'done' && job.headline ? (
+          <>
+            <p className="text-sm font-medium">{job.headline}</p>
+            <p className="truncate text-xs text-faint">From: {job.title}{more}</p>
+          </>
+        ) : (
+          <p className="text-sm"><span className="font-medium">{job.title}</span><span className="text-faint">{more}</span></p>
+        )}
+        <p className={clsx('mt-0.5 text-xs', job.status === 'failed' ? 'text-danger' : 'text-muted')}>
+          <StatusLine job={job} />
+        </p>
+        {job.skipped && job.skipped.length > 0 && (
+          <details className="mt-1 text-xs text-faint">
+            <summary className="cursor-pointer">{plural(job.skipped.length, 'article')} couldn't be read and {job.skipped.length === 1 ? 'was' : 'were'} left out</summary>
+            <ul className="mt-1 list-disc pl-5">{job.skipped.map((s) => <li key={s.url}>{s.title}: {s.reason}</li>)}</ul>
+          </details>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {job.status === 'done' && job.article_id && (
+          <Link to={`/review/${job.article_id}`} className="inline-flex h-8 items-center rounded-lg bg-accent px-3 text-[13px] font-medium text-on-accent hover:bg-accent-hover">
+            Review draft
+          </Link>
+        )}
+        {job.status === 'failed' && (
+          <Button size="sm" icon={<RotateCcw className="size-3.5" />} loading={retry.isPending} onClick={() => retry.mutate()}>Try again</Button>
+        )}
+        {!isActive(job) && (
+          <Button size="sm" variant="ghost" aria-label="Remove from this list" title="Remove from this list" loading={dismiss.isPending} onClick={() => dismiss.mutate()} icon={<X className="size-4" />} />
+        )}
+      </div>
+    </li>
+  )
+}
+
+function StatusLine({ job }: { job: DraftJob }) {
+  if (job.status === 'queued') return <>Waiting its turn (two stories are written at a time) · <Since iso={job.created_at} /></>
+  if (job.status === 'running')
+    return job.step === 'writing'
+      ? <>AI is writing from {plural(job.used, 'article')}… · <Since iso={job.started_at ?? job.created_at} /></>
+      : <>Reading {plural(job.picked, 'article')} in full… · <Since iso={job.started_at ?? job.created_at} /></>
+  if (job.status === 'failed') return <>{job.error ?? "It couldn't be written."}</>
+  return <>Ready · written from {plural(job.used, 'article')} in {took(job)}</>
+}
+
+function took(job: DraftJob): string {
+  const start = new Date(job.started_at ?? job.created_at).getTime()
+  const end = job.finished_at ? new Date(job.finished_at).getTime() : Date.now()
+  const s = Math.max(0, Math.round((end - start) / 1000))
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
+}
+
+/** Live "1m 12s" counter. */
+function Since({ iso }: { iso: string }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000))
+  return <>{s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`}</>
+}

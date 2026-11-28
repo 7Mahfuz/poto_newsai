@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
 
 class ORM(BaseModel):
@@ -275,11 +275,26 @@ class SkippedPick(BaseModel):
     reason: str
 
 
-class ComposePickedOut(BaseModel):
-    article_id: int
-    headline: str
+class DraftJobOut(ORM):
+    id: int
+    title: str
+    status: str  # queued | running | done | failed
+    step: str | None  # reading | writing
+    article_id: int | None
+    headline: str | None
     used: int
-    skipped: list[SkippedPick] = []
+    picked: int = 0
+    skipped: list[SkippedPick] | None
+    error: str | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+    @field_validator("created_at", "started_at", "finished_at")
+    @classmethod
+    def _utc(cls, v: datetime | None) -> datetime | None:
+        # SQLite hands back naive datetimes; without an offset the browser would read them as local time.
+        return v.replace(tzinfo=timezone.utc) if v is not None and v.tzinfo is None else v
 
 
 # ---- Stories / pipeline ----------------------------------------------------

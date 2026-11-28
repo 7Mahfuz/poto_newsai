@@ -4,7 +4,7 @@ import type {
   ArticleDetail,
   ArticleList,
   ComposePickedInput,
-  ComposePickedResult,
+  DraftJob,
   Cluster,
   Dashboard,
   Prompt,
@@ -136,7 +136,11 @@ export const api = {
   composeStory: (body: { raw_article_ids: number[]; tone: Tone; note?: string }) =>
     request<ArticleDetail>('/api/stories/compose', { method: 'POST', body: json(body) }),
   composePicked: (body: ComposePickedInput) =>
-    request<ComposePickedResult>('/api/stories/compose-picked', { method: 'POST', body: json(body) }),
+    request<DraftJob>('/api/stories/compose-picked', { method: 'POST', body: json(body) }),
+  draftJobs: () => request<DraftJob[]>('/api/draft-jobs'),
+  retryDraftJob: (id: number) => request<DraftJob>(`/api/draft-jobs/${id}/retry`, { method: 'POST' }),
+  dismissDraftJob: (id: number) => request<void>(`/api/draft-jobs/${id}/dismiss`, { method: 'POST' }),
+  clearFinishedDraftJobs: () => request<void>('/api/draft-jobs/clear-finished', { method: 'POST' }),
   ignoreStory: (id: number) => request<Cluster>(`/api/stories/${id}/ignore`, { method: 'POST' }),
   raw: (id: number) => request<RawArticleDetail>(`/api/raw/${id}`),
 

@@ -185,3 +185,26 @@ class Upload(Base):
     size: Mapped[int] = mapped_column(Integer)
     data: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DraftJob(Base):
+    """A story being written in the background from articles an editor picked in a scan.
+
+    The editor keeps working while it runs; the Review queue lists jobs and their progress."""
+
+    __tablename__ = "draft_jobs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(800))  # first picked headline, shown in the list
+    # queued | running | done | failed
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
+    step: Mapped[str | None] = mapped_column(String(20))  # reading | writing (while running)
+    request: Mapped[dict] = mapped_column(JSON)  # {"items": [...], "tone": str, "note": str | None}
+    article_id: Mapped[int | None] = mapped_column(ForeignKey("generated_articles.id", ondelete="SET NULL"))
+    headline: Mapped[str | None] = mapped_column(String(500))
+    used: Mapped[int] = mapped_column(Integer, default=0)
+    skipped: Mapped[list | None] = mapped_column(JSON)
+    error: Mapped[str | None] = mapped_column(Text)
+    dismissed: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

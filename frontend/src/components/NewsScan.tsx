@@ -7,7 +7,6 @@ import {
   ChevronRight,
   CircleAlert,
   ExternalLink,
-  FilePenLine,
   Newspaper,
   Radar,
   Search,
@@ -101,9 +100,12 @@ export function NewsScan({
   modes,
   extraSteps,
   className,
+  autoScan = false,
 }: {
   title: string
   modes: ScanMode[]
+  /** Fetch as soon as the panel shows (once per session; "Refresh" fetches again). */
+  autoScan?: boolean
   /** Optional, page-specific box shown under the "how to write a story" steps. */
   extraSteps?: (data: ScanResult) => ReactNode
   className?: string
@@ -111,7 +113,7 @@ export function NewsScan({
   const [modeKey, setModeKey] = useState(modes[0].key)
   const mode = modes.find((m) => m.key === modeKey) ?? modes[0]
   // Kept in the query cache, so leaving the page and coming back keeps the last scan.
-  const scan = useQuery({ queryKey: ['scan', mode.key], queryFn: mode.run, enabled: false, staleTime: Infinity, gcTime: 60 * 60_000, retry: false })
+  const scan = useQuery({ queryKey: ['scan', mode.key], queryFn: mode.run, enabled: autoScan && mode.feedCount > 0, staleTime: Infinity, gcTime: 60 * 60_000, retry: false })
 
   return (
     <Card className={clsx('overflow-hidden', className)}>
@@ -144,24 +146,26 @@ export function NewsScan({
           title={mode.feedCount ? undefined : 'There is nothing to scan yet'}
           onClick={() => scan.refetch()}
         >
-          {scan.isFetching ? <>Scanning… <Elapsed />s</> : scan.data ? 'Scan again' : 'Scan for latest news'}
+          {scan.isFetching ? <>Fetching… <Elapsed />s</> : scan.data ? 'Refresh' : 'Get latest news'}
         </Button>
       </div>
+
+      <Guide />
 
       {!mode.feedCount ? (
         <p className="px-6 py-10 text-center text-sm text-faint">{mode.emptyHint ?? 'There are no feeds to scan here yet.'}</p>
       ) : scan.isFetching ? (
         <div className="space-y-3 px-4 py-5 sm:px-5">
           <p className="text-sm text-muted">
-            Reading {plural(mode.feedCount, 'feed')}. This usually takes 30–60 seconds (we wait between requests to the same site so
-            we aren't blocked), plus up to a minute if the server was asleep.
+            Getting the latest news from {plural(mode.feedCount, 'feed')}. This takes 30–60 seconds (we pause between requests to the
+            same site so we aren't blocked), plus up to a minute if the server was asleep.
           </p>
           {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-14" />)}
         </div>
       ) : scan.isError ? (
         <div className="m-4 rounded-xl border border-danger/30 bg-danger/5 p-4 text-sm sm:m-5">
-          <p className="flex items-center gap-2 font-medium text-danger"><CircleAlert className="size-4" /> The scan didn't finish</p>
-          <p className="mt-1 text-muted">{(scan.error as Error).message}. Check that the API is awake, then press Scan again.</p>
+          <p className="flex items-center gap-2 font-medium text-danger"><CircleAlert className="size-4" /> Couldn't get the news</p>
+          <p className="mt-1 text-muted">{(scan.error as Error).message}. Check that the API is awake, then press Refresh.</p>
         </div>
       ) : scan.data ? (
         <ScanResults key={`${mode.key}-${scan.data.scanned_at}`} data={scan.data} extraSteps={extraSteps} />
@@ -169,8 +173,8 @@ export function NewsScan({
         <div className="grid place-items-center px-6 py-10 text-center text-sm text-faint">
           <div>
             <Newspaper className="mx-auto mb-2 size-6" />
-            Press <span className="text-ink">Scan for latest news</span>. You'll get the headlines sorted by year, month and day,
-            <br className="hidden sm:block" /> and can tick the ones you want the AI to write a story from.
+            Press <span className="text-ink">Get latest news</span>. You'll see the headlines sorted by year, month and day,
+            <br className="hidden sm:block" /> and can pick the ones you want the AI to write a story from.
           </div>
         </div>
       )}
@@ -189,7 +193,7 @@ function Elapsed() {
 }
 
 function ScanResults({ data, extraSteps }: { data: ScanResult; extraSteps?: (data: ScanResult) => ReactNode }) {
-  const [tab, setTab] = useState<'news' | 'events'>('news')
+  const [kind, setKind] = useState<Kind>('all')
   const [org, setOrg] = useState('all')
   const [q, setQ] = useState('')
   const [picked, setPicked] = useState<Map<string, ScanItem>>(new Map())
@@ -205,21 +209,27 @@ function ScanResults({ data, extraSteps }: { data: ScanResult; extraSteps?: (dat
 
   const answered = data.feeds.filter((f) => f.ok)
   const failed = data.feeds.filter((f) => !f.ok)
-  const pool = tab === 'news' ? data.items : data.events
+  const kinds = KINDS.map((k) => ({ ...k, items: k.pick(data) })).filter((k) => k.key === 'all' || k.items.length)
+  const current = kinds.find((k) => k.key === kind) ?? kinds[0]
+  const pool = current.items
   const needle = q.trim().toLowerCase()
-  const shown = pool.filter(
-    (i) =>
-      (org === 'all' || i.org_id === org) &&
-      (!needle || `${i.title} ${i.summary ?? ''} ${i.org_name} ${host(i.url)}`.toLowerCase().includes(needle)),
-  )
-  const orgOptions = [...new Map([...data.items, ...data.events].map((i) => [i.org_id, i.org_name])).entries()].sort((a, b) => a[1].localeCompare(b[1]))
-  const hasEvents = data.events.length > 0
+  const matches = (i: ScanItem) => !needle || `${i.title} ${i.summary ?? ''} ${i.org_name} ${host(i.url)}`.toLowerCase().includes(needle)
+  const shown = pool.filter((i) => (org === 'all' || i.org_id === org) && matches(i))
+  // Organization chips, busiest first, counted within the chosen kind and search.
+  const orgCounts = new Map<string, { name: string; n: number }>()
+  for (const i of pool) if (matches(i)) orgCounts.set(i.org_id, { name: i.org_name, n: (orgCounts.get(i.org_id)?.n ?? 0) + 1 })
+  const orgChips = [...orgCounts.entries()].sort((a, b) => b[1].n - a[1].n || a[1].name.localeCompare(b[1].name))
+  const allCount = [...orgCounts.values()].reduce((n, o) => n + o.n, 0)
+  const writeOne = (i: ScanItem) => {
+    setPicked(new Map([[i.url, i]]))
+    setWriting(true)
+  }
 
   return (
     <div className={clsx(picked.size > 0 && 'pb-24')}>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-line-soft bg-panel-2/30 px-4 py-3 text-sm sm:px-5">
         <span><span className="font-semibold">{data.items.length}</span> <span className="text-muted">news items</span></span>
-        {hasEvents && <span><span className="font-semibold">{data.events.length}</span> <span className="text-muted">upcoming events</span></span>}
+        {data.events.length > 0 && <span><span className="font-semibold">{data.events.length}</span> <span className="text-muted">upcoming events</span></span>}
         <span>
           <span className={clsx('font-semibold', failed.length ? 'text-accent' : 'text-success')}>{answered.length} of {data.feeds.length}</span>{' '}
           <span className="text-muted">feeds answered</span>
@@ -236,47 +246,54 @@ function ScanResults({ data, extraSteps }: { data: ScanResult; extraSteps?: (dat
         </details>
       )}
 
-      <HowTo picked={picked.size} />
       {extraSteps?.(data)}
 
-      <div className="flex flex-wrap items-center gap-2 border-y border-line-soft px-4 py-3 sm:px-5">
-        {hasEvents && (
-          <div className="flex rounded-lg border border-line-soft p-0.5" role="tablist">
-            {(['news', 'events'] as const).map((t) => (
-              <button
-                key={t}
-                role="tab"
-                aria-selected={tab === t}
-                onClick={() => setTab(t)}
-                className={clsx('rounded-md px-3 py-1.5 text-sm transition-colors', tab === t ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink')}
-              >
-                {t === 'news' ? 'Latest news' : 'Upcoming events'}{' '}
-                <span className="font-mono text-[11px] text-faint">{t === 'news' ? data.items.length : data.events.length}</span>
-              </button>
+      <div className="space-y-3 border-b border-line-soft px-4 py-3 sm:px-5">
+        <div className="flex flex-wrap items-center gap-2">
+          {kinds.length > 1 && (
+            <div className="flex flex-wrap rounded-lg border border-line-soft p-0.5" role="tablist" aria-label="What kind of news">
+              {kinds.map((k) => (
+                <button
+                  key={k.key}
+                  role="tab"
+                  aria-selected={current.key === k.key}
+                  title={k.hint}
+                  onClick={() => setKind(k.key)}
+                  className={clsx('rounded-md px-3 py-1.5 text-sm transition-colors', current.key === k.key ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink')}
+                >
+                  {k.label} <span className="font-mono text-[11px] text-faint">{k.items.length}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="relative min-w-0 flex-1 basis-48">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search headlines, e.g. a company or topic" className="!h-9 !pl-9 text-sm" aria-label="Search headlines" />
+          </div>
+        </div>
+        {kinds.length > 1 && <p className="text-xs text-faint">{current.hint}</p>}
+        {orgChips.length > 1 && (
+          <div className="flex flex-wrap gap-1.5" aria-label="Filter by organization">
+            <OrgChip active={org === 'all'} onClick={() => setOrg('all')} label="All" count={allCount} />
+            {orgChips.map(([id, o]) => (
+              <OrgChip key={id} active={org === id} onClick={() => setOrg(org === id ? 'all' : id)} label={o.name} count={o.n} />
             ))}
           </div>
         )}
-        <Select value={org} onChange={(e) => setOrg(e.target.value)} className="!h-9 !w-60 max-w-full truncate text-sm" aria-label="Filter by source">
-          <option value="all">All sources</option>
-          {orgOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </Select>
-        <div className="relative min-w-0 flex-1 basis-48">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search headlines, e.g. a company or topic" className="!h-9 !pl-9 text-sm" aria-label="Search headlines" />
-        </div>
       </div>
 
       {shown.length ? (
         <Timeline
-          key={`${tab}-${org}-${needle}`}
+          key={`${current.key}-${org}-${needle}`}
           items={shown}
           expandAll={!!needle || org !== 'all'}
           picked={picked}
           onPick={togglePick}
+          onWriteOne={writeOne}
         />
       ) : (
         <p className="px-4 py-10 text-center text-sm text-faint sm:px-5">
-          {pool.length ? 'Nothing matches this filter.' : tab === 'news' ? 'The feeds returned no news items.' : 'No upcoming events were found.'}
+          {pool.length ? 'Nothing matches this filter.' : 'Nothing was found.'}
         </p>
       )}
 
@@ -296,40 +313,58 @@ function ScanResults({ data, extraSteps }: { data: ScanResult; extraSteps?: (dat
   )
 }
 
-// ---- How to turn a scan into a story --------------------------------------
+// ---- Kinds, guide, chips --------------------------------------------------
 
-function HowTo({ picked }: { picked: number }) {
+type Kind = 'all' | 'own' | 'about' | 'events'
+const KINDS: { key: Kind; label: string; hint: string; pick: (d: ScanResult) => ScanItem[] }[] = [
+  { key: 'all', label: 'Everything', hint: 'All news found, newest first. Upcoming events have their own tab.', pick: (d) => d.items },
+  { key: 'own', label: 'Their own posts', hint: "Posts from the organizations' own websites and news feeds.", pick: (d) => d.items.filter((i) => i.channel !== 'mentions') },
+  { key: 'about', label: 'News about them', hint: 'Articles other outlets (newspapers, TV, trade press) wrote that mention these organizations, found through Bing News.', pick: (d) => d.items.filter((i) => i.channel === 'mentions') },
+  { key: 'events', label: 'Upcoming events', hint: 'Events that have not happened yet, soonest first.', pick: (d) => d.events },
+]
+
+/** The three steps, always on screen so the page explains itself. */
+function Guide() {
   const steps = [
-    { icon: CheckSquare, title: 'Tick headlines', body: `Pick 1–${MAX_PICK} items about one topic. Several outlets covering the same news gives the AI facts to cross-check.` },
-    { icon: Sparkles, title: 'Write a story', body: 'The AI reads each article in full and writes one original draft from them. Takes 1–2 minutes.' },
-    { icon: FilePenLine, title: 'Review it', body: 'You land on the draft: edit it, check the facts it used, then approve or reject.' },
+    { icon: Newspaper, title: 'Browse', body: 'Pick an organization or a date. Click a headline to read the whole article.' },
+    { icon: CheckSquare, title: 'Choose', body: `Press "Write a story from this" on one article, or tick up to ${MAX_PICK} about the same topic.` },
+    { icon: Sparkles, title: 'Get a draft', body: 'The AI writes an original story in the background (1–2 min). It lands in the Review queue for you to check.' },
   ]
-  const current = picked === 0 ? 0 : 1
   return (
-    <div className="px-4 py-4 sm:px-5">
-      <h3 className="text-sm font-semibold">How to write a story from this scan</h3>
-      <ol className="mt-3 grid gap-3 md:grid-cols-3">
-        {steps.map((s, n) => (
-          <li key={s.title} className={clsx('rounded-xl border p-3.5', n === current ? 'border-accent/40 bg-accent/[0.05]' : 'border-line-soft bg-panel/60')}>
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <span className={clsx('grid size-6 shrink-0 place-items-center rounded-md font-mono text-[11px]', n === current ? 'bg-accent text-on-accent' : 'bg-accent/12 text-accent')}>{n + 1}</span>
-              <s.icon className="size-4 text-faint" />
-              {s.title}
-            </div>
-            <p className="mt-1.5 text-xs text-muted">{s.body}</p>
-          </li>
-        ))}
-      </ol>
-      <p className="mt-2 text-xs text-faint">Click a headline (not its tick box) to read the full article first. Reading is free and saves nothing.</p>
-    </div>
+    <ol className="grid gap-px border-b border-line-soft bg-line-soft sm:grid-cols-3">
+      {steps.map((st, n) => (
+        <li key={st.title} className="flex gap-3 bg-panel px-4 py-3 sm:px-5">
+          <span className="grid size-6 shrink-0 place-items-center rounded-md bg-accent/12 font-mono text-[11px] text-accent">{n + 1}</span>
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 text-sm font-medium"><st.icon className="size-3.5 text-faint" />{st.title}</p>
+            <p className="mt-0.5 text-xs text-muted">{st.body}</p>
+          </div>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function OrgChip({ active, onClick, label, count }: { active: boolean; onClick: () => void; label: string; count: number }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={active}
+      className={clsx(
+        'max-w-full truncate rounded-lg border px-2.5 py-1 text-xs transition-colors',
+        active ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line-soft text-muted hover:border-line hover:text-ink',
+      )}
+    >
+      {label} <span className="ml-0.5 font-mono text-[10px] text-faint">{count}</span>
+    </button>
   )
 }
 
 // ---- Year → month → day timeline -----------------------------------------
 
-type PickProps = { picked: Map<string, ScanItem>; onPick: (i: ScanItem) => void }
+type PickProps = { picked: Map<string, ScanItem>; onPick: (i: ScanItem) => void; onWriteOne: (i: ScanItem) => void }
 
-function Timeline({ items, expandAll, picked, onPick }: { items: ScanItem[]; expandAll: boolean } & PickProps) {
+function Timeline({ items, expandAll, picked, onPick, onWriteOne }: { items: ScanItem[]; expandAll: boolean } & PickProps) {
   const { years, undated } = useMemo(() => groupByDate(items), [items])
   // Open the first (latest) year and month; the rest show their counts until clicked.
   const [open, setOpen] = useState<Set<string>>(() =>
@@ -355,7 +390,7 @@ function Timeline({ items, expandAll, picked, onPick }: { items: ScanItem[]; exp
                         <CalendarDays className="size-3.5" /> {dayHeading(d.date)} <span className="normal-case tracking-normal">· {d.items.length}</span>
                       </div>
                       <ul className="divide-y divide-line-soft rounded-xl border border-line-soft">
-                        {d.items.map((i) => <ScanRow key={i.url} item={i} picked={picked} onPick={onPick} />)}
+                        {d.items.map((i) => <ScanRow key={i.url} item={i} picked={picked} onPick={onPick} onWriteOne={onWriteOne} />)}
                       </ul>
                     </div>
                   ))}
@@ -371,7 +406,7 @@ function Timeline({ items, expandAll, picked, onPick }: { items: ScanItem[]; exp
             hint="the feed or page didn't say when these were published" />
           {open.has('undated') && (
             <ul className="mx-4 mb-4 divide-y divide-line-soft rounded-xl border border-line-soft sm:mx-5">
-              {undated.map((i) => <ScanRow key={i.url} item={i} picked={picked} onPick={onPick} />)}
+              {undated.map((i) => <ScanRow key={i.url} item={i} picked={picked} onPick={onPick} onWriteOne={onWriteOne} />)}
             </ul>
           )}
         </section>
@@ -399,7 +434,7 @@ function GroupHeader({ level, open, onClick, label, count, hint }: { level: 'yea
   )
 }
 
-function ScanRow({ item, picked, onPick }: { item: ScanItem } & PickProps) {
+function ScanRow({ item, picked, onPick, onWriteOne }: { item: ScanItem } & PickProps) {
   const [open, setOpen] = useState(false)
   const iso = itemDate(item)
   const time = iso && !isDateOnly(iso) ? timeLabel.format(new Date(iso)) : null
@@ -426,23 +461,24 @@ function ScanRow({ item, picked, onPick }: { item: ScanItem } & PickProps) {
           {item.image_url && <SafeImg src={item.image_url} alt="" className="size-12 shrink-0 rounded-md object-cover" />}
           <div className="min-w-0 flex-1">
             <p className={clsx('text-sm', open ? 'font-medium text-accent' : 'line-clamp-2')}>{item.title}</p>
-            <p className="mt-0.5 truncate font-mono text-[11px] text-faint">
-              {time && <>{time} · </>}{item.event_start && <>event · </>}
-              <span className="text-muted">{outlet}</span>
-              {outlet !== item.org_name && <> · via {item.org_name} {item.feed_label.toLowerCase()}</>}
-              {outlet === item.org_name && <> · {host(item.url)}</>}
+            <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-faint">
+              <KindBadge item={item} />
+              <span className="truncate font-mono">
+                {time && <>{time} · </>}
+                {outlet !== item.org_name ? <>by <span className="text-muted">{outlet}</span></> : host(item.url)}
+              </span>
             </p>
             {!open && item.summary && <p className="mt-1 line-clamp-1 text-xs text-muted">{item.summary}</p>}
           </div>
           <ChevronDown className={clsx('mt-0.5 size-4 shrink-0 text-faint transition-transform', open && 'rotate-180')} />
         </button>
       </div>
-      {open && <ArticleReader item={item} isPicked={isPicked} canPick={!full} onPick={() => onPick(item)} />}
+      {open && <ArticleReader item={item} isPicked={isPicked} canPick={!full} onPick={() => onPick(item)} onWriteOne={picked.size === 0 ? () => onWriteOne(item) : undefined} />}
     </li>
   )
 }
 
-function ArticleReader({ item, isPicked, canPick, onPick }: { item: ScanItem; isPicked: boolean; canPick: boolean; onPick: () => void }) {
+function ArticleReader({ item, isPicked, canPick, onPick, onWriteOne }: { item: ScanItem; isPicked: boolean; canPick: boolean; onPick: () => void; onWriteOne?: () => void }) {
   const read = useQuery({ queryKey: ['read-article', item.url], queryFn: () => api.readArticle(item.url), staleTime: Infinity, retry: false })
   const doc = read.data
   const unreadable = read.isError || (doc && !doc.ok)
@@ -472,15 +508,27 @@ function ArticleReader({ item, isPicked, canPick, onPick }: { item: ScanItem; is
         </div>
       )}
       <div className="mt-4 flex flex-wrap gap-2">
+        {onWriteOne && (
+          <Button
+            size="sm"
+            variant="primary"
+            icon={<Sparkles className="size-4" />}
+            disabled={!!unreadable}
+            title={unreadable ? "This page has no readable text, so it can't be used" : 'Write a story from this article alone'}
+            onClick={onWriteOne}
+          >
+            Write a story from this
+          </Button>
+        )}
         <Button
           size="sm"
-          variant={isPicked ? 'outline' : 'primary'}
+          variant={isPicked || onWriteOne ? 'outline' : 'primary'}
           icon={<CheckSquare className="size-4" />}
           disabled={!isPicked && (!canPick || !!unreadable)}
           title={!isPicked && unreadable ? "This page has no readable text, so it can't be used" : !isPicked && !canPick ? `Up to ${MAX_PICK} articles per story` : undefined}
           onClick={onPick}
         >
-          {isPicked ? 'Picked · remove' : 'Use in a story'}
+          {isPicked ? 'Picked · remove' : onWriteOne ? 'Combine with other articles' : 'Add to this story'}
         </Button>
         <a href={item.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 text-[13px] text-ink hover:bg-panel-2">
           Open original <ExternalLink className="size-3.5" />
@@ -550,19 +598,17 @@ function WriteDialog({
         tone,
         note: note.trim() || undefined,
       }),
-    onSuccess: (r) => {
-      toast.success('Story drafted. It is waiting for your review.', { description: r.headline })
-      if (r.skipped.length)
-        toast.warning(`${plural(r.skipped.length, 'article')} couldn't be read and ${r.skipped.length === 1 ? 'was' : 'were'} left out`, {
-          description: r.skipped.map((s) => `${s.title.slice(0, 70)}: ${s.reason}`).join('\n'),
-        })
-      qc.invalidateQueries({ queryKey: ['articles'] })
-      qc.invalidateQueries({ queryKey: ['dashboard'] })
+    onSuccess: () => {
+      toast.success('Writing started. Carry on with anything else.', {
+        description: "It takes 1–2 minutes. You'll get a message when it's ready, and the Review queue shows its progress.",
+        action: { label: 'See progress', onClick: () => navigate('/queue') },
+        duration: 8000,
+      })
+      qc.invalidateQueries({ queryKey: ['draft-jobs'] })
       onDone()
-      navigate(`/review/${r.article_id}`)
     },
     // The dialog stays open with the picks intact, so the editor can just try again.
-    onError: (e: Error) => toast.error("The story wasn't written", { description: friendlyAiError(e.message) }),
+    onError: (e: Error) => toast.error("Writing didn't start", { description: friendlyAiError(e.message) }),
   })
 
   useEffect(() => {
@@ -596,7 +642,7 @@ function WriteDialog({
             <h2 id="write-title" className="display text-xl font-semibold leading-tight">Write a story from {plural(items.length, 'article')}</h2>
             <p className="mt-1 text-sm text-muted">
               The AI reads each article in full, pulls out the facts, and writes one original draft that credits these outlets. Pages it
-              can't read are left out. The draft opens on the Review page; nothing is published until you approve it.
+              can't read are left out. It runs in the background (1–2 minutes), so you can keep working. Nothing is published until you approve it.
             </p>
           </div>
           <Button size="sm" variant="ghost" aria-label="Close" onClick={close} disabled={write.isPending} icon={<X className="size-4" />} />
@@ -644,10 +690,27 @@ function WriteDialog({
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
           <Button variant="ghost" onClick={close} disabled={write.isPending}>Cancel</Button>
           <Button variant="primary" loading={write.isPending} icon={<Sparkles className="size-4" />} onClick={() => write.mutate()}>
-            {write.isPending ? 'Reading & writing… (1–2 min)' : 'Write story'}
+            {write.isPending ? 'Starting…' : 'Write story'}
           </Button>
         </div>
       </div>
     </dialog>
+  )
+}
+
+/** Whose words these are: the organization's own post, another outlet's article about it, or an event. */
+function KindBadge({ item }: { item: ScanItem }) {
+  const about = item.channel === 'mentions'
+  const event = !!item.event_start
+  return (
+    <span
+      title={about ? `An article by ${host(item.url)} that mentions ${item.org_name}` : event ? `An event listed by ${item.org_name}` : `Posted by ${item.org_name} itself`}
+      className={clsx(
+        'max-w-[60%] shrink-0 truncate rounded px-1.5 py-0.5 text-[10px] font-medium',
+        about ? 'bg-info/10 text-info' : event ? 'bg-success/10 text-success' : 'bg-accent/10 text-accent',
+      )}
+    >
+      {about ? `About ${item.org_name}` : event ? `Event · ${item.org_name}` : item.org_name}
+    </span>
   )
 }
