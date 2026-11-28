@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DraftJobsPanel } from '../components/DraftJobs'
 import { RunButton } from '../components/RunButton'
+import { Tip } from '../components/Tooltip'
 import { Button, Empty, Input, OriginalityMeter, PageHeader, SafeImg, Skeleton, StatusPill } from '../components/ui'
 import { api } from '../lib/api'
 import { CATEGORIES, categoryMeta } from '../lib/categories'
@@ -13,12 +14,12 @@ import { ago } from '../lib/format'
 import { inkForName } from '../lib/ink'
 import type { ArticleCard, ArticleStatus } from '../lib/types'
 
-const TABS: { key: ArticleStatus | ''; label: string }[] = [
-  { key: 'draft', label: 'In review' },
-  { key: 'approved', label: 'Approved' },
-  { key: 'published', label: 'Published' },
-  { key: 'rejected', label: 'Rejected' },
-  { key: '', label: 'All' },
+const TABS: { key: ArticleStatus | ''; label: string; desc: string }[] = [
+  { key: 'draft', label: 'In review', desc: 'AI-written drafts waiting for your editorial decision.' },
+  { key: 'approved', label: 'Approved', desc: 'Signed-off stories ready for publication.' },
+  { key: 'published', label: 'Published', desc: 'Stories already marked as published.' },
+  { key: 'rejected', label: 'Rejected', desc: 'Declined drafts kept for reference.' },
+  { key: '', label: 'All', desc: 'Every story across all editorial statuses.' },
 ]
 
 export function Queue() {
@@ -83,15 +84,16 @@ export function Queue() {
             const n = t.key ? counts[t.key] ?? 0 : total
             const active = status === t.key
             return (
-              <button
-                key={t.label}
-                onClick={() => go({ status: t.key })}
-                className={clsx('relative flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm whitespace-nowrap transition-colors', active ? 'text-ink' : 'text-muted hover:text-ink')}
-              >
-                {active && <motion.span layoutId="queue-tab" className="absolute inset-0 rounded-lg bg-panel-2" transition={{ type: 'spring', duration: 0.35 }} />}
-                <span className="relative">{t.label}</span>
-                <span className={clsx('relative font-mono text-[11px]', active ? 'text-accent' : 'text-faint')}>{n}</span>
-              </button>
+              <Tip key={t.label} tip={{ title: `${t.label} drafts`, description: `${t.desc} (${n} total)` }}>
+                <button
+                  onClick={() => go({ status: t.key })}
+                  className={clsx('relative flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm whitespace-nowrap transition-colors', active ? 'text-ink' : 'text-muted hover:text-ink')}
+                >
+                  {active && <motion.span layoutId="queue-tab" className="absolute inset-0 rounded-lg bg-panel-2" transition={{ type: 'spring', duration: 0.35 }} />}
+                  <span className="relative">{t.label}</span>
+                  <span className={clsx('relative font-mono text-[11px]', active ? 'text-accent' : 'text-faint')}>{n}</span>
+                </button>
+              </Tip>
             )
           })}
         </div>
@@ -107,14 +109,16 @@ export function Queue() {
             className="pl-9 pr-9"
           />
           {search && (
-            <button
-              type="button"
-              aria-label="Clear search"
-              onClick={() => setSearch('')}
-              className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md text-faint hover:bg-panel-2 hover:text-ink"
-            >
-              <X className="size-3.5" />
-            </button>
+            <Tip tip={{ title: 'Clear search', description: 'Reset the search query filter.', shortcut: 'Esc' }}>
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearch('')}
+                className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md text-faint hover:bg-panel-2 hover:text-ink"
+              >
+                <X className="size-3.5" />
+              </button>
+            </Tip>
           )}
         </div>
       </div>
@@ -143,7 +147,13 @@ export function Queue() {
           icon={<Newspaper className="size-6" />}
           title={q ? 'No drafts match that search' : category ? `No ${category} drafts here` : status === 'draft' ? 'Desk is clear' : 'Nothing here yet'}
           action={
-            category ? <Button onClick={() => go({ category: '' })}>Show all topics</Button> : status === 'draft' && !q ? <RunButton /> : undefined
+            category ? (
+              <Button tip={{ title: 'Show all topics', description: 'Clear the active topic filter.' }} onClick={() => go({ category: '' })}>
+                Show all topics
+              </Button>
+            ) : status === 'draft' && !q ? (
+              <RunButton />
+            ) : undefined
           }
         >
           {category
@@ -159,9 +169,25 @@ export function Queue() {
           </div>
           {pages > 1 && (
             <div className="mt-8 flex items-center justify-center gap-3">
-              <Button size="sm" disabled={page <= 1} onClick={() => go({ page: page - 1 })}>Previous</Button>
+              <Button
+                size="sm"
+                disabled={page <= 1}
+                tip={{ title: 'Previous page', description: 'Go back one page of drafts.' }}
+                disabledReason="Already on the first page."
+                onClick={() => go({ page: page - 1 })}
+              >
+                Previous
+              </Button>
               <span className="font-mono text-xs text-faint">page {page} of {pages}</span>
-              <Button size="sm" disabled={page >= pages} onClick={() => go({ page: page + 1 })}>Next</Button>
+              <Button
+                size="sm"
+                disabled={page >= pages}
+                tip={{ title: 'Next page', description: 'Load the next page of drafts.' }}
+                disabledReason="Already on the last page."
+                onClick={() => go({ page: page + 1 })}
+              >
+                Next
+              </Button>
             </div>
           )}
         </>
@@ -172,19 +198,26 @@ export function Queue() {
 
 function TopicChip({ label, icon: Icon, count, active, onClick }: { label: string; icon: typeof LayoutGrid; count: number; active: boolean; onClick: () => void }) {
   return (
-    <button
-      onClick={onClick}
-      aria-pressed={active}
-      className={clsx(
-        'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] transition-colors',
-        active ? 'border-accent bg-accent text-on-accent' : 'border-line bg-panel text-muted hover:border-faint hover:text-ink',
-        !active && count === 0 && 'opacity-55',
-      )}
+    <Tip
+      tip={{
+        title: label === 'All topics' ? 'All topics' : `Topic: ${label}`,
+        description: label === 'All topics' ? `Show drafts across every topic (${count}).` : count ? `Filter to ${count} ${label} item${count === 1 ? '' : 's'}.` : `No ${label} drafts in this view.`,
+      }}
     >
-      <Icon className="size-3.5" />
-      {label}
-      <span className={clsx('font-mono text-[11px]', active ? 'opacity-80' : 'text-faint')}>{count}</span>
-    </button>
+      <button
+        onClick={onClick}
+        aria-pressed={active}
+        className={clsx(
+          'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] transition-colors',
+          active ? 'border-accent bg-accent text-on-accent' : 'border-line bg-panel text-muted hover:border-faint hover:text-ink',
+          !active && count === 0 && 'opacity-55',
+        )}
+      >
+        <Icon className="size-3.5" />
+        {label}
+        <span className={clsx('font-mono text-[11px]', active ? 'opacity-80' : 'text-faint')}>{count}</span>
+      </button>
+    </Tip>
   )
 }
 
@@ -214,7 +247,9 @@ function DraftCard({ a, i }: { a: ArticleCard; i: number }) {
             <div className="flex min-w-0 items-center gap-2">
               <span className="flex -space-x-1">
                 {a.source_names.slice(0, 4).map((n) => (
-                  <span key={n} className="size-3 rounded-full ring-2 ring-panel" style={{ background: inkForName(n) }} title={n} />
+                  <Tip key={n} tip={{ title: n, description: 'Contributing source outlet.' }}>
+                    <span className="size-3 rounded-full ring-2 ring-panel" style={{ background: inkForName(n) }} />
+                  </Tip>
                 ))}
               </span>
               <span className="truncate text-xs text-muted">{a.source_names.join(' · ')}</span>

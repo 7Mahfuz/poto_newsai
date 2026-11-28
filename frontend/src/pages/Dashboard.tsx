@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { PipelineStepper } from '../components/PipelineStepper'
 import { RunButton } from '../components/RunButton'
+import { Tip } from '../components/Tooltip'
 import { Card, Eyebrow, HealthDot, SafeImg, Skeleton } from '../components/ui'
 import { api } from '../lib/api'
 import { categoryMeta } from '../lib/categories'
@@ -55,12 +56,14 @@ export function Dashboard() {
         <div className="flex flex-col items-start gap-2 sm:items-end">
           <div className="flex gap-2">
             {d.articles.draft > 0 && (
-              <Link
-                to="/queue"
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-panel-2/60 px-4 text-sm font-medium hover:border-faint"
-              >
-                Start reviewing <ArrowUpRight className="size-4" />
-              </Link>
+              <Tip tip={{ title: 'Open review queue', description: 'Inspect, edit, fact-check, and approve waiting drafts.' }}>
+                <Link
+                  to="/queue"
+                  className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-panel-2/60 px-4 text-sm font-medium hover:border-faint"
+                >
+                  Start reviewing <ArrowUpRight className="size-4" />
+                </Link>
+              </Tip>
             )}
             <RunButton running={running} />
           </div>
@@ -236,10 +239,12 @@ function RunIssues({ run }: { run: Run }) {
   const errors = run.errors ?? []
   return (
     <div className="px-4 py-3">
-      <button onClick={() => setOpen(!open)} className="flex items-center gap-1.5 text-xs text-muted hover:text-ink">
-        <ChevronDown className={clsx('size-3.5 transition-transform', open && 'rotate-180')} />
-        {plural(errors.length, 'issue')} in this run
-      </button>
+      <Tip tip={{ title: open ? 'Hide run issues' : 'Show run issues', description: 'Inspect any fetch, extraction, or writing errors from this run.' }}>
+        <button onClick={() => setOpen(!open)} className="flex items-center gap-1.5 text-xs text-muted hover:text-ink">
+          <ChevronDown className={clsx('size-3.5 transition-transform', open && 'rotate-180')} />
+          {plural(errors.length, 'issue')} in this run
+        </button>
+      </Tip>
       {open && (
         <ul className="mt-3 space-y-1.5 font-mono text-[11px]">
           {errors.map((e, i) => (
@@ -282,7 +287,9 @@ function SourcesHealth({ d }: { d: DashboardData }) {
     <Card className="p-5">
       <div className="flex items-center justify-between">
         <Eyebrow>Source health</Eyebrow>
-        <Link to="/sources" className="text-xs text-muted hover:text-accent">Manage</Link>
+        <Tip tip={{ title: 'Manage sources', description: 'Add, pause, test, or inspect feeds on the Sources page.' }}>
+          <Link to="/sources" className="text-xs text-muted hover:text-accent">Manage</Link>
+        </Tip>
       </div>
       <div className="display mt-2 text-4xl font-bold">
         {d.sources.health.ok ?? 0}

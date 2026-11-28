@@ -25,6 +25,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Markdown from 'react-markdown'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
+import { Tip } from '../components/Tooltip'
 import { Button, Card, Chip, Eyebrow, Field, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
 import { api } from '../lib/api'
 import { CATEGORY_NAMES, categoryMeta } from '../lib/categories'
@@ -174,9 +175,11 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
   return (
     <div>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <Link to="/queue" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
-          <ArrowLeft className="size-4" /> Review queue
-        </Link>
+        <Tip tip={{ title: 'Back to review queue', description: 'Return to the drafts queue.' }}>
+          <Link to="/queue" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+            <ArrowLeft className="size-4" /> Review queue
+          </Link>
+        </Tip>
         <div className="flex items-center gap-3 font-mono text-[11px] text-faint">
           <StatusPill status={article.status} />
           <span>written {ago(article.created_at)}</span>
@@ -229,7 +232,13 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
             <div className="flex items-center justify-between gap-3">
               <TopicPicker value={article.category} onChange={(category) => save.mutate({ category })} />
               {!editing ? (
-                <Button size="sm" variant="ghost" icon={<Pencil className="size-3.5" />} onClick={startEditing}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<Pencil className="size-3.5" />}
+                  tip={{ title: 'Edit draft text', description: 'Edit the headline, dek, Markdown body, summary, key points, and tags directly.' }}
+                  onClick={startEditing}
+                >
                   Edit text
                 </Button>
               ) : (
@@ -238,6 +247,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
                   <Button
                     size="sm"
                     variant="ghost"
+                    tip={{ title: 'Cancel editing', description: 'Leave edit mode (asks before discarding unsaved edits).' }}
                     onClick={async () => {
                       if (dirty && !(await confirm({ title: 'Discard your edits?', body: <p>Your changes to this draft haven't been saved.</p>, confirmLabel: 'Discard edits', cancelLabel: 'Keep editing', tone: 'danger' }))) return
                       setEditing(false)
@@ -250,7 +260,8 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
                     variant="primary"
                     loading={saveText.isPending}
                     disabled={!dirty || !draft.headline.trim() || !draft.body_md.trim()}
-                    title={!draft.headline.trim() || !draft.body_md.trim() ? 'Headline and body are required' : undefined}
+                    tip={{ title: 'Save text changes', description: 'Save edits and automatically re-score wording originality.' }}
+                    disabledReason={!draft.headline.trim() || !draft.body_md.trim() ? 'Headline and body are required.' : !dirty ? 'No unsaved edits yet.' : undefined}
                     onClick={() => saveText.mutate(fromDraft(draft))}
                   >
                     Save changes
@@ -315,7 +326,11 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
                       className={clsx('flex gap-3 rounded-lg px-3 py-2 text-sm transition-all duration-200', lit && 'bg-panel-2', dim && 'opacity-35')}
                     >
                       <span className="mt-1 flex shrink-0 gap-1">
-                        {c.source_ids.length === 0 && <span className="size-2.5 rounded-full border border-danger" title="No source cited" />}
+                        {c.source_ids.length === 0 && (
+                          <Tip tip={{ title: 'No source cited', description: 'This claim is not linked to any extracted source.' }}>
+                            <span className="size-2.5 rounded-full border border-danger" />
+                          </Tip>
+                        )}
                         {c.source_ids.map((sid) => (
                           <span key={sid} className="size-2.5 rounded-full" style={{ background: inks.get(sid) ?? 'var(--c-faint)' }} />
                         ))}
@@ -377,19 +392,21 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
 function TopicPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const Icon = categoryMeta(value).icon
   return (
-    <label className="relative inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-accent hover:bg-accent/10" title="Change topic">
-      <Icon className="size-3.5" />
-      {value}
-      <ChevronDown className="size-3" />
-      <select
-        aria-label="Topic"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="absolute inset-0 cursor-pointer opacity-0"
-      >
-        {CATEGORY_NAMES.map((c) => <option key={c}>{c}</option>)}
-      </select>
-    </label>
+    <Tip tip={{ title: 'Change topic', description: 'Reassign this story to a different news category.' }}>
+      <label className="relative inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-accent hover:bg-accent/10">
+        <Icon className="size-3.5" />
+        {value}
+        <ChevronDown className="size-3" />
+        <select
+          aria-label="Topic"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="absolute inset-0 cursor-pointer opacity-0"
+        >
+          {CATEGORY_NAMES.map((c) => <option key={c}>{c}</option>)}
+        </select>
+      </label>
+    </Tip>
   )
 }
 
@@ -442,13 +459,20 @@ function SourceCard({
           )}
         </div>
       </div>
-      <button
-        onClick={() => setOpen(!open)}
-        className="flex w-full items-center justify-between border-t border-line-soft px-4 py-2 text-xs text-muted hover:text-ink"
+      <Tip
+        tip={{
+          title: open ? 'Hide fact sheet' : 'Inspect fact sheet',
+          description: `View ${facts.length} extracted facts, quotes, and wording overlap for ${source.source.name}.`,
+        }}
       >
-        Fact sheet · {facts.length} facts
-        <ChevronDown className={clsx('size-3.5 transition-transform', open && 'rotate-180')} />
-      </button>
+        <button
+          onClick={() => setOpen(!open)}
+          className="flex w-full items-center justify-between border-t border-line-soft px-4 py-2 text-xs text-muted hover:text-ink"
+        >
+          Fact sheet · {facts.length} facts
+          <ChevronDown className={clsx('size-3.5 transition-transform', open && 'rotate-180')} />
+        </button>
+      </Tip>
       {open && (
         <div className="space-y-3 border-t border-line-soft px-4 py-3 text-xs leading-relaxed text-muted">
           <ul className="space-y-1.5">
@@ -500,19 +524,68 @@ function Decision({
       <Eyebrow>Decision</Eyebrow>
       {article.status === 'draft' && (
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <Button variant="success" loading={pending} disabled={locked} icon={<Check className="size-4" />} onClick={() => onReview('approve')}>Approve</Button>
-          <Button variant="danger" disabled={pending || locked} icon={<X className="size-4" />} onClick={() => onReview('reject')}>Reject</Button>
+          <Button
+            variant="success"
+            loading={pending}
+            disabled={locked}
+            tip={{ title: 'Approve draft', description: 'Mark this story as editor-approved and ready to publish.' }}
+            disabledReason={lockedReason}
+            icon={<Check className="size-4" />}
+            onClick={() => onReview('approve')}
+          >
+            Approve
+          </Button>
+          <Button
+            variant="danger"
+            disabled={pending || locked}
+            tip={{ title: 'Reject draft', description: 'Move this story to Rejected so it stays out of the publish queue.' }}
+            disabledReason={lockedReason}
+            icon={<X className="size-4" />}
+            onClick={() => onReview('reject')}
+          >
+            Reject
+          </Button>
         </div>
       )}
       {article.status === 'approved' && (
         <div className="mt-3 space-y-2">
-          <Button variant="primary" className="w-full" loading={pending} disabled={locked} onClick={() => onReview('publish')}>Mark as published</Button>
-          <Button variant="ghost" className="w-full" size="sm" disabled={pending || locked} onClick={() => onReview('reopen')}>Move back to review</Button>
+          <Button
+            variant="primary"
+            className="w-full"
+            loading={pending}
+            disabled={locked}
+            tip={{ title: 'Mark as published', description: 'Record that this story has gone live.' }}
+            disabledReason={lockedReason}
+            onClick={() => onReview('publish')}
+          >
+            Mark as published
+          </Button>
+          <Button
+            variant="ghost"
+            className="w-full"
+            size="sm"
+            disabled={pending || locked}
+            tip={{ title: 'Move back to review', description: 'Return to Draft status so you can edit or rewrite with AI.' }}
+            disabledReason={lockedReason}
+            onClick={() => onReview('reopen')}
+          >
+            Move back to review
+          </Button>
         </div>
       )}
       {(article.status === 'rejected' || article.status === 'published') && (
         <div className="mt-3">
-          <Button variant="outline" className="w-full" loading={pending} disabled={locked} onClick={() => onReview('reopen')}>Move back to review</Button>
+          <Button
+            variant="outline"
+            className="w-full"
+            loading={pending}
+            disabled={locked}
+            tip={{ title: 'Move back to review', description: 'Reopen this story in the Review queue.' }}
+            disabledReason={lockedReason}
+            onClick={() => onReview('reopen')}
+          >
+            Move back to review
+          </Button>
         </div>
       )}
       {lockedReason ? (
@@ -531,7 +604,9 @@ function Decision({
           <ExportButton id={article.id} format="json" />
           <PdfButton article={article} />
         </div>
-        <button onClick={onDelete} disabled={deleting} className="whitespace-nowrap text-xs text-faint hover:text-danger disabled:opacity-50">{deleting ? 'Deleting…' : 'Delete'}</button>
+        <Tip disabled={deleting} tip={{ title: 'Delete draft', description: 'Delete this draft permanently. The underlying story cluster stays in Stories.', disabledReason: 'Deleting draft…' }}>
+          <button onClick={onDelete} disabled={deleting} className="whitespace-nowrap text-xs text-faint hover:text-danger disabled:opacity-50">{deleting ? 'Deleting…' : 'Delete'}</button>
+        </Tip>
       </div>
     </Card>
   )
@@ -546,7 +621,7 @@ function PdfButton({ article }: { article: ArticleDetail }) {
       variant="ghost"
       loading={busy}
       icon={<FileText className="size-3.5" />}
-      title="Download this article as a PDF. Saved edits are included; unsaved edits are not."
+      tip={{ title: 'Export PDF', description: 'Download this article as a PDF. Saved edits are included; unsaved edits are not.' }}
       onClick={async () => {
         setBusy(true)
         try {
@@ -574,6 +649,11 @@ function ExportButton({ id, format }: { id: number; format: 'md' | 'json' }) {
       size="sm"
       variant="ghost"
       icon={format === 'md' ? <Copy className="size-3.5" /> : <FileDown className="size-3.5" />}
+      tip={
+        format === 'md'
+          ? { title: 'Copy Markdown', description: 'Copy the formatted headline and article body to your clipboard.' }
+          : { title: 'Download JSON', description: 'Export the full structured article payload and metadata as JSON.' }
+      }
       onClick={async () => {
         try {
           const text = await api.exportArticle(id, format)
@@ -626,18 +706,40 @@ function Regenerate({
           <p className="text-sm text-muted">
             This article is {article.status}. Rewriting replaces its text, so move it back to review first.
           </p>
-          <Button variant="outline" size="sm" className="w-full" onClick={onReopen}>Move back to review</Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full"
+            tip={{ title: 'Move back to review', description: 'Return to Draft status so AI rewriting is unlocked.' }}
+            onClick={onReopen}
+          >
+            Move back to review
+          </Button>
         </div>
       ) : (
         <div className="mt-3 space-y-2">
-          <Select value={tone} onChange={(e) => setTone(e.target.value)} aria-label="Style" disabled={regen.isPending}>
+          <Select
+            value={tone}
+            onChange={(e) => setTone(e.target.value)}
+            aria-label="Style"
+            disabled={regen.isPending}
+            tip={{ title: 'Writing style', description: 'Choose the format and length for the rewritten draft.' }}
+          >
             <option value="neutral">Neutral news story</option>
             <option value="explanatory">Explainer (why it matters)</option>
             <option value="brief">Brief (250–350 words)</option>
             <option value="detailed">Detailed (600–800 words)</option>
           </Select>
           <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note to the writer (optional)" maxLength={500} disabled={regen.isPending} />
-          <Button className="w-full" loading={regen.isPending} disabled={editing} icon={<RefreshCw className="size-4" />} onClick={() => regen.mutate()}>
+          <Button
+            className="w-full"
+            loading={regen.isPending}
+            disabled={editing}
+            tip={{ title: 'Rewrite draft with AI', description: 'Regenerate the full story in the selected style and re-run all checks.', effect: 'ai' }}
+            disabledReason={editing ? 'Save or cancel your text edits first.' : undefined}
+            icon={<RefreshCw className="size-4" />}
+            onClick={() => regen.mutate()}
+          >
             {regen.isPending ? 'Rewriting… (up to a minute)' : 'Rewrite draft'}
           </Button>
           <p className="text-xs text-faint">
@@ -713,26 +815,39 @@ function AiTools({
       <Eyebrow className="flex items-center gap-1.5"><Sparkles className="size-3.5" /> AI editing tools</Eyebrow>
       <div className="mt-3 space-y-4">
         <div>
-          <Button size="sm" className="w-full" loading={headlines.isPending} disabled={!!locked} title={locked ?? undefined} onClick={() => headlines.mutate()}>
+          <Button
+            size="sm"
+            className="w-full"
+            loading={headlines.isPending}
+            disabled={!!locked}
+            tip={{
+              title: ideas ? 'More headline ideas' : 'Suggest headlines',
+              description: 'Generate five alternative headline and dek options from this story.',
+              effect: 'ai',
+            }}
+            disabledReason={locked ?? undefined}
+            onClick={() => headlines.mutate()}
+          >
             {ideas ? 'More headline ideas' : 'Suggest headlines'}
           </Button>
           {ideas && (
             <ul className="mt-2 divide-y divide-line-soft rounded-lg border border-line-soft">
               {ideas.map((h) => (
                 <li key={h.headline}>
-                  <button
-                    onClick={() => {
-                      onUseHeadline(h)
-                      setIdeas(null)
-                    }}
-                    disabled={!!locked}
-                    className="w-full px-3 py-2 text-left transition-colors hover:bg-panel-2 disabled:opacity-50"
-                    title="Use this headline"
-                  >
-                    {h.angle && <span className="font-mono text-[10px] uppercase tracking-wider text-faint">{h.angle}</span>}
-                    <span className="block text-sm font-medium leading-snug">{h.headline}</span>
-                    {h.dek && <span className="mt-0.5 block text-xs text-muted">{h.dek}</span>}
-                  </button>
+                  <Tip disabled={!!locked} block tip={{ title: 'Use this headline', description: 'Apply this suggested headline and dek to the draft.', disabledReason: locked ?? undefined }}>
+                    <button
+                      onClick={() => {
+                        onUseHeadline(h)
+                        setIdeas(null)
+                      }}
+                      disabled={!!locked}
+                      className="w-full px-3 py-2 text-left transition-colors hover:bg-panel-2 disabled:opacity-50"
+                    >
+                      {h.angle && <span className="font-mono text-[10px] uppercase tracking-wider text-faint">{h.angle}</span>}
+                      <span className="block text-sm font-medium leading-snug">{h.headline}</span>
+                      {h.dek && <span className="mt-0.5 block text-xs text-muted">{h.dek}</span>}
+                    </button>
+                  </Tip>
                 </li>
               ))}
             </ul>
@@ -748,7 +863,8 @@ function AiTools({
                 variant="outline"
                 loading={polish.isPending && polish.variables === p.action}
                 disabled={!!locked || polish.isPending}
-                title={locked ?? p.hint}
+                tip={{ title: p.label, description: p.hint, effect: 'ai' }}
+                disabledReason={locked ?? (polish.isPending ? 'Another quick edit is currently running.' : undefined)}
                 onClick={() => polish.mutate(p.action)}
               >
                 {p.label}
@@ -788,7 +904,14 @@ function Checks({
     <Card className="p-5">
       <div className="flex items-center justify-between">
         <Eyebrow>Checks</Eyebrow>
-        <Button size="sm" variant="ghost" loading={rechecking} icon={<RefreshCw className="size-3.5" />} onClick={onRecheck} title="Re-run the wording check and the AI fact check on the current text">
+        <Button
+          size="sm"
+          variant="ghost"
+          loading={rechecking}
+          icon={<RefreshCw className="size-3.5" />}
+          onClick={onRecheck}
+          tip={{ title: 'Re-run checks', description: 'Re-run wording originality and AI fact checks against the current saved text.', effect: 'ai' }}
+        >
           {rechecking ? 'Checking…' : 'Re-run'}
         </Button>
       </div>
@@ -796,7 +919,16 @@ function Checks({
         <div className="mt-3 rounded-lg border border-accent/30 bg-accent/10 p-3 text-xs leading-relaxed">
           <p className="font-medium text-ink">Text changed since the fact check</p>
           <p className="mt-0.5 text-muted">The result below describes the earlier text. Re-run the checks before approving.</p>
-          <Button size="sm" variant="primary" className="mt-2" loading={rechecking} onClick={onRecheck}>Re-run checks now</Button>
+          <Button
+            size="sm"
+            variant="primary"
+            className="mt-2"
+            loading={rechecking}
+            tip={{ title: 'Re-run checks now', description: 'Update the fact check and originality score for your edited draft.', effect: 'ai' }}
+            onClick={onRecheck}
+          >
+            Re-run checks now
+          </Button>
         </div>
       )}
       <div className="mt-3 space-y-4">
@@ -888,7 +1020,8 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
           className="h-9"
           loading={search.isPending}
           disabled={q.length < 2}
-          title={q.length < 2 ? 'Type at least 2 characters' : 'Search Pexels, Unsplash and Wikimedia Commons'}
+          tip={{ title: 'Search free photos', description: 'Search Pexels, Unsplash, and Wikimedia Commons for article photos.', effect: 'ai' }}
+          disabledReason={q.length < 2 ? 'Type at least 2 characters.' : undefined}
           icon={<Search className="size-4" />}
         >
           <span className="sr-only">Search</span>
@@ -902,33 +1035,39 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
             {candidates.map((c) => {
               const active = c.url === article.image_url
               return (
-                <button
+                <Tip
                   key={c.url}
-                  title={`${c.credit}${c.license ? ` · ${c.license}` : ''}`}
-                  onClick={async () => {
-                    if (!c.safe) {
-                      const ok = await confirm({
-                        tone: 'danger',
-                        title: "Use the outlet's own photo?",
-                        body: (
-                          <>
-                            <p>This image comes from {host(c.url)} and is most likely copyrighted. Publishing it without a licence can lead to takedown or damages claims.</p>
-                            <p>Only use it if your newsroom has rights to it (for example, a wire subscription).</p>
-                          </>
-                        ),
-                        confirmLabel: 'I have rights, use it',
-                        cancelLabel: 'Pick another image',
-                      })
-                      if (!ok) return
-                    }
-                    onPick(c)
+                  tip={{
+                    title: c.credit || 'Candidate photo',
+                    description: [c.license, !c.safe ? 'Reference only — check rights before publishing.' : 'Free-licensed image. Click to select.'].filter(Boolean).join(' · '),
                   }}
-                  className={clsx('group relative aspect-square overflow-hidden rounded-lg border-2 transition-all', active ? 'border-accent' : 'border-transparent hover:border-line')}
                 >
-                  <SafeImg src={c.thumb ?? c.url} alt="" loading="lazy" className={clsx('size-full object-cover', !c.safe && 'opacity-50 grayscale')} />
-                  {!c.safe && <span className="absolute inset-x-0 bottom-0 bg-canvas/85 py-0.5 text-center font-mono text-[9px] uppercase text-danger">reference</span>}
-                  {active && <span className="absolute right-1 top-1 grid size-5 place-items-center rounded-full bg-accent text-on-accent"><Check className="size-3" /></span>}
-                </button>
+                  <button
+                    onClick={async () => {
+                      if (!c.safe) {
+                        const ok = await confirm({
+                          tone: 'danger',
+                          title: "Use the outlet's own photo?",
+                          body: (
+                            <>
+                              <p>This image comes from {host(c.url)} and is most likely copyrighted. Publishing it without a licence can lead to takedown or damages claims.</p>
+                              <p>Only use it if your newsroom has rights to it (for example, a wire subscription).</p>
+                            </>
+                          ),
+                          confirmLabel: 'I have rights, use it',
+                          cancelLabel: 'Pick another image',
+                        })
+                        if (!ok) return
+                      }
+                      onPick(c)
+                    }}
+                    className={clsx('group relative aspect-square overflow-hidden rounded-lg border-2 transition-all', active ? 'border-accent' : 'border-transparent hover:border-line')}
+                  >
+                    <SafeImg src={c.thumb ?? c.url} alt="" loading="lazy" className={clsx('size-full object-cover', !c.safe && 'opacity-50 grayscale')} />
+                    {!c.safe && <span className="absolute inset-x-0 bottom-0 bg-canvas/85 py-0.5 text-center font-mono text-[9px] uppercase text-danger">reference</span>}
+                    {active && <span className="absolute right-1 top-1 grid size-5 place-items-center rounded-full bg-accent text-on-accent"><Check className="size-3" /></span>}
+                  </button>
+                </Tip>
               )
             })}
           </div>
@@ -948,22 +1087,37 @@ function Feedback({ article, onSave }: { article: ArticleDetail; onSave: (b: Par
         <div className="flex gap-1">
           {[1, -1].map((r) => {
             const Icon = r === 1 ? ThumbsUp : ThumbsDown
+            const label = r === 1 ? 'Good draft' : 'Poor draft'
             return (
-              <button
+              <Tip
                 key={r}
-                aria-label={r === 1 ? 'Good draft' : 'Poor draft'}
-                onClick={() => onSave({ rating: article.rating === r ? 0 : r })}
-                className={clsx('grid size-8 place-items-center rounded-lg transition-colors', article.rating === r ? (r === 1 ? 'bg-success/15 text-success' : 'bg-danger/15 text-danger') : 'text-faint hover:bg-panel-2 hover:text-ink')}
+                tip={{
+                  title: label,
+                  description: r === 1 ? 'Rate this draft favorably for prompt feedback.' : 'Flag this draft as needing prompt improvement.',
+                }}
               >
-                <Icon className="size-4" />
-              </button>
+                <button
+                  aria-label={label}
+                  onClick={() => onSave({ rating: article.rating === r ? 0 : r })}
+                  className={clsx('grid size-8 place-items-center rounded-lg transition-colors', article.rating === r ? (r === 1 ? 'bg-success/15 text-success' : 'bg-danger/15 text-danger') : 'text-faint hover:bg-panel-2 hover:text-ink')}
+                >
+                  <Icon className="size-4" />
+                </button>
+              </Tip>
             )
           })}
         </div>
       </div>
       <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Notes for the team or for tuning prompts" className="mt-3 text-[13px]" />
       {notes !== (article.reviewer_notes ?? '') && (
-        <Button size="sm" className="mt-2" onClick={() => onSave({ reviewer_notes: notes })}>Save note</Button>
+        <Button
+          size="sm"
+          className="mt-2"
+          tip={{ title: 'Save note', description: 'Store this reviewer note with the draft.' }}
+          onClick={() => onSave({ reviewer_notes: notes })}
+        >
+          Save note
+        </Button>
       )}
     </Card>
   )

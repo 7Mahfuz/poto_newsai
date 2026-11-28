@@ -3,6 +3,7 @@ import { clsx } from 'clsx'
 import { Check, History, RotateCcw, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { Tip } from '../components/Tooltip'
 import { Button, Card, Eyebrow, PageHeader, Skeleton, Textarea } from '../components/ui'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
@@ -36,13 +37,14 @@ export function Settings() {
         <Card className="overflow-hidden">
           <div className="flex gap-1 overflow-x-auto border-b border-line-soft p-2">
             {Object.entries(PROMPT_INFO).map(([k, v]) => (
-              <button
-                key={k}
-                onClick={() => setSelected(k)}
-                className={clsx('rounded-lg px-3 py-1.5 text-sm whitespace-nowrap', selected === k ? 'bg-panel-2 text-ink' : 'text-muted hover:text-ink')}
-              >
-                {v.title}
-              </button>
+              <Tip key={k} tip={{ title: v.title, description: v.desc }}>
+                <button
+                  onClick={() => setSelected(k)}
+                  className={clsx('rounded-lg px-3 py-1.5 text-sm whitespace-nowrap', selected === k ? 'bg-panel-2 text-ink' : 'text-muted hover:text-ink')}
+                >
+                  {v.title}
+                </button>
+              </Tip>
             ))}
           </div>
           {current ? <PromptEditor key={current.key + current.version} promptKey={current.key} version={current.version} system={current.system} /> : <Skeleton className="m-5 h-80" />}
@@ -158,9 +160,36 @@ function PromptEditor({ promptKey, version, system }: { promptKey: string; versi
           <p className="mt-0.5 font-mono text-[11px] text-faint">version {version}</p>
         </div>
         <div className="flex gap-2">
-          <Button size="sm" variant="ghost" icon={<History className="size-3.5" />} onClick={() => setShowHistory(!showHistory)}>History</Button>
-          <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} loading={reset.isPending} onClick={askReset}>Reset</Button>
-          <Button size="sm" variant="primary" disabled={text === system || text.length < 20} loading={save.isPending} onClick={() => save.mutate()}>Save as v{version + 1}</Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<History className="size-3.5" />}
+            tip={{ title: showHistory ? 'Hide prompt history' : 'Prompt history', description: 'Inspect and restore earlier saved versions of this prompt.' }}
+            onClick={() => setShowHistory(!showHistory)}
+          >
+            History
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<RotateCcw className="size-3.5" />}
+            loading={reset.isPending}
+            tip={{ title: 'Reset to default', description: 'Restore the built-in default prompt as a new version (previous versions remain in history).' }}
+            onClick={askReset}
+          >
+            Reset
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={text === system || text.length < 20}
+            loading={save.isPending}
+            tip={{ title: `Save as v${version + 1}`, description: 'Save your edited prompt as the active version for future AI runs.' }}
+            disabledReason={text === system ? 'Edit the prompt text before saving.' : text.length < 20 ? 'Prompt text must be at least 20 characters.' : undefined}
+            onClick={() => save.mutate()}
+          >
+            Save as v{version + 1}
+          </Button>
         </div>
       </div>
       <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={20} className="mt-4 font-mono text-[12.5px] leading-relaxed" spellCheck={false} aria-label="Prompt text" />
@@ -171,7 +200,14 @@ function PromptEditor({ promptKey, version, system }: { promptKey: string; versi
               <span className="font-mono text-xs">v{p.version}</span>
               <span className="flex-1 truncate text-xs text-faint">{p.system.slice(0, 100)}</span>
               <span className="text-xs text-faint">{ago(p.created_at)}</span>
-              <Button size="sm" variant="ghost" onClick={() => setText(p.system)}>Load</Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                tip={{ title: `Load v${p.version}`, description: 'Copy this version into the editor so you can review or save it.' }}
+                onClick={() => setText(p.system)}
+              >
+                Load
+              </Button>
             </li>
           ))}
         </ul>
