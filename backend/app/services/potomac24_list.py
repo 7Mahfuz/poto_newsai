@@ -161,7 +161,16 @@ def website_feed(org_id: str, url: str, n: int) -> dict:
     }
 
 
-def new_org(name: str, org_type: str, links: dict, taken: set[str], note: str | None = None) -> dict:
+def new_org(
+    name: str,
+    org_type: str,
+    links: dict,
+    taken: set[str],
+    note: str | None = None,
+    *,
+    group: str = "core",
+    coverage_url: str | None = None,
+) -> dict:
     """A new organization with starter feeds: its website (if any) and Bing News mentions."""
     oid = slug(name, taken)
     links = {k: v for k, v in links.items() if k in LINK_KINDS and v}
@@ -169,17 +178,20 @@ def new_org(name: str, org_type: str, links: dict, taken: set[str], note: str | 
     if links.get("website"):
         feeds.append(website_feed(oid, links["website"], 0))
     feeds.append(mentions_feed(oid, name, len(feeds)))
-    only_social = not links.get("website") and not links.get("events")
-    return {
+    org = {
         "id": oid,
         "name": name,
-        "org_type": org_type or "Organization",
+        "org_type": org_type or ("Company" if group == "companies" else "Organization"),
+        "group": group,
         "links": links,
-        "status": "manual" if only_social else "partial",
+        "status": "partial",  # every new organization has at least its mentions feed; the re-check settles it
         "note": note or "Added in NewsAI. Not checked yet: run a re-check or test its feeds.",
         "capabilities": _unchecked_caps(links),
         "feeds": feeds,
     }
+    if coverage_url:
+        org["coverage_url"] = coverage_url
+    return org
 
 
 def _unchecked_caps(links: dict) -> dict:
@@ -203,14 +215,40 @@ _HEADER_ALIASES = {
     "event page": "events",
     "events": "events",
     "event": "events",
+    # The covered-companies outreach sheet
+    "company / organization": "name",
+    "company": "name",
+    "organization": "name",
+    "potomac24 coverage link": "coverage",
 }
+# Headers that carry a date or note after a fixed start ("Accurate website — verified 26 Nov 2026").
+_HEADER_PREFIXES = {
+    "accurate website": "website",
+    "verified website": "website",
+}
+
+GROUPS = ("core", "companies")
+
+
+def _header_field(value) -> str | None:
+    text = re.sub(r"\s+", " ", str(value or "")).strip().lower()
+    if text in _HEADER_ALIASES:
+        return _HEADER_ALIASES[text]
+    return next((f for p, f in _HEADER_PREFIXES.items() if text.startswith(p)), None)
+
+
+def sheet_group(rows: list[dict]) -> str:
+    """The covered-companies sheet links each row to a Potomac24 story; the organization list doesn't."""
+    return "companies" if any(r.get("coverage") for r in rows) else "core"
 
 
 def parse_sheet(xlsx: bytes) -> list[dict]:
-    """Rows from the Potomac24 spreadsheet: [{name, org_type, links: {...}}].
+    """Rows from a Potomac24 spreadsheet: [{name, org_type, links: {...}, coverage?}].
 
-    Finds the header row (the one with a "Name" cell), then reads each row's links from the cell's
-    hyperlink, or its text when the text itself is a URL ("Link" with no hyperlink is skipped).
+    Reads both the organization list (Name, Types, Website, LinkedIn, …) and the covered-companies sheet
+    (Company / organization, Accurate website, Potomac24 coverage link). Finds the header row (the one
+    with a name column), then reads each link from the cell's hyperlink, or its text when the text itself
+    is a URL ("Link" with no hyperlink, or "No official website found", is skipped).
     """
     from openpyxl import load_workbook  # only needed here
 
@@ -223,7 +261,7 @@ def parse_sheet(xlsx: bytes) -> list[dict]:
     rows = []
     for row in ws.iter_rows():
         if cols is None:
-            found = {c.column: _HEADER_ALIASES.get(str(c.value or "").strip().lower()) for c in row}
+            found = {c.column: _header_field(c.value) for c in row}
             found = {k: v for k, v in found.items() if v}
             if "name" in found.values():
                 cols = found
@@ -235,10 +273,14 @@ def parse_sheet(xlsx: bytes) -> list[dict]:
                 continue
             if field in ("name", "org_type"):
                 rec[field] = str(c.value).strip() if c.value is not None else ""
+                continue
+            url = (c.hyperlink.target if c.hyperlink else None) or (str(c.value).strip() if c.value else "")
+            if not url.lower().startswith(("http://", "https://")):
+                continue
+            if field == "coverage":
+                rec["coverage"] = url
             else:
-                url = (c.hyperlink.target if c.hyperlink else None) or (str(c.value).strip() if c.value else "")
-                if url.lower().startswith(("http://", "https://")):
-                    rec["links"][field] = url
+                rec["links"][field] = url
         if rec.get("name"):
             rows.append(rec)
     if cols is None:
@@ -246,29 +288,57 @@ def parse_sheet(xlsx: bytes) -> list[dict]:
     return rows
 
 
-def merge_rows(data: dict, rows: list[dict]) -> dict:
-    """Add new organizations from the sheet and fill in links for existing ones. Never deletes."""
+def merge_rows(data: dict, rows: list[dict], group: str = "core") -> dict:
+    """Add new organizations from the sheet and fill in links for existing ones. Never deletes.
+
+    New organizations join `group`; existing ones keep theirs (a company that is also on the main list
+    stays on the main list)."""
     orgs = data["organizations"]
     by_name = {_name_key(o["name"]): o for o in orgs}
     by_host = {_host(o["links"].get("website")): o for o in orgs if o["links"].get("website")}
     added, updated, unchanged = [], [], []
     for r in rows:
-        org = by_name.get(_name_key(r["name"])) or by_host.get(_host(r["links"].get("website")))
+        org = (
+            by_name.get(_name_key(r["name"]))
+            or by_host.get(_host(r["links"].get("website")))
+            or _prefix_match(by_name, _name_key(r["name"]))
+        )
         if org is None:
-            org = new_org(r["name"], r.get("org_type", ""), r["links"], {o["id"] for o in orgs})
+            note = (
+                "A company Potomac24 has covered. Not checked yet: run a re-check or test its feeds."
+                if group == "companies" else None
+            )
+            org = new_org(
+                r["name"], r.get("org_type", ""), r["links"], {o["id"] for o in orgs}, note,
+                group=group, coverage_url=r.get("coverage"),
+            )
             orgs.append(org)
             by_name[_name_key(org["name"])] = org
+            if org["links"].get("website"):
+                by_host[_host(org["links"]["website"])] = org
             added.append(org["name"])
             continue
+        if r.get("coverage") and not org.get("coverage_url"):
+            org["coverage_url"] = r["coverage"]
         changed = False
         for k, v in r["links"].items():
-            if org["links"].get(k) != v:
-                org["links"][k] = v
-                changed = True
+            if org["links"].get(k):
+                continue  # links already on the list may have been corrected by hand: only fill in gaps
+            org["links"][k] = v
+            changed = True
         if r.get("org_type") and not org.get("org_type"):
             org["org_type"], changed = r["org_type"], True
         (updated if changed else unchanged).append(org["name"])
     return {"added": added, "updated": updated, "unchanged": len(unchanged)}
+
+
+def _prefix_match(by_name: dict[str, dict], key: str) -> dict | None:
+    """"Montgomery County Economic Development Corporation-Maryland" is the "…Corporation" already listed.
+    Only long names count, so "Unlock" never swallows "Unlock Health"."""
+    if len(key) < 16:
+        return None
+    hits = [o for k, o in by_name.items() if len(k) >= 16 and (key.startswith(k) or k.startswith(key))]
+    return hits[0] if len(hits) == 1 else None
 
 
 def _name_key(name: str) -> str:

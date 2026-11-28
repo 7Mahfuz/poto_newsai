@@ -32,4 +32,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           BOT_CONTACT: ${{ secrets.BOT_CONTACT }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          NEWSLETTER_IMAP_HOST: ${{ secrets.NEWSLETTER_IMAP_HOST }} # optional newsletter inbox
+          NEWSLETTER_IMAP_USER: ${{ secrets.NEWSLETTER_IMAP_USER }}
+          NEWSLETTER_IMAP_PASSWORD: ${{ secrets.NEWSLETTER_IMAP_PASSWORD }}
         run: python -m app.worker.recheck_sources

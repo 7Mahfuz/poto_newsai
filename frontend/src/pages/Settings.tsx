@@ -60,6 +60,7 @@ export function Settings() {
                   pexels: 'Pexels images',
                   unsplash: 'Unsplash images',
                   youtube: 'YouTube channels (YOUTUBE_API_KEY)',
+                  newsletter: 'Newsletter inbox (NEWSLETTER_IMAP_*)',
                   wikimedia: 'Wikimedia Commons (BOT_CONTACT)',
                   github_actions: 'GitHub Actions "Run now"',
                 }).map(([k, label]) => (

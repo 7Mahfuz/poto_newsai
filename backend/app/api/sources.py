@@ -28,7 +28,7 @@ from app.schemas import (
 from app.services import potomac24_list as p24
 from app.services import potomac24_scan
 from app.services.extract import fetch_and_extract
-from app.services.fetch import youtube
+from app.services.fetch import newsletter, youtube
 from app.services.fetch.http import client
 from app.services.sources import fetch_source
 
@@ -146,7 +146,9 @@ def _load_potomac24(db: Session) -> dict:
     data = p24.load(db)
     added = {u.rstrip("/") for row in db.execute(select(Source.url, Source.feed_url)) for u in row if u}
     yt = youtube.enabled()
+    nl = newsletter.enabled()
     for org in data["organizations"]:
+        org.setdefault("group", "core")
         caps = org.setdefault("capabilities", {})
         if yt and org["links"].get("youtube") and not any(f["channel"] == "youtube" for f in org["feeds"]):
             org["feeds"].append({
@@ -155,6 +157,15 @@ def _load_potomac24(db: Session) -> dict:
                 "note": "Read through the YouTube Data API.",
             })
             caps["youtube"] = {"level": "yes", "note": "Read through the YouTube Data API (YOUTUBE_API_KEY is set)."}
+        senders = (org.get("newsletter_from") or "").strip()
+        if nl and senders:
+            first = newsletter.senders_from(senders, "")[0].rsplit("@", 1)[-1]
+            org["feeds"].append({
+                "id": f"{org['id']}-newsletter", "channel": "news", "label": "Newsletter emails",
+                "type": "newsletter", "url": f"https://{first}/#newsletter", "selectors": {"from": senders},
+                "category": "Business", "quality": "ready",
+                "note": f"Emails from {senders} in the newsletter inbox.",
+            })
         for channel, verdict in _SOCIAL_VERDICT.items():
             caps.setdefault(channel, verdict if org["links"].get(channel) else {"level": "none", "note": "No link in the sheet."})
         for feed in org["feeds"]:
@@ -175,6 +186,7 @@ def potomac24_sources(db: Session = Depends(get_db)):
             feed["health"] = state.get(feed["url"].rstrip("/"))
     data["edited"] = p24.is_edited(db)
     data["youtube_enabled"] = youtube.enabled()
+    data["newsletter_enabled"] = newsletter.enabled()
     return data
 
 
@@ -182,7 +194,13 @@ def potomac24_sources(db: Session = Depends(get_db)):
 def scan_potomac24(body: ScanIn | None = None, db: Session = Depends(get_db)):
     """Fetch the latest items from every feed in the list (or the given organizations). Saves only feed health."""
     orgs = _load_potomac24(db)["organizations"]
-    ids = set(body.org_ids) if body and body.org_ids else None
+    body = body or ScanIn()
+    if body.org_ids:
+        ids = set(body.org_ids)
+    elif body.group == "all":
+        ids = None
+    else:
+        ids = {o["id"] for o in orgs if o["group"] == body.group}
     result = potomac24_scan.scan(orgs, ids)
     p24.record_scan(db, result["feeds"], result["scanned_at"])
     return result
@@ -215,7 +233,11 @@ def create_org(body: OrgIn, db: Session = Depends(get_db)):
     if any(o["name"].strip().lower() == body.name.strip().lower() for o in data["organizations"]):
         raise HTTPException(409, f'"{body.name}" is already on the list')
     links = {k: str(v) for k, v in body.links.model_dump().items() if v}
-    org = p24.new_org(body.name.strip(), body.org_type.strip(), links, {o["id"] for o in data["organizations"]}, body.note)
+    org = p24.new_org(
+        body.name.strip(), body.org_type.strip(), links, {o["id"] for o in data["organizations"]}, body.note, group=body.group
+    )
+    if body.newsletter_from and body.newsletter_from.strip():
+        org["newsletter_from"] = body.newsletter_from.strip()
     data["organizations"].append(org)
     p24.save(db, data)
     return org
@@ -235,9 +257,11 @@ def update_org(org_id: str, body: OrgPatch, db: Session = Depends(get_db)):
                 if f["channel"] == "news" and f["type"] == "website" and f["url"] == old_site:
                     f["url"] = links["website"]
         org["links"] = links
-    for k in ("name", "org_type", "note", "status"):
+    for k in ("name", "org_type", "note", "status", "group"):
         if patch.get(k) is not None:
             org[k] = patch[k].strip()
+    if "newsletter_from" in patch:
+        org["newsletter_from"] = (patch["newsletter_from"] or "").strip() or None
     p24.save(db, data)
     return org
 
@@ -271,10 +295,12 @@ def import_potomac24(body: SheetImportIn, db: Session = Depends(get_db)):
     if not rows:
         raise HTTPException(400, "The spreadsheet has a header row but no organizations under it.")
     data = p24.load(db)
-    summary = p24.merge_rows(data, rows)
-    data["origin"] = f"Imported {body.filename}"
+    group = p24.sheet_group(rows)
+    summary = p24.merge_rows(data, rows, group)
+    if group == "core":
+        data["origin"] = f"Imported {body.filename}"
     p24.save(db, data)
-    return {**summary, "rows": len(rows)}
+    return {**summary, "rows": len(rows), "group": group}
 
 
 @router.post("/potomac24/reset", status_code=204)

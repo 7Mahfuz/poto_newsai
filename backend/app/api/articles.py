@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -21,7 +21,7 @@ from app.schemas import (
 )
 from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
-from app.services import editorial, images
+from app.services import editorial, images, pdf_export
 from app.services.writer import (
     fact_check,
     generate_for_cluster,
@@ -237,6 +237,13 @@ def export_article(article_id: int, format: str = "md", db: Session = Depends(ge
     credits = ", ".join(sorted({s.source.name for s in a.sources}))
     if format == "json":
         return PlainTextResponse(ArticleDetail.model_validate(a).model_dump_json(indent=2), media_type="application/json")
+    if format == "pdf":
+        name = f"{a.slug or 'article'}-{a.id}.pdf"[:120]
+        return Response(
+            pdf_export.article_pdf(a),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        )
     lines = [f"# {a.headline}", ""]
     if a.dek:
         lines += [f"*{a.dek}*", ""]

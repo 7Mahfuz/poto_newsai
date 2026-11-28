@@ -9,7 +9,7 @@ import { Button, Card, Empty, PageHeader, Skeleton } from '../components/ui'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
 import { host, plural } from '../lib/format'
-import type { CapabilityLevel, Channel, OrgFeed, OrgStatus, SourceList, SourceListOrg, SourceTest } from '../lib/types'
+import type { CapabilityLevel, Channel, OrgFeed, OrgGroup, OrgStatus, SourceList, SourceListOrg, SourceTest } from '../lib/types'
 import { sourceBody } from '../lib/sources'
 import { LatestNewsScan } from './Potomac24Scan'
 import { LevelIcon, SourceListDialog, StatusBadge } from './Potomac24SourceList'
@@ -46,11 +46,13 @@ export function Potomac24() {
   const [filter, setFilter] = useState<OrgStatus | 'all'>('all')
   const [setupOpen, setSetupOpen] = useState(false)
   const [listOpen, setListOpen] = useState(false)
+  const [group, setGroup] = useState<OrgGroup>('core')
 
   /** From the source list dialog: open the setup section and scroll to that organization's feeds. */
   function showFeeds(orgId: string) {
     setListOpen(false)
     setFilter('all')
+    setGroup(allOrgs.find((o) => o.id === orgId)?.group ?? 'core')
     setSetupOpen(true)
     requestAnimationFrame(() => document.getElementById(`org-${orgId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
@@ -60,7 +62,10 @@ export function Potomac24() {
     qc.invalidateQueries({ queryKey: ['sources'] })
   }
 
-  const orgs = list.data?.organizations ?? []
+  const allOrgs = list.data?.organizations ?? []
+  const coreCount = allOrgs.filter((o) => o.group === 'core').length
+  const companyCount = allOrgs.length - coreCount
+  const orgs = allOrgs.filter((o) => o.group === group)
   const pendingReady = orgs.flatMap((o) => o.feeds.filter((f) => f.quality === 'ready' && !f.added).map((f) => ({ o, f })))
   const addedCount = orgs.reduce((n, o) => n + o.feeds.filter((f) => f.added).length, 0)
 
@@ -119,11 +124,11 @@ export function Potomac24() {
             disabled={!list.data}
             title={list.data ? 'See every organization on the Potomac24 list, with links and status' : 'The list is still loading'}
           >
-            Source list{list.data ? ` (${orgs.length})` : ''}
+            Source list{list.data ? ` (${allOrgs.length})` : ''}
           </Button>
         }
       >
-        What the {orgs.length || 16} organizations on the Potomac24 list are posting, plus what other outlets write about them.
+        What the {coreCount || 16} organizations on the Potomac24 list are posting, plus what other outlets write about them.
         Find something worth covering and the AI writes a story for you to review.
       </PageHeader>
 
@@ -157,6 +162,12 @@ export function Potomac24() {
 
             {setupOpen && (
               <div className="mt-4 space-y-8">
+                {companyCount > 0 && (
+                  <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Which list">
+                    <FilterChip active={group === 'core'} onClick={() => setGroup('core')} label="Potomac24 list" count={coreCount} />
+                    <FilterChip active={group === 'companies'} onClick={() => setGroup('companies')} label="Covered companies" count={companyCount} />
+                  </div>
+                )}
                 <Card className="flex flex-wrap items-center gap-3 p-4 sm:p-5">
                   <Clock className="size-5 shrink-0 text-faint" />
                   <div className="min-w-0 flex-1 basis-64">
@@ -183,7 +194,7 @@ export function Potomac24() {
                     <h2 className="text-base font-semibold">What we can read from each organization</h2>
                     <GapsReportLink />
                   </div>
-                  <CapabilityMatrix data={list.data!} />
+                  <CapabilityMatrix data={list.data!} orgs={orgs} />
                 </div>
 
                 <div>
@@ -212,8 +223,7 @@ export function Potomac24() {
   )
 }
 
-function CapabilityMatrix({ data }: { data: SourceList }) {
-  const orgs = data.organizations
+function CapabilityMatrix({ data, orgs }: { data: SourceList; orgs: SourceListOrg[] }) {
   const [picked, setPicked] = useState<{ org: SourceListOrg; channel: Channel } | null>(null)
   const works = (c: Channel) => orgs.filter((o) => o.capabilities[c].level === 'yes').length
   const partly = (c: Channel) => orgs.filter((o) => o.capabilities[c].level === 'partial').length

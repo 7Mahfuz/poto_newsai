@@ -1,4 +1,4 @@
-export type SourceType = 'rss' | 'website' | 'sitemap' | 'wordpress' | 'events' | 'youtube'
+export type SourceType = 'rss' | 'website' | 'sitemap' | 'wordpress' | 'events' | 'youtube' | 'calendar' | 'newsletter'
 export type Health = 'ok' | 'warning' | 'error' | 'unknown'
 export type ArticleStatus = 'draft' | 'approved' | 'rejected' | 'published'
 
@@ -290,10 +290,18 @@ export interface FeedHealth {
   last_ok_at: string | null
 }
 
+export type OrgGroup = 'core' | 'companies'
+
 export interface SourceListOrg {
   id: string
   name: string
   org_type: string
+  /** core: the Potomac24 organization list; companies: companies Potomac24 has covered (second sheet). */
+  group: OrgGroup
+  /** A Potomac24 story about this company (covered-companies sheet). */
+  coverage_url?: string
+  /** Sender addresses or domains of its newsletters in the newsletter inbox. */
+  newsletter_from?: string | null
   links: Partial<Record<OrgLinkKind, string>>
   status: OrgStatus
   note: string
@@ -312,6 +320,8 @@ export interface SourceList {
   /** True once the list was edited or imported in the app (it then lives in the database). */
   edited: boolean
   youtube_enabled: boolean
+  /** The newsletter mailbox (NEWSLETTER_IMAP_*) is configured on the server. */
+  newsletter_enabled: boolean
 }
 
 export interface OrgInput {
@@ -320,6 +330,8 @@ export interface OrgInput {
   links: Partial<Record<OrgLinkKind, string>>
   note?: string | null
   status?: OrgStatus
+  group?: OrgGroup
+  newsletter_from?: string | null
 }
 
 export interface RecheckResult {
@@ -330,6 +342,7 @@ export interface RecheckResult {
 }
 
 export interface SheetImportResult {
+  group: OrgGroup
   rows: number
   added: string[]
   updated: string[]

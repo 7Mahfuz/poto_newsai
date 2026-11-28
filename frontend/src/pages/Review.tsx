@@ -7,6 +7,7 @@ import {
   Copy,
   ExternalLink,
   FileDown,
+  FileText,
   ImageOff,
   Pencil,
   RefreshCw,
@@ -524,14 +525,46 @@ function Decision({
           </p>
         )
       )}
-      <div className="mt-3 flex items-center justify-between border-t border-line-soft pt-3">
-        <div className="flex gap-1">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line-soft pt-3">
+        <div className="flex flex-wrap gap-1">
           <ExportButton id={article.id} format="md" />
           <ExportButton id={article.id} format="json" />
+          <PdfButton article={article} />
         </div>
         <button onClick={onDelete} disabled={deleting} className="whitespace-nowrap text-xs text-faint hover:text-danger disabled:opacity-50">{deleting ? 'Deleting…' : 'Delete'}</button>
       </div>
     </Card>
+  )
+}
+
+/** The draft as a printable PDF (headline, photo, text, sources; the footer says whether it was approved). */
+function PdfButton({ article }: { article: ArticleDetail }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      loading={busy}
+      icon={<FileText className="size-3.5" />}
+      title="Download this article as a PDF. Saved edits are included; unsaved edits are not."
+      onClick={async () => {
+        setBusy(true)
+        try {
+          const blob = await api.exportArticlePdf(article.id)
+          const url = URL.createObjectURL(blob)
+          const a = Object.assign(document.createElement('a'), { href: url, download: `${article.slug || 'article'}-${article.id}.pdf` })
+          a.click()
+          setTimeout(() => URL.revokeObjectURL(url), 1000)
+          toast.success('PDF downloaded')
+        } catch (e) {
+          toast.error("The PDF wasn't created", { description: (e as Error).message })
+        } finally {
+          setBusy(false)
+        }
+      }}
+    >
+      PDF
+    </Button>
   )
 }
 

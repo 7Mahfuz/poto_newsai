@@ -1,7 +1,7 @@
 {
   "title": "Potomac24 news source list (TEST)",
   "origin": "Assets/Source/Potomac24-Specific-source list for TEST.xlsx",
-  "checked_on": "2026-11-27",
+  "checked_on": "2026-11-28",
   "region": "Maryland, Virginia, Pennsylvania and Washington, D.C.",
   "status_legend": {
     "ready": "At least one working feed. Add it and the pipeline will pick it up.",
@@ -352,7 +352,7 @@
         },
         "mentions": {
           "level": "partial",
-          "note": "Bing results are generic 'Maryland innovation' news."
+          "note": "Searching the legal name \"Innovation Maryland, Inc\" avoids generic \"Maryland innovation\" news, but results are few."
         }
       },
       "feeds": [
@@ -365,6 +365,16 @@
           "category": "Business",
           "quality": "partial",
           "note": "Only two posts."
+        },
+        {
+          "id": "innovation-maryland-mentions-1",
+          "channel": "mentions",
+          "label": "News mentions: \"Innovation Maryland, Inc\"",
+          "type": "rss",
+          "url": "https://www.bing.com/news/search?q=%22Innovation+Maryland%2C+Inc%22&format=rss",
+          "category": "Business",
+          "quality": "partial",
+          "note": "Few results; check each one is about this organization."
         }
       ]
     },
@@ -417,8 +427,8 @@
       "links": {
         "linkedin": "https://www.linkedin.com/in/tammi-thomas-30464139"
       },
-      "status": "manual",
-      "note": "A person, with a LinkedIn profile only. Bing finds some mentions of the name, but it's not confirmed they're this person.",
+      "status": "ready",
+      "note": "President of TEDCO. Searching her name together with TEDCO finds coverage of her in that role.",
       "capabilities": {
         "website": {
           "level": "none",
@@ -433,20 +443,19 @@
           "note": "No event link."
         },
         "mentions": {
-          "level": "partial",
-          "note": "Name matches only, so check each result is the right person."
+          "level": "yes",
+          "note": "Bing News search \"Tammi Thomas\" TEDCO returns coverage of her as TEDCO's President."
         }
       },
       "feeds": [
         {
           "id": "tammi-thomas-mentions-0",
           "channel": "mentions",
-          "label": "News mentions: \"Tammi Thomas\" Maryland",
+          "label": "News mentions: \"Tammi Thomas\" TEDCO",
           "type": "rss",
-          "url": "https://www.bing.com/news/search?q=%22Tammi+Thomas%22+Maryland&format=rss",
+          "url": "https://www.bing.com/news/search?q=%22Tammi+Thomas%22+TEDCO&format=rss",
           "category": "Business",
-          "quality": "partial",
-          "note": "Not confirmed to be the same person."
+          "quality": "ready"
         }
       ]
     },

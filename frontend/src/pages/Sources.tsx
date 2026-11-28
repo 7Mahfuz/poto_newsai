@@ -20,6 +20,8 @@ const TYPE_LABEL: Record<SourceType, string> = {
   wordpress: 'WordPress (wp-json)',
   events: 'Event listing (schema.org)',
   youtube: 'YouTube channel (needs YOUTUBE_API_KEY)',
+  calendar: 'Calendar feed (.ics: Luma, Google Calendar, ?ical=1)',
+  newsletter: 'Newsletter emails (needs the newsletter inbox)',
 }
 
 export function Sources() {

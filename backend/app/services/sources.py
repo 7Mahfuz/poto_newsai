@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.services.fetch import events, website, wordpress, youtube
+from app.services.fetch import calendar, events, newsletter, website, wordpress, youtube
 from app.services.fetch.http import Blocked, client, polite_get
 from app.services.fetch.rss import FeedItem, is_wordpress_feed, looks_like_feed, parse_feed
 
@@ -90,6 +90,17 @@ def fetch_source(
                 path = (selectors or {}).get("path")
                 return FetchResult(website.from_sitemap_url(url, http, limit, path), "sitemap", url)
             return FetchResult(website.from_news_sitemap(url, http, limit), "sitemap")
+
+        if type == "newsletter":
+            # Emails from the organization's senders in the newsletter mailbox (selectors.from), not a web fetch.
+            items = newsletter.latest(url, (selectors or {}).get("from"), limit)
+            return FetchResult(items, "newsletter", url)
+
+        if type == "calendar":
+            # Upcoming events from an .ics feed. Optionally only those located in some states ("MD,DC").
+            raw = (selectors or {}).get("regions")
+            regions = {r.strip().upper() for r in raw.split(",") if r.strip()} if raw else None
+            return FetchResult(calendar.from_calendar(url, http, limit, regions), "calendar", url)
 
         if type == "youtube":
             return FetchResult(youtube.latest(url, http, limit), "youtube-api", url)

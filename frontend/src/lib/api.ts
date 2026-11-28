@@ -82,6 +82,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   if (res.status === 204) return undefined as T
   const type = res.headers.get('content-type') ?? ''
+  if (type.includes('application/pdf')) return res.blob() as Promise<T>
   return (type.includes('application/json') ? res.json() : res.text()) as Promise<T>
 }
 
@@ -104,8 +105,8 @@ export const api = {
   sources: () => request<Source[]>('/api/sources'),
   suggestedSources: () => request<SourceInput[]>('/api/sources/suggested'),
   potomac24Sources: () => request<SourceList>('/api/sources/potomac24'),
-  scanPotomac24: (orgIds?: string[]) =>
-    request<ScanResult>('/api/sources/potomac24/scan', { method: 'POST', body: json({ org_ids: orgIds ?? null }) }),
+  scanPotomac24: (orgIds?: string[], group: 'core' | 'companies' | 'all' = 'core') =>
+    request<ScanResult>('/api/sources/potomac24/scan', { method: 'POST', body: json({ org_ids: orgIds ?? null, group }) }),
   recheckPotomac24: () => request<RecheckResult>('/api/sources/potomac24/recheck', { method: 'POST' }),
   createOrg: (body: OrgInput) => request<SourceListOrg>('/api/sources/potomac24/orgs', { method: 'POST', body: json(body) }),
   updateOrg: (id: string, body: Partial<OrgInput>) =>
@@ -152,6 +153,7 @@ export const api = {
   writeStoryUpdate: (clusterId: number) => request<ArticleDetail>(`/api/stories/${clusterId}/update`, { method: 'POST' }),
   deleteArticle: (id: number) => request<void>(`/api/articles/${id}`, { method: 'DELETE' }),
   exportArticle: (id: number, format: 'md' | 'json') => request<string>(`/api/articles/${id}/export?format=${format}`),
+  exportArticlePdf: (id: number) => request<Blob>(`/api/articles/${id}/export?format=pdf`),
 
   stories: (params: { hours?: number; status?: string; min_outlets?: number }) =>
     request<Cluster[]>(`/api/stories${qs(params)}`),

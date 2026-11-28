@@ -74,7 +74,7 @@ def _scan_feed(org: dict, feed: dict) -> tuple[dict, list[dict]]:
 
 def scan(organizations: list[dict], org_ids: set[str] | None = None) -> dict:
     """Return {scanned_at, items, events, feeds}: news newest first, upcoming events soonest first."""
-    jobs = [(o, f) for o in organizations if not org_ids or o["id"] in org_ids for f in o["feeds"]]
+    jobs = [(o, f) for o in organizations if org_ids is None or o["id"] in org_ids for f in o["feeds"]]
     reset_breakers()  # a host that timed out in an earlier request gets a fresh chance
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         results = list(pool.map(lambda job: _scan_feed(*job), jobs))

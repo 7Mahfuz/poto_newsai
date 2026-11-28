@@ -19,7 +19,7 @@ class TokenOut(BaseModel):
 
 
 # ---- Sources -------------------------------------------------------------
-SourceType = Literal["rss", "website", "sitemap", "wordpress", "events", "youtube"]
+SourceType = Literal["rss", "website", "sitemap", "wordpress", "events", "youtube", "calendar", "newsletter"]
 
 
 class SourceIn(BaseModel):
@@ -95,6 +95,9 @@ class OrgIn(BaseModel):
     org_type: str = Field("", max_length=120)
     links: OrgLinks = OrgLinks()
     note: str | None = Field(None, max_length=1000)
+    group: Literal["core", "companies"] = "core"
+    # Sender addresses or domains of its newsletters in the newsletter inbox, e.g. "tedcomd.com, news@tedco.md".
+    newsletter_from: str | None = Field(None, max_length=300)
 
 
 class OrgPatch(BaseModel):
@@ -103,6 +106,8 @@ class OrgPatch(BaseModel):
     links: OrgLinks | None = None
     note: str | None = Field(None, max_length=1000)
     status: Literal["ready", "partial", "unusable", "blocked", "manual"] | None = None
+    group: Literal["core", "companies"] | None = None
+    newsletter_from: str | None = Field(None, max_length=300)
 
 
 class SheetImportIn(BaseModel):
@@ -111,7 +116,9 @@ class SheetImportIn(BaseModel):
 
 
 class ScanIn(BaseModel):
-    org_ids: list[str] | None = None  # empty/None: every organization
+    org_ids: list[str] | None = None  # these organizations (overrides group)
+    # Which list to scan: the Potomac24 organizations (default, quick) or the covered companies (slow).
+    group: Literal["core", "companies", "all"] = "core"
 
 
 class SourceScanIn(BaseModel):

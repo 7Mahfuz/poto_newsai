@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { clsx } from 'clsx'
 import {
-  ArrowLeft, ArrowRight, CircleCheck, Download, ExternalLink, FileSpreadsheet, MapPin, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2, X,
+  ArrowLeft, ArrowRight, CircleCheck, Download, ExternalLink, FileSpreadsheet, MapPin, Newspaper, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -11,7 +11,7 @@ import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
 import { ago, plural } from '../lib/format'
 import { CHANNELS, LEVEL, LINK_LABEL, LINK_ORDER, STATUS, STATUS_ORDER } from '../lib/potomac24'
-import type { CapabilityLevel, OrgInput, OrgLinkKind, OrgStatus, SourceList, SourceListOrg } from '../lib/types'
+import type { CapabilityLevel, OrgGroup, OrgInput, OrgLinkKind, OrgStatus, SourceList, SourceListOrg } from '../lib/types'
 
 export function StatusBadge({ status }: { status: OrgStatus }) {
   return (
@@ -45,15 +45,18 @@ function healthOf(org: SourceListOrg) {
   return { text: plural(items, 'item'), tone: 'text-success', title, when }
 }
 
-const CSV_COLUMNS = ['#', 'Name', 'Type', 'Status', 'Note', ...LINK_ORDER.map((k) => LINK_LABEL[k]), 'Readable feeds', 'Following', 'Last scan', 'Last scanned']
+const GROUP_LABEL: Record<OrgGroup, string> = { core: 'Potomac24 list', companies: 'Covered companies' }
+
+const CSV_COLUMNS = ['#', 'Name', 'List', 'Type', 'Status', 'Note', ...LINK_ORDER.map((k) => LINK_LABEL[k]), 'Potomac24 story', 'Readable feeds', 'Following', 'Last scan', 'Last scanned']
 
 function downloadCsv(all: SourceListOrg[], shown: SourceListOrg[], filename: string) {
   const cell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`
   const rows = shown.map((o) => {
     const h = healthOf(o)
     return [
-      all.indexOf(o) + 1, o.name, o.org_type, STATUS[o.status].label, o.note,
+      all.indexOf(o) + 1, o.name, GROUP_LABEL[o.group], o.org_type, STATUS[o.status].label, o.note,
       ...LINK_ORDER.map((k) => o.links[k] ?? ''),
+      o.coverage_url ?? '',
       o.feeds.length, o.feeds.filter((f) => f.added).length, h.text, h.when ? new Date(h.when).toLocaleString() : '',
     ]
   })
@@ -98,6 +101,7 @@ export function SourceListDialog({
   const confirm = useConfirm()
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<OrgStatus | 'all'>('all')
+  const [group, setGroup] = useState<OrgGroup | 'all'>('all')
   const [editing, setEditing] = useState<SourceListOrg | 'new' | null>(null)
 
   useEffect(() => {
@@ -132,7 +136,10 @@ export function SourceListDialog({
         r.updated.length && `Updated links for ${r.updated.join(', ')}.`,
         r.unchanged && `${plural(r.unchanged, 'organization')} already up to date.`,
       ].filter(Boolean)
-      toast.success(`Read ${plural(r.rows, 'row')} from the spreadsheet`, { description: parts.join(' ') })
+      toast.success(`Read ${plural(r.rows, 'row')} into the ${r.group === 'companies' ? 'covered companies' : 'Potomac24 list'}`, {
+        description: parts.join(' '),
+      })
+      if (r.group === 'companies') setGroup('companies')
     },
     onError: (e: Error) => toast.error("The spreadsheet wasn't imported", { description: e.message }),
     onSettled: onChanged,
@@ -179,13 +186,15 @@ export function SourceListDialog({
   }
 
   const orgs = data.organizations
+  const companyCount = orgs.filter((o) => o.group === 'companies').length
+  const inGroup = orgs.filter((o) => group === 'all' || o.group === group)
   const q = query.trim().toLowerCase()
-  const shown = orgs.filter(
+  const shown = inGroup.filter(
     (o) =>
       (status === 'all' || o.status === status) &&
       (!q || o.name.toLowerCase().includes(q) || o.org_type.toLowerCase().includes(q) || Object.values(o.links).some((u) => u?.toLowerCase().includes(q))),
   )
-  const count = (s: OrgStatus) => orgs.filter((o) => o.status === s).length
+  const count = (s: OrgStatus) => inGroup.filter((o) => o.status === s).length
   const busy = recheck.isPending || importSheet.isPending || reset.isPending
 
   return (
@@ -205,6 +214,7 @@ export function SourceListDialog({
       {open && editing ? (
         <OrgForm
           org={editing === 'new' ? null : editing}
+          newsletterEnabled={data.newsletter_enabled}
           onCancel={() => setEditing(null)}
           onSaved={() => {
             setEditing(null)
@@ -234,7 +244,7 @@ export function SourceListDialog({
                 loading={importSheet.isPending}
                 disabled={busy}
                 onClick={() => fileRef.current?.click()}
-                title="Add organizations and links from the Potomac24 Excel sheet. Nothing is deleted."
+                title="Add organizations from the Potomac24 list or the covered-companies Excel sheet. Missing links are filled in; nothing is overwritten or deleted."
               >
                 Import spreadsheet
               </Button>
@@ -287,12 +297,20 @@ export function SourceListDialog({
                 />
               </div>
               <div className="flex flex-wrap gap-1.5">
-                <Chip active={status === 'all'} onClick={() => setStatus('all')} label="All" count={orgs.length} />
+                <Chip active={status === 'all'} onClick={() => setStatus('all')} label="All" count={inGroup.length} />
                 {STATUS_ORDER.filter((s) => count(s)).map((s) => (
                   <Chip key={s} active={status === s} onClick={() => setStatus(s)} label={STATUS[s].label} count={count(s)} title={data.status_legend[s]} />
                 ))}
               </div>
             </div>
+            {companyCount > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-line-soft pt-3" role="group" aria-label="Which list">
+                <span className="mr-1 text-xs text-faint">List:</span>
+                <Chip active={group === 'all'} onClick={() => setGroup('all')} label="Both" count={orgs.length} />
+                <Chip active={group === 'core'} onClick={() => setGroup('core')} label="Potomac24 list" count={orgs.length - companyCount} title="The organizations Potomac24 watches for news" />
+                <Chip active={group === 'companies'} onClick={() => setGroup('companies')} label="Covered companies" count={companyCount} title="Companies Potomac24 has written about (second spreadsheet)" />
+              </div>
+            )}
             {status !== 'all' && <p className="mt-2 text-xs text-muted">{data.status_legend[status]}</p>}
           </div>
 
@@ -314,7 +332,7 @@ export function SourceListDialog({
             ) : (
               <div className="px-6 py-16 text-center text-sm text-muted">
                 No organization matches{q ? ` "${query.trim()}"` : ''}.{' '}
-                <button onClick={() => { setQuery(''); setStatus('all') }} className="text-accent hover:underline">Clear filters</button>
+                <button onClick={() => { setQuery(''); setStatus('all'); setGroup('all') }} className="text-accent hover:underline">Clear filters</button>
               </div>
             )}
           </div>
@@ -349,7 +367,9 @@ function OrgRow({
           <span className="font-medium">{org.name}</span>
           <StatusBadge status={org.status} />
         </div>
-        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-faint">{org.org_type}</p>
+        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-faint">
+          {org.org_type}{org.group === 'companies' && ' · covered company'}
+        </p>
         <p className="mt-1 text-sm text-muted">{org.note}</p>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {LINK_ORDER.filter((k) => org.links[k]).map((k) => (
@@ -364,6 +384,17 @@ function OrgRow({
               {LINK_LABEL[k]} <ExternalLink className="size-3" />
             </a>
           ))}
+          {org.coverage_url && (
+            <a
+              href={org.coverage_url}
+              target="_blank"
+              rel="noreferrer"
+              title={org.coverage_url}
+              className="inline-flex items-center gap-1 rounded-md border border-accent/30 px-2 py-1 text-xs text-accent transition-colors hover:bg-accent/10"
+            >
+              <Newspaper className="size-3" /> Our story
+            </a>
+          )}
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-1" aria-label="What we can read from each channel">
           {CHANNELS.map((c) => {
@@ -409,6 +440,15 @@ function OrgRow({
   )
 }
 
+/** "https://www.tedcomd.com/" -> "tedcomd.com" (null while the address is incomplete). */
+function siteDomain(url: string | undefined): string | null {
+  try {
+    return url ? new URL(url).hostname.replace(/^www\./, '') : null
+  } catch {
+    return null
+  }
+}
+
 const LINK_HINT: Record<OrgLinkKind, string> = {
   website: 'NewsAI looks for its RSS feed or news page here.',
   events: 'Its events calendar or news page.',
@@ -417,13 +457,17 @@ const LINK_HINT: Record<OrgLinkKind, string> = {
   youtube: 'Read automatically when a YouTube API key is set.',
 }
 
-function OrgForm({ org, onCancel, onSaved }: { org: SourceListOrg | null; onCancel: () => void; onSaved: () => void }) {
+function OrgForm({
+  org, newsletterEnabled, onCancel, onSaved,
+}: { org: SourceListOrg | null; newsletterEnabled: boolean; onCancel: () => void; onSaved: () => void }) {
   const [form, setForm] = useState<OrgInput>({
     name: org?.name ?? '',
     org_type: org?.org_type ?? '',
     links: { ...(org?.links ?? {}) },
     note: org?.note ?? '',
     status: org?.status,
+    group: org?.group ?? 'core',
+    newsletter_from: org?.newsletter_from ?? '',
   })
   const [errors, setErrors] = useState<Partial<Record<'name' | OrgLinkKind, string>>>({})
 
@@ -451,7 +495,10 @@ function OrgForm({ org, onCancel, onSaved }: { org: SourceListOrg | null; onCanc
     }
     setErrors(errs)
     if (Object.keys(errs).length) return
-    save.mutate({ ...form, name: form.name.trim(), org_type: form.org_type.trim(), note: form.note?.trim() || null, links })
+    save.mutate({
+      ...form, name: form.name.trim(), org_type: form.org_type.trim(), note: form.note?.trim() || null,
+      newsletter_from: form.newsletter_from?.trim() || null, links,
+    })
   }
 
   return (
@@ -487,8 +534,29 @@ function OrgForm({ org, onCancel, onSaved }: { org: SourceListOrg | null; onCanc
             </Field>
           ))}
         </div>
+        <Field
+          label="Newsletter sender"
+          hint={
+            newsletterEnabled
+              ? 'Domain or address its newsletters come from, e.g. tedcomd.com or news@tedco.md. Emails from it in the newsletter inbox become its news.'
+              : 'Domain or address its newsletters come from. Saved now; it starts working once the newsletter inbox is set up (NEWSLETTER_IMAP_* on the server).'
+          }
+        >
+          <Input
+            value={form.newsletter_from ?? ''}
+            onChange={(e) => setForm({ ...form, newsletter_from: e.target.value })}
+            placeholder={siteDomain(form.links.website) ?? 'example.org'}
+            maxLength={300}
+          />
+        </Field>
         <Field label="Note" hint="What to expect from them: how often they post, what to watch out for.">
           <Textarea rows={3} value={form.note ?? ''} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+        </Field>
+        <Field label="List" hint="The Potomac24 list is scanned on every visit; covered companies only when you open their tab.">
+          <Select value={form.group} onChange={(e) => setForm({ ...form, group: e.target.value as OrgGroup })} className="sm:max-w-xs">
+            <option value="core">Potomac24 list</option>
+            <option value="companies">Covered companies</option>
+          </Select>
         </Field>
         {org && (
           <Field label="Status" hint="Normally set by the weekly re-check. Change it by hand if you know better.">

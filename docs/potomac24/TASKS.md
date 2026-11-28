@@ -2,7 +2,7 @@
 
 Status: ✅ built and tested · 👀 built, needs a look in the browser · 🔑 needs something from you
 
-Last updated: 2026-11-28. Nothing is committed yet; the changes are in the working tree.
+Last updated: 2026-11-28 (round 2 added). Nothing is committed yet; the changes are in the working tree.
 
 | # | Task | Status |
 |---|------|--------|
@@ -45,7 +45,7 @@ The list is now kept in the database (`app_settings` key `potomac24_list`). Unti
 - **Add organization:** name, type, five links and a note. NewsAI creates starter feeds for the website (auto-detect) and for Bing News mentions, both marked "Partial" until tested.
 - **Edit** (pencil): the same fields plus status. Changing the website also moves the auto-detected website feed.
 - **Remove** (bin): asks first. Feeds you already follow stay on the Sources page.
-- **Import spreadsheet:** upload the Potomac24 `.xlsx`. Links are read from the cells' hyperlinks. Rows are matched to existing organizations by name or website; new ones are added and links updated. Nothing is ever deleted.
+- **Import spreadsheet:** upload the Potomac24 `.xlsx`. Links are read from the cells' hyperlinks. Rows are matched to existing organizations by name or website; new ones are added and missing links filled in. Existing links are never overwritten and nothing is ever deleted (see task 10). It also accepts the covered-companies sheet.
 - **Reset to original** appears once the list has been edited. It discards edits and imports.
 
 API: `POST /api/sources/potomac24/orgs`, `PATCH|DELETE /api/sources/potomac24/orgs/{id}`, `POST /api/sources/potomac24/import`, `POST /api/sources/potomac24/reset`
@@ -100,6 +100,126 @@ API: `POST /api/articles/{id}/images/search`
 - The prompt `update_writer` can be edited under Settings → Prompts. Stories updated in the last N hours also show up in the Stories time filter.
 
 API: `POST /api/stories/{id}/update`
+
+---
+
+# Round 2: getting more out of the list
+
+Starting point (2026-11-28): of the 16 organizations, 10 work, 3 are partial, 1 is blocked (AllEvents), 1 is unusable (CONNECTpreneur: spam) and 1 is a person (Tammi Thomas).
+
+| # | Task | Status |
+|---|------|--------|
+| 10 | Import the 126 covered companies (second spreadsheet) as their own group | ✅ 👀 (you press Import after deploy) |
+| 11 | Tighter "news about them" searches | ✅ (2 improved; the rest had no better query) |
+| 12 | Newsletter inbox: read organizations' newsletters and press emails | ✅ 🔑 (needs a mailbox) |
+| 13 | Press-release wires (PR Newswire, Business Wire, GlobeNewswire) | ❌ tested, not possible |
+| 14 | Calendar feeds (iCal / Luma) for events | ✅ (none of the 16 offer one; useful for new event sources) |
+| 15 | Clean-up: spam and blocked organizations | ✅ nothing to change · ❓ question for the Potomac24 team |
+
+Checks run: backend `pytest` (142 passed, 2 skipped; 15 more tests this round), frontend `tsc`, `oxlint` and `vite build` all clean.
+
+## 10. Covered companies ✅
+
+Source: `Assets/Source/potomac24_expanded_company_outreach_database_VR_websites.xlsx`. It lists 126 companies Potomac24 has already written about.
+
+**To use it:** after deploying, open the Source list popup → **Import spreadsheet** → choose that file. A dry run on the real file adds **119 companies** (110 with a website). The other 7 rows are already on the list or are repeats within the sheet.
+
+How it works:
+- The import recognises this sheet by its "Potomac24 coverage link" column. It reads the company name, the verified website ("Accurate website …") and the Potomac24 story link. LinkedIn *search* links are ignored, because they aren't company pages.
+- The companies form their own list, **"Covered companies"**:
+  - The news page gets a second tab with the same name. It only scans when you open it, because about 230 feeds take a few minutes (requests to Bing are spaced 1.5 seconds apart).
+  - The popup gets a list filter (Both / Potomac24 list / Covered companies), each company shows an **"Our story"** link to the Potomac24 article, and the CSV gets "List" and "Potomac24 story" columns.
+  - The setup section ("Behind the scenes") switches between the two lists.
+- Each company gets starter feeds: its website (auto-detect) and Bing News mentions, both "Partial" until tested. The weekly re-check sorts out which ones actually work.
+- **Safety rules, found while testing on the real files:**
+  - **An import never overwrites existing links; it only fills in missing ones.** Re-importing the original sheet would otherwise have replaced hand-corrected links in 8 organizations.
+  - **Names that only differ by a suffix are treated as the same organization.** For example, "Montgomery County Economic Development Corporation-Maryland" matches "…Corporation"; without this, it was added twice. Only long names count, so "Unlock" never matches "Unlock Health".
+  - A company that's already on the main list (TEDCO, bwtech@UMBC, CONNECTpreneur) stays there.
+  - Scanning an empty list scans nothing. Before this fix, it scanned everything.
+
+## 11. Tighter searches ✅
+
+Every query was tested against live Bing News results first:
+
+| Organization | Before | After | Result |
+|---|---|---|---|
+| Tammi Thomas | `"Tammi Thomas" Maryland`: unconfirmed name matches | `"Tammi Thomas" TEDCO` | **She is TEDCO's President.** All results are about her. Status Manual → Ready. |
+| Innovation Maryland | generic "Maryland innovation" news | added `"Innovation Maryland, Inc"` | Fewer, more precise results. Still Partial. |
+| Maryland Economic Development Corporation | `"Maryland Economic Development Corporation"` | unchanged | Results are mostly relevant; `"MEDCO" Maryland` found only 1 item. |
+| Visit Baltimore | `"Visit Baltimore"` | unchanged | Nothing better: `"Visit Baltimore" president` found 2 unrelated items, `… announces` found none. |
+
+Learned along the way:
+- **Bing News RSS ignores `OR` and brackets** (every such query returned 0 items). Queries must be one exact phrase plus plain words.
+- **Google News RSS** returned far more relevant results (100 for TEDCO, 58 for UMBC research). But its **robots.txt disallows our crawler**, and NewsAI respects robots.txt, so it isn't used.
+
+## 12. Newsletter inbox ✅ 🔑
+
+New source type `newsletter`: emails in a dedicated mailbox, read over IMAP.
+
+- **Read-only:** nothing is marked as read or deleted. It reads the last 30 days, and one mailbox read is shared by every organization's feed (cached for 5 minutes).
+- Each organization has a new **"Newsletter sender"** field in the popup's Add/Edit form, for example `tedcomd.com` or `news@tedco.md`. Subdomains count, so `tedcomd.com` also matches `mail.tedcomd.com`.
+- With the inbox set up, every organization that has a sender gets a "Newsletter emails" feed, which you can scan, test and follow like any other.
+- Each email becomes one item:
+  - **Headline:** the subject.
+  - **Link:** the organization's own article link from the email (skipping Home, Unsubscribe and the like).
+  - **Image:** the main image (skipping tracking pixels and logos).
+  - **Text:** the email text travels with the item, so the AI can write the story even when the linked page blocks us.
+
+🔑 **You need to:**
+1. Create a mailbox (for example news@potomac24.com, or a Gmail account with an App Password).
+2. Subscribe it to the newsletters and media lists of TEDCO, UMBC, the Pava Center, Visit Baltimore, the Department of Commerce and the others.
+3. Set `NEWSLETTER_IMAP_HOST`, `NEWSLETTER_IMAP_USER` and `NEWSLETTER_IMAP_PASSWORD` (optionally `_PORT` and `_FOLDER`) on Render and as GitHub Actions secrets.
+4. Fill in each organization's "Newsletter sender" in the popup. Settings → Connections shows whether the inbox is connected.
+
+Code: `backend/app/services/fetch/newsletter.py`
+
+## 13. Press-release wires ❌
+
+All three were tested live:
+- **GlobeNewswire** refuses us (HTTP 403), including its keyword feeds.
+- **PR Newswire** only has a firehose of every release (crypto, law firms, …), with no per-organization feed.
+- **Business Wire's** public feed had 2 items, and there's no per-organization filter.
+
+There's nothing to add. Wire releases about these organizations still arrive through Bing News mentions, which index the wires.
+
+## 14. Calendar feeds ✅
+
+New source type `calendar` reads iCalendar (.ics) feeds: Luma calendars, Google Calendar public links, WordPress "The Events Calendar" (`/events/?ical=1`) and the "subscribe" links of most event platforms.
+
+- It returns upcoming events, soonest first, and drops past and cancelled ones.
+- Times use the event's own time zone (Eastern if none is given), and all-day events show as their date.
+- The link comes from the event's URL or its description.
+- Optional region filter: set `regions` to "MD,DC", for example.
+
+**Tested on our 16 organizations: none publish a calendar file.** Three return normal pages, Baltimore Fishbowl returns 404, and bwtech and TEDCO block us. So this is for adding *new* event sources (Luma groups for MD, VA, PA and DC tech, for example) on the Sources page. I don't have verified Luma calendar addresses; add the ones the Potomac24 team follows.
+
+Code: `backend/app/services/fetch/calendar.py`
+
+## 15. Clean-up ✅
+
+- **CONNECTpreneur** is already "Not usable" with no feeds, so it adds nothing to scans. It stays on the list in case its site is cleaned up.
+- **AllEvents** is already "Blocked" with no feeds; Eventbrite covers the same events.
+- ❓ **For the Potomac24 team:** which organizations matter most? Are there others they follow (newsletters they already get, Luma groups) that should be added?
+
+---
+
+# Round 3
+
+| # | Task | Status |
+|---|------|--------|
+| 16 | Export a drafted (AI-generated) article as PDF | ✅ 👀 |
+
+## 16. PDF export
+
+The new **PDF** button on the Review page sits next to Copy Markdown and JSON, under the Approve/Reject panel. It downloads the article as a Letter-size PDF:
+- **Top:** category, status and date, then the headline, dek and photo with its credit (a tall photo is capped so it doesn't fill the page).
+- **Body:** the story text with subheads, bullets, quotes, bold and italic.
+- **End:** the sources, as clickable links.
+- **Every page:** a footer with the status ("DRAFT - not reviewed", "APPROVED", …), the article number, the export time and the page number, so a printed draft can't be mistaken for a published story.
+
+It uses the last saved text; unsaved edits aren't included. Typographic quotes and dashes become plain ones, and accented Latin letters (é, ñ) work. Other scripts (Chinese, Arabic) show as "?", because the PDF uses built-in fonts so no font files need to be shipped.
+
+API: `GET /api/articles/{id}/export?format=pdf`. New dependency: `fpdf2==2.8.3`. Code: `backend/app/services/pdf_export.py`
 
 ---
 

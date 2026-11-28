@@ -62,34 +62,94 @@ def test_reset_returns_to_bundled_list(api):
     assert all(o["name"] != "Temp Org" for o in data["organizations"])
 
 
-def _sheet() -> bytes:
+def _xlsx(rows: list[list], links: dict[str, str] | None = None) -> str:
     from openpyxl import Workbook
 
     wb = Workbook()
     ws = wb.active
-    ws.append(["Potomac24.com"])
-    ws.append(["Sl. No", "Name", "Types", "Website", "Linkdin", "Facebook", "Youtube", "Event Page"])
-    ws.append([1, "TEDCO", "Venture", "Link", "Link", None, None, None])
-    ws["D3"].hyperlink = "https://www.tedcomd.com/"
-    ws["E3"].hyperlink = "https://www.linkedin.com/company/tedco-new"
-    ws.append([2, "Frederick Innovative Technology Center", "Incubator", "https://fitci.org/", "Link", None, None, None])
+    for r in rows:
+        ws.append(r)
+    for cell, url in (links or {}).items():
+        ws[cell].hyperlink = url
     buf = io.BytesIO()
     wb.save(buf)
-    return buf.getvalue()
+    return base64.b64encode(buf.getvalue()).decode()
 
 
-def test_import_spreadsheet_merges_by_name(api):
-    payload = {"filename": "list.xlsx", "data_base64": base64.b64encode(_sheet()).decode()}
-    r = api.post("/api/sources/potomac24/import", json=payload)
+def _import(api, data_base64: str):
+    r = api.post("/api/sources/potomac24/import", json={"filename": "list.xlsx", "data_base64": data_base64})
     assert r.status_code == 200, r.text
-    out = r.json()
-    assert out["rows"] == 2
-    assert out["added"] == ["Frederick Innovative Technology Center"]
-    assert out["updated"] == ["TEDCO"]  # LinkedIn link changed
+    return r.json()
+
+
+def test_import_main_sheet_fills_gaps_and_never_overwrites(api):
+    out = _import(api, _xlsx(
+        [
+            ["Potomac24.com"],
+            ["Sl. No", "Name", "Types", "Website", "Linkdin", "Facebook", "Youtube", "Event Page"],
+            [1, "TEDCO", "Venture", "Link", "Link", None, None, None],
+            [2, "bwtech.umbc", "Entrepreneur", "https://bwtech.umbc.edu/", None, None, "Link", None],
+            [3, "Montgomery County Economic Development Corporation-Maryland", "Economic Programs", None, None, None, None, None],
+            [4, "Frederick Innovative Technology Center", "Incubator", "https://fitci.org/", "Link", None, None, None],
+        ],
+        {"E3": "https://www.linkedin.com/company/tedco-new", "G4": "https://www.youtube.com/@bwtech"},
+    ))
+    assert out["rows"] == 4 and out["group"] == "core"
+    assert out["added"] == ["Frederick Innovative Technology Center"]  # the "-Maryland" row matched by prefix
+    assert out["updated"] == ["bwtech@UMBC"]  # its missing YouTube link was filled in
 
     orgs = {o["name"]: o for o in _orgs(api)["organizations"]}
-    assert orgs["TEDCO"]["links"]["linkedin"] == "https://www.linkedin.com/company/tedco-new"
+    assert orgs["TEDCO"]["links"]["linkedin"] == "https://www.linkedin.com/company/tedcomd"  # hand-checked link kept
+    assert orgs["bwtech@UMBC"]["links"]["youtube"] == "https://www.youtube.com/@bwtech"
     assert orgs["Frederick Innovative Technology Center"]["links"] == {"website": "https://fitci.org/"}
+    assert orgs["Frederick Innovative Technology Center"]["group"] == "core"
+
+
+def test_import_covered_companies_sheet_as_its_own_group(api):
+    out = _import(api, _xlsx([
+        ["Company / organization", "Website name / domain", "Official website link", "LinkedIn connection / company search",
+         "Suggested contact route", "Potomac24 coverage link", "Accurate website — verified 26 Nov 2026", "Verification note"],
+        ["Unlock", "Not verified", "Not verified", "https://www.linkedin.com/search/results/companies/?keywords=Unlock",
+         "LinkedIn company search", "https://potomac24.com/unlock-story/", "https://ourunlock.com", "About page matches"],
+        ["ACC Industries", "Not verified", "Not verified", "https://www.linkedin.com/search/results/companies/?keywords=ACC",
+         "LinkedIn company search", "https://potomac24.com/acc-story/", "No official website found", "None found"],
+        ["TEDCO", "tedcomd.com", "https://www.tedcomd.com", None, None, "https://potomac24.com/tedco-story/", "https://www.tedcomd.com", ""],
+    ]))
+    assert out["group"] == "companies"
+    assert out["added"] == ["Unlock", "ACC Industries"]
+
+    data = _orgs(api)
+    orgs = {o["name"]: o for o in data["organizations"]}
+    unlock, acc, tedco = orgs["Unlock"], orgs["ACC Industries"], orgs["TEDCO"]
+    assert unlock["group"] == acc["group"] == "companies"
+    assert unlock["links"] == {"website": "https://ourunlock.com"}  # LinkedIn *search* links are not company pages
+    assert unlock["coverage_url"] == "https://potomac24.com/unlock-story/"
+    assert [f["channel"] for f in unlock["feeds"]] == ["news", "mentions"]
+    assert acc["links"] == {} and [f["channel"] for f in acc["feeds"]] == ["mentions"]
+    assert tedco["group"] == "core"  # already on the main list: stays there
+    assert data["origin"].endswith(".xlsx")  # importing companies doesn't relabel the main list
+
+
+def test_scan_targets_one_group(api, monkeypatch):
+    seen: list[str] = []
+
+    def fake(*, type, url, limit, selectors=None, **_):
+        seen.append(url)
+        return FetchResult([], "rss")
+
+    monkeypatch.setattr(potomac24_scan, "fetch_source", fake)
+    api.post("/api/sources/potomac24/orgs", json={"name": "Covered Co", "group": "companies", "links": {"website": "https://covered.example/"}})
+    assert api.post("/api/sources/potomac24/scan", json={}).status_code == 200
+    assert seen and "https://covered.example/" not in seen  # default: the Potomac24 list only
+
+    seen.clear()
+    api.post("/api/sources/potomac24/scan", json={"group": "companies"})
+    assert len(seen) == 2 and "https://covered.example/" in seen
+
+    api.post("/api/sources/potomac24/reset")
+    seen.clear()
+    api.post("/api/sources/potomac24/scan", json={"group": "companies"})
+    assert seen == []  # an empty group scans nothing (not everything)
 
 
 def test_import_rejects_non_spreadsheets(api):
