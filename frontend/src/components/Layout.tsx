@@ -10,15 +10,16 @@ import { DraftJobsWatcher, WritingPill } from './DraftJobs'
 import { ErrorBoundary } from './ErrorBoundary'
 import { Skeleton } from './ui'
 import { ThemeToggle } from './ThemeToggle'
+import { Tip } from './Tooltip'
 
 const NAV = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/queue', label: 'Review queue', icon: Newspaper, badge: 'draft' as const },
-  { to: '/stories', label: 'Stories', icon: Layers },
-  { to: '/write', label: 'From transcript', icon: ScrollText },
-  { to: '/sources', label: 'Sources', icon: Rss, end: true },
-  { to: '/sources/potomac24', label: 'Potomac24 news', icon: ListChecks },
-  { to: '/settings', label: 'Settings', icon: Settings },
+  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true, desc: 'Editorial overview, pipeline status, and 24-hour intake.' },
+  { to: '/queue', label: 'Review queue', icon: Newspaper, badge: 'draft' as const, desc: 'AI-written drafts waiting for your review and sign-off.' },
+  { to: '/stories', label: 'Stories', icon: Layers, desc: 'Multi-outlet story clusters and cross-source composition.' },
+  { to: '/write', label: 'From transcript', icon: ScrollText, desc: 'Turn meeting transcripts and photos into a ready-to-review draft.' },
+  { to: '/sources', label: 'Sources', icon: Rss, end: true, desc: 'Manage followed feeds and scan public US news wires.' },
+  { to: '/sources/potomac24', label: 'Potomac24 news', icon: ListChecks, desc: 'Scan Potomac24 organizations and inspect feed coverage.' },
+  { to: '/settings', label: 'Settings', icon: Settings, desc: 'Edit versioned AI prompts and check API connections.' },
 ]
 
 export function Layout({ onLogout }: { onLogout: () => void }) {
@@ -29,39 +30,48 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
   const drafts = counts.data?.counts.draft ?? 0
   const writing = (useDraftJobs().data ?? []).filter(isActive).length
 
+  const navTipDesc = (item: (typeof NAV)[number]) => {
+    if (!item.badge || (writing === 0 && drafts === 0)) return item.desc
+    const parts: string[] = []
+    if (drafts > 0) parts.push(`${drafts} waiting for review`)
+    if (writing > 0) parts.push(`${writing} being written`)
+    return `${item.desc} (${parts.join(', ')})`
+  }
+
   const nav = (
     <nav className="flex flex-1 flex-col gap-1">
       {NAV.map((item) => (
-        <NavLink
-          key={item.to}
-          to={item.to}
-          end={item.end}
-          onClick={() => setMobileNav(false)}
-          className={({ isActive }) =>
-            clsx(
-              'group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors',
-              isActive ? 'bg-panel-2 text-ink' : 'text-muted hover:bg-panel-2/50 hover:text-ink',
-            )
-          }
-        >
-          {({ isActive }) => (
-            <>
-              {isActive && <span className="absolute inset-y-2 -left-3 w-[3px] rounded-r bg-accent" />}
-              <item.icon className={clsx('size-[18px]', isActive ? 'text-accent' : 'text-faint group-hover:text-muted')} />
-              {item.label}
-              {item.badge && (writing > 0 || drafts > 0) && (
-                <span className="ml-auto flex items-center gap-1.5">
-                  {writing > 0 && (
-                    <span title={`${writing} being written`} className="flex items-center gap-1 font-mono text-[11px] text-accent">
-                      <LoaderCircle className="size-3 animate-spin" />{writing}
-                    </span>
-                  )}
-                  {drafts > 0 && <span title={`${drafts} waiting for review`} className="rounded-md bg-accent/15 px-1.5 py-0.5 font-mono text-[11px] text-accent">{drafts}</span>}
-                </span>
-              )}
-            </>
-          )}
-        </NavLink>
+        <Tip key={item.to} tip={{ title: item.label, description: navTipDesc(item), side: 'right' }}>
+          <NavLink
+            to={item.to}
+            end={item.end}
+            onClick={() => setMobileNav(false)}
+            className={({ isActive }) =>
+              clsx(
+                'group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors',
+                isActive ? 'bg-panel-2 text-ink' : 'text-muted hover:bg-panel-2/50 hover:text-ink',
+              )
+            }
+          >
+            {({ isActive }) => (
+              <>
+                {isActive && <span className="absolute inset-y-2 -left-3 w-[3px] rounded-r bg-accent" />}
+                <item.icon className={clsx('size-[18px]', isActive ? 'text-accent' : 'text-faint group-hover:text-muted')} />
+                {item.label}
+                {item.badge && (writing > 0 || drafts > 0) && (
+                  <span className="ml-auto flex items-center gap-1.5">
+                    {writing > 0 && (
+                      <span aria-label={`${writing} being written`} className="flex items-center gap-1 font-mono text-[11px] text-accent">
+                        <LoaderCircle className="size-3 animate-spin" />{writing}
+                      </span>
+                    )}
+                    {drafts > 0 && <span aria-label={`${drafts} waiting for review`} className="rounded-md bg-accent/15 px-1.5 py-0.5 font-mono text-[11px] text-accent">{drafts}</span>}
+                  </span>
+                )}
+              </>
+            )}
+          </NavLink>
+        </Tip>
       ))}
     </nav>
   )
@@ -71,9 +81,11 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line-soft bg-canvas/80 px-3 py-5 backdrop-blur lg:flex">
         <Brand />
         <div className="mt-8 flex flex-1 flex-col">{nav}</div>
-        <button onClick={onLogout} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-faint hover:bg-panel-2/50 hover:text-ink">
-          <LogOut className="size-[18px]" /> Sign out
-        </button>
+        <Tip tip={{ title: 'Sign out', description: 'Close your session and return to the login screen.', side: 'right' }}>
+          <button onClick={onLogout} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-faint hover:bg-panel-2/50 hover:text-ink">
+            <LogOut className="size-[18px]" /> Sign out
+          </button>
+        </Tip>
       </aside>
 
       {mobileNav && (
@@ -82,28 +94,44 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
           <aside className="absolute inset-y-0 left-0 flex w-64 flex-col border-r border-line bg-canvas px-3 py-5">
             <div className="flex items-center justify-between">
               <Brand />
-              <button aria-label="Close menu" onClick={() => setMobileNav(false)} className="p-2 text-muted"><X className="size-5" /></button>
+              <Tip tip={{ title: 'Close menu', description: 'Dismiss the navigation drawer.' }}>
+                <button aria-label="Close menu" onClick={() => setMobileNav(false)} className="p-2 text-muted"><X className="size-5" /></button>
+              </Tip>
             </div>
             <div className="mt-8 flex flex-1 flex-col">{nav}</div>
-            <button onClick={onLogout} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-faint"><LogOut className="size-[18px]" /> Sign out</button>
+            <Tip tip={{ title: 'Sign out', description: 'Close your session and return to the login screen.' }}>
+              <button onClick={onLogout} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-faint"><LogOut className="size-[18px]" /> Sign out</button>
+            </Tip>
           </aside>
         </div>
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line-soft bg-canvas/75 px-4 backdrop-blur sm:px-8">
-          <button aria-label="Open menu" className="-ml-1 p-1.5 text-muted lg:hidden" onClick={() => setMobileNav(true)}>
-            <Menu className="size-5" />
-          </button>
+          <Tip tip={{ title: 'Open menu', description: 'Show the navigation sidebar.' }}>
+            <button aria-label="Open menu" className="-ml-1 p-1.5 text-muted lg:hidden" onClick={() => setMobileNav(true)}>
+              <Menu className="size-5" />
+            </button>
+          </Tip>
           <div className="lg:hidden"><Brand compact /></div>
-          <button
-            onClick={() => setPalette(true)}
-            className="flex h-9 w-full max-w-sm min-w-0 items-center gap-2 rounded-lg border border-line bg-panel px-3 text-sm text-faint transition-colors hover:border-faint"
+          <Tip
+            tip={{
+              title: 'Command menu',
+              description: 'Search drafts, jump to any page, browse topics, or start article collection.',
+              shortcut: 'Ctrl K',
+              effect: 'hero',
+              tone: 'info',
+            }}
           >
-            <Search className="size-4" />
-            <span className="hidden sm:inline">Search drafts or jump to…</span>
-            <kbd className="ml-auto hidden rounded border border-line px-1.5 font-mono text-[10px] sm:inline">Ctrl K</kbd>
-          </button>
+            <button
+              onClick={() => setPalette(true)}
+              className="flex h-9 w-full max-w-sm min-w-0 items-center gap-2 rounded-lg border border-line bg-panel px-3 text-sm text-faint transition-colors hover:border-faint"
+            >
+              <Search className="size-4" />
+              <span className="hidden sm:inline">Search drafts or jump to…</span>
+              <kbd className="ml-auto hidden rounded border border-line px-1.5 font-mono text-[10px] sm:inline">Ctrl K</kbd>
+            </button>
+          </Tip>
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <WritingPill />
             <ThemeToggle className="shrink-0" />

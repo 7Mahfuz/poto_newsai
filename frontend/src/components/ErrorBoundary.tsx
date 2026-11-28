@@ -1,6 +1,7 @@
 import { RotateCcw, TriangleAlert } from 'lucide-react'
 import { Component } from 'react'
 import type { ErrorInfo, ReactNode } from 'react'
+import { Tip } from './Tooltip'
 
 type State = { error: Error | null }
 
@@ -40,19 +41,23 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
         {!staleBuild && <p className="mt-3 break-words font-mono text-[11px] text-faint">{error.message}</p>}
         <div className="mt-6 flex justify-center gap-2">
           {!staleBuild && (
-            <button
-              onClick={() => this.setState({ error: null })}
-              className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-panel px-4 text-sm hover:bg-panel-2"
-            >
-              Try again
-            </button>
+            <Tip tip={{ title: 'Try again', description: 'Reset this view and re-render the page.' }}>
+              <button
+                onClick={() => this.setState({ error: null })}
+                className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-panel px-4 text-sm hover:bg-panel-2"
+              >
+                Try again
+              </button>
+            </Tip>
           )}
-          <button
-            onClick={() => window.location.reload()}
-            className="inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-on-accent hover:bg-accent-hover"
-          >
-            <RotateCcw className="size-4" /> Reload app
-          </button>
+          <Tip tip={{ title: 'Reload app', description: 'Refresh the browser tab to load a clean app state.' }}>
+            <button
+              onClick={() => window.location.reload()}
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-on-accent hover:bg-accent-hover"
+            >
+              <RotateCcw className="size-4" /> Reload app
+            </button>
+          </Tip>
         </div>
       </div>
     )

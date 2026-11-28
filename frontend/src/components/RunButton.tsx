@@ -22,7 +22,8 @@ export function RunButton({ running, size = 'md', variant = 'primary' }: { runni
   return (
     <Button
       variant={variant}
-      title={running ? 'A collection run is already in progress' : RUN_EXPLAINER}
+      tip={{ title: 'Collect new articles now', description: RUN_EXPLAINER, effect: 'hero' }}
+      disabledReason={running ? 'A collection run is already in progress.' : undefined}
       size={size}
       loading={run.isPending}
       disabled={running}

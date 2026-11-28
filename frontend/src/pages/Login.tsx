@@ -58,7 +58,15 @@ export function Login({ onLogin }: { onLogin: () => void }) {
             <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
           </Field>
           {login.error && <p className="text-sm text-danger">{login.error.message}</p>}
-          <Button type="submit" variant="primary" className="w-full" loading={login.isPending}>Sign in</Button>
+          <Button
+            type="submit"
+            variant="primary"
+            className="w-full"
+            loading={login.isPending}
+            tip={{ title: 'Sign in', description: "Authenticate and open the NewsAI editor's desk." }}
+          >
+            Sign in
+          </Button>
         </form>
       </motion.div>
     </div>

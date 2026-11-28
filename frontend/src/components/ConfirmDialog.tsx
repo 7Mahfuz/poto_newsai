@@ -61,12 +61,18 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               </div>
             </div>
             <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
-              <Button variant="ghost" autoFocus={danger} onClick={() => close(false)}>
+              <Button
+                variant="ghost"
+                autoFocus={danger}
+                tip={{ title: pending.cancelLabel ?? 'Cancel', description: 'Dismiss without making changes.', shortcut: 'Esc' }}
+                onClick={() => close(false)}
+              >
                 {pending.cancelLabel ?? 'Cancel'}
               </Button>
               {pending.alternative && (
                 <Button
                   variant="outline"
+                  tip={{ title: pending.alternative.label, description: 'Use this alternative option instead.' }}
                   onClick={() => {
                     pending.alternative!.onSelect()
                     close(false)
@@ -75,7 +81,15 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
                   {pending.alternative.label}
                 </Button>
               )}
-              <Button variant={danger ? 'danger' : 'primary'} autoFocus={!danger} onClick={() => close(true)}>
+              <Button
+                variant={danger ? 'danger' : 'primary'}
+                autoFocus={!danger}
+                tip={{
+                  title: pending.confirmLabel ?? 'Confirm',
+                  description: danger ? 'Proceed with this destructive action.' : 'Confirm and apply this change.',
+                }}
+                onClick={() => close(true)}
+              >
                 {pending.confirmLabel ?? 'Confirm'}
               </Button>
             </div>

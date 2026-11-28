@@ -8,6 +8,7 @@ import { api } from '../lib/api'
 import { isActive, useDraftJobs } from '../lib/draftJobs'
 import { plural } from '../lib/format'
 import type { DraftJob } from '../lib/types'
+import { Tip } from './Tooltip'
 import { Button, Card } from './ui'
 
 /** Refresh everything a finished job changes. */
@@ -63,15 +64,23 @@ export function WritingPill() {
   const active = (jobs.data ?? []).filter(isActive).length
   if (!active) return null
   return (
-    <Link
-      to="/queue"
-      title="Stories the AI is writing for you. Click to see their progress."
-      className="flex h-9 shrink-0 items-center gap-2 rounded-lg border border-accent/30 bg-accent/10 px-3 text-sm text-accent transition-colors hover:bg-accent/15"
+    <Tip
+      tip={{
+        title: `Writing ${plural(active, 'story', 'stories')}`,
+        description: 'Stories the AI is drafting in the background. Click to inspect live progress.',
+        effect: 'ai',
+        tone: 'info',
+      }}
     >
-      <LoaderCircle className="size-4 animate-spin" />
-      <span className="hidden sm:inline">Writing {plural(active, 'story', 'stories')}</span>
-      <span className="font-mono text-xs sm:hidden">{active}</span>
-    </Link>
+      <Link
+        to="/queue"
+        className="flex h-9 shrink-0 items-center gap-2 rounded-lg border border-accent/30 bg-accent/10 px-3 text-sm text-accent transition-colors hover:bg-accent/15"
+      >
+        <LoaderCircle className="size-4 animate-spin" />
+        <span className="hidden sm:inline">Writing {plural(active, 'story', 'stories')}</span>
+        <span className="font-mono text-xs sm:hidden">{active}</span>
+      </Link>
+    </Tip>
   )
 }
 
@@ -106,7 +115,13 @@ export function DraftJobsPanel() {
           </p>
         </div>
         {finished > 0 && (
-          <Button size="sm" variant="ghost" loading={clear.isPending} onClick={() => clear.mutate()} title="Hide finished and failed jobs (the drafts themselves are kept)">
+          <Button
+            size="sm"
+            variant="ghost"
+            loading={clear.isPending}
+            onClick={() => clear.mutate()}
+            tip={{ title: 'Clear finished jobs', description: 'Hide completed and failed entries from this panel (the drafts themselves are kept).' }}
+          >
             Clear finished
           </Button>
         )}
@@ -162,15 +177,33 @@ function JobRow({ job, onChange }: { job: DraftJob; onChange: () => void }) {
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {job.status === 'done' && job.article_id && (
-          <Link to={`/review/${job.article_id}`} className="inline-flex h-8 items-center rounded-lg bg-accent px-3 text-[13px] font-medium text-on-accent hover:bg-accent-hover">
-            Review draft
-          </Link>
+          <Tip tip={{ title: 'Review draft', description: 'Open the finished draft to edit, verify checks, and publish.' }}>
+            <Link to={`/review/${job.article_id}`} className="inline-flex h-8 items-center rounded-lg bg-accent px-3 text-[13px] font-medium text-on-accent hover:bg-accent-hover">
+              Review draft
+            </Link>
+          </Tip>
         )}
         {job.status === 'failed' && (
-          <Button size="sm" icon={<RotateCcw className="size-3.5" />} loading={retry.isPending} onClick={() => retry.mutate()}>Try again</Button>
+          <Button
+            size="sm"
+            icon={<RotateCcw className="size-3.5" />}
+            loading={retry.isPending}
+            tip={{ title: 'Retry writing', description: 'Re-run background story generation for these selected articles.', effect: 'ai' }}
+            onClick={() => retry.mutate()}
+          >
+            Try again
+          </Button>
         )}
         {!isActive(job) && (
-          <Button size="sm" variant="ghost" aria-label="Remove from this list" title="Remove from this list" loading={dismiss.isPending} onClick={() => dismiss.mutate()} icon={<X className="size-4" />} />
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label="Remove from this list"
+            tip={{ title: 'Remove from list', description: 'Dismiss this job entry from the status panel.' }}
+            loading={dismiss.isPending}
+            onClick={() => dismiss.mutate()}
+            icon={<X className="size-4" />}
+          />
         )}
       </div>
     </li>

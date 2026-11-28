@@ -1,5 +1,6 @@
 import { RefreshCw, Rocket } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { Tip } from '../Tooltip'
 import { createStarshipWorld } from './StarshipWorld'
 import type { StarshipWorldHandle } from './StarshipWorld'
 import { formatElapsed, getIgnitionStage } from './wakeupModel'
@@ -117,13 +118,15 @@ export function WakeupHyperdrive({
             </span>
           )}
           {preview && (
-            <button
-              type="button"
-              onClick={onSkipPreview}
-              className="pointer-events-auto inline-flex h-8 items-center rounded-lg border border-[#f4f3ee]/15 bg-[#141926]/80 px-3 font-mono text-[11px] text-[#f4f3ee] backdrop-blur-md transition-colors hover:border-[#7fb2e5]/65 hover:text-[#7fb2e5]"
-            >
-              Skip preview
-            </button>
+            <Tip tip={{ title: 'Skip preview', description: 'Exit preview hold and enter the desk as soon as the API responds.' }}>
+              <button
+                type="button"
+                onClick={onSkipPreview}
+                className="pointer-events-auto inline-flex h-8 items-center rounded-lg border border-[#f4f3ee]/15 bg-[#141926]/80 px-3 font-mono text-[11px] text-[#f4f3ee] backdrop-blur-md transition-colors hover:border-[#7fb2e5]/65 hover:text-[#7fb2e5]"
+              >
+                Skip preview
+              </button>
+            </Tip>
           )}
         </div>
       </div>
@@ -155,15 +158,25 @@ export function WakeupHyperdrive({
               <p className="text-xs leading-relaxed text-[#c2beb2]">
                 Taking longer than usual — the server may still be booting or unreachable.
               </p>
-              <button
-                type="button"
-                onClick={onRetry}
+              <Tip
                 disabled={checkingNow}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#d97757] px-3 text-xs font-medium text-[#1f1e1d] transition-colors hover:bg-[#e48b6d] disabled:opacity-60"
+                tip={{
+                  title: 'Retry health check',
+                  description: 'Ping the API health endpoint right away instead of waiting for the next poll.',
+                  effect: 'hero',
+                  disabledReason: 'Health check in progress…',
+                }}
               >
-                <RefreshCw className={`size-3.5 ${checkingNow ? 'animate-spin' : ''}`} />
-                {checkingNow ? 'Checking…' : 'Retry now'}
-              </button>
+                <button
+                  type="button"
+                  onClick={onRetry}
+                  disabled={checkingNow}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#d97757] px-3 text-xs font-medium text-[#1f1e1d] transition-colors hover:bg-[#e48b6d] disabled:opacity-60"
+                >
+                  <RefreshCw className={`size-3.5 ${checkingNow ? 'animate-spin' : ''}`} />
+                  {checkingNow ? 'Checking…' : 'Retry now'}
+                </button>
+              </Tip>
             </div>
           )}
         </div>
