@@ -60,6 +60,7 @@ def step_fetch(db: Session, run_errors: list, force: bool = False) -> dict:
                     etag=src.etag,
                     last_modified=src.last_modified,
                     http=http,
+                    known_urls=lambda urls: set(db.scalars(select(RawArticle.url).where(RawArticle.url.in_(urls)))),
                 )
                 src.feed_url = res.feed_url or src.feed_url
                 src.etag, src.last_modified = res.etag, res.last_modified

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { Layers, LayoutDashboard, LogOut, Menu, Newspaper, Rss, Search, Settings, X } from 'lucide-react'
+import { Layers, LayoutDashboard, ListChecks, LogOut, Menu, Newspaper, Rss, ScrollText, Search, Settings, X } from 'lucide-react'
 import { Suspense, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
@@ -13,7 +13,9 @@ const NAV = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/queue', label: 'Review queue', icon: Newspaper, badge: 'draft' as const },
   { to: '/stories', label: 'Stories', icon: Layers },
-  { to: '/sources', label: 'Sources', icon: Rss },
+  { to: '/write', label: 'From transcript', icon: ScrollText },
+  { to: '/sources', label: 'Sources', icon: Rss, end: true },
+  { to: '/sources/potomac24', label: 'Potomac24 list', icon: ListChecks },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
 

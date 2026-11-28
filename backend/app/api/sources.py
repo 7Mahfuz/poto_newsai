@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -14,7 +17,8 @@ router = APIRouter(prefix="/api/sources", tags=["sources"], dependencies=[Depend
 
 @router.get("", response_model=list[SourceOut])
 def list_sources(db: Session = Depends(get_db)):
-    return db.scalars(select(Source).order_by(Source.name)).all()
+    # "manual" is the internal holder of submitted transcripts: nothing to fetch, edit or test.
+    return db.scalars(select(Source).where(Source.type != "manual").order_by(Source.name)).all()
 
 
 @router.post("", response_model=SourceOut, status_code=201)
@@ -31,7 +35,9 @@ def create_source(body: SourceIn, db: Session = Depends(get_db)):
 
 @router.patch("/{source_id}", response_model=SourceOut)
 def update_source(source_id: int, body: SourcePatch, db: Session = Depends(get_db)):
-    src = db.get(Source, source_id) or _404()
+    src = db.get(Source, source_id)
+    if src is None or src.type == "manual":  # the internal transcript holder isn't editable
+        _404()
     data = body.model_dump(mode="json", exclude_unset=True)
     if "url" in data or "type" in data:
         src.feed_url, src.etag, src.last_modified = None, None, None
@@ -47,7 +53,9 @@ def update_source(source_id: int, body: SourcePatch, db: Session = Depends(get_d
 
 @router.delete("/{source_id}", status_code=204)
 def delete_source(source_id: int, db: Session = Depends(get_db)):
-    src = db.get(Source, source_id) or _404()
+    src = db.get(Source, source_id)
+    if src is None or src.type == "manual":  # the internal transcript holder isn't editable
+        _404()
     db.delete(src)
     db.commit()
 
@@ -83,12 +91,66 @@ def suggested_sources():
         {"name": "CBS News", "type": "rss", "url": "https://www.cbsnews.com/latest/rss/main", "category": "US"},
         {"name": "ABC News", "type": "rss", "url": "https://abcnews.go.com/abcnews/topstories", "category": "US"},
         {"name": "NBC News", "type": "rss", "url": "https://feeds.nbcnews.com/nbcnews/public/news", "category": "US"},
+        {"name": "NYT Technology", "type": "rss", "url": "https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml", "category": "Technology"},
+        # Public-domain US federal / USAGM feeds (see Antigravity/Public_Domain_Feeds.md for image credit caveats)
+        {"name": "DVIDS News", "type": "rss", "url": "https://www.dvidshub.net/rss/news", "category": "US"},
+        {
+            "name": "DoD News",
+            "type": "rss",
+            "url": "https://www.defense.gov/DesktopModules/ArticleCS/RSS.ashx?ContentType=1&Site=945&max=10",
+            "category": "US",
+        },
+        {"name": "ShareAmerica", "type": "rss", "url": "https://share.america.gov/feed/", "category": "US"},
+        {"name": "VOA Top Stories", "type": "rss", "url": "https://www.voanews.com/api/", "category": "World"},
         {"name": "NASA News Releases", "type": "rss", "url": "https://www.nasa.gov/news-release/feed/", "category": "Science"},
-        {"name": "NOAA News", "type": "website", "url": "https://www.noaa.gov/news", "category": "Climate"},
+        {
+            "name": "NASA Image of the Day",
+            "type": "rss",
+            "url": "https://www.nasa.gov/rss/dyn/lg_image_of_the_day.rss",
+            "category": "Science",
+        },
+        {"name": "NOAA News", "type": "rss", "url": "https://www.noaa.gov/rss.xml", "category": "Climate"},
         {"name": "SEC Press Releases", "type": "rss", "url": "https://www.sec.gov/news/pressreleases.rss", "category": "Business"},
         {"name": "The White House", "type": "website", "url": "https://www.whitehouse.gov/news/", "category": "Politics"},
-        {"name": "NYT Technology", "type": "rss", "url": "https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml", "category": "Technology"},
+        {"name": "Library of Congress Blog", "type": "rss", "url": "https://blogs.loc.gov/loc/feed/", "category": "General"},
+        # Creative Commons / open-license web & WordPress feeds (check per-photo credits before publishing)
+        {"name": "EFF Deeplinks", "type": "rss", "url": "https://www.eff.org/rss/updates.xml", "category": "Technology"},
+        {"name": "Mongabay", "type": "rss", "url": "https://news.mongabay.com/feed/", "category": "Climate"},
+        {"name": "Global Voices", "type": "rss", "url": "https://globalvoices.org/feed/", "category": "World"},
+        {"name": "Creative Commons Blog", "type": "rss", "url": "https://creativecommons.org/feed/", "category": "General"},
+        {"name": "Wikimedia Diff", "type": "rss", "url": "https://diff.wikimedia.org/feed/", "category": "Technology"},
     ]
+
+
+_POTOMAC24_LIST = Path(__file__).resolve().parent.parent / "data" / "potomac24_sources.json"
+
+
+@router.get("/potomac24")
+def potomac24_sources(db: Session = Depends(get_db)):
+    """The Potomac24 organization list (from Assets/Source/*.xlsx), each feed marked if it is already a source.
+
+    Kept as a JSON file for now; it moves to the database once the list settles.
+    """
+    data = json.loads(_POTOMAC24_LIST.read_text(encoding="utf-8"))
+    added = {u.rstrip("/") for row in db.execute(select(Source.url, Source.feed_url)) for u in row if u}
+    for org in data["organizations"]:
+        caps = org.setdefault("capabilities", {})
+        for channel, verdict in _SOCIAL_VERDICT.items():
+            caps.setdefault(channel, verdict if org["links"].get(channel) else {"level": "none", "note": "No link in the sheet."})
+        for feed in org["feeds"]:
+            feed["added"] = feed["url"].rstrip("/") in added
+    return data
+
+
+# The same answer for every organization, so it lives here rather than 16 times in the JSON.
+_SOCIAL_VERDICT = {
+    "linkedin": {"level": "no", "note": "LinkedIn requires a login and its terms forbid scraping. Needs LinkedIn's partner API, or follow by hand."},
+    "facebook": {"level": "no", "note": "Facebook requires a login and its terms forbid scraping. Needs the Meta Graph API with page access."},
+    "youtube": {
+        "level": "no",
+        "note": "YouTube's robots.txt blocks feed readers. Possible with a YouTube Data API key (free quota); not set up yet.",
+    },
+}
 
 
 def _404():

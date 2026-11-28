@@ -19,7 +19,7 @@ class TokenOut(BaseModel):
 
 
 # ---- Sources -------------------------------------------------------------
-SourceType = Literal["rss", "website", "sitemap"]
+SourceType = Literal["rss", "website", "sitemap", "wordpress", "events"]
 
 
 class SourceIn(BaseModel):
@@ -99,6 +99,8 @@ class RawArticleOut(ORM):
     image_url: str | None
     status: str
     source: SourceRef
+    # False until the full text has been extracted; such articles can't be used to build a draft yet.
+    has_text: bool = False
 
 
 class RawArticleDetail(RawArticleOut):
@@ -175,6 +177,14 @@ class ReviewIn(BaseModel):
 
 
 class RegenerateIn(BaseModel):
+    tone: Literal["neutral", "explanatory", "brief", "detailed"] = "neutral"
+    note: str | None = Field(None, max_length=500)
+
+
+class ComposeIn(BaseModel):
+    """Build one new draft from articles the editor ticked (they may come from different stories)."""
+
+    raw_article_ids: list[int] = Field(min_length=1, max_length=50)
     tone: Literal["neutral", "explanatory", "brief", "detailed"] = "neutral"
     note: str | None = Field(None, max_length=500)
 

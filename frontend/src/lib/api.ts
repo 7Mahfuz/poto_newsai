@@ -11,7 +11,11 @@ import type {
   Run,
   Source,
   SourceInput,
+  SourceList,
+  TranscriptDraftInput,
+  UploadedImage,
   SourceTest,
+  Tone,
 } from './types'
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
@@ -89,12 +93,20 @@ export const api = {
 
   sources: () => request<Source[]>('/api/sources'),
   suggestedSources: () => request<SourceInput[]>('/api/sources/suggested'),
+  potomac24Sources: () => request<SourceList>('/api/sources/potomac24'),
   createSource: (body: SourceInput) => request<Source>('/api/sources', { method: 'POST', body: json(body) }),
   updateSource: (id: number, body: Partial<SourceInput>) =>
     request<Source>(`/api/sources/${id}`, { method: 'PATCH', body: json(body) }),
   deleteSource: (id: number) => request<void>(`/api/sources/${id}`, { method: 'DELETE' }),
   testSource: (body: Pick<SourceInput, 'type' | 'url' | 'selectors'>) =>
     request<SourceTest>('/api/sources/test', { method: 'POST', body: json(body) }),
+
+  uploadImage: (filename: string, data_base64: string) =>
+    request<UploadedImage>('/api/uploads', { method: 'POST', body: json({ filename, data_base64 }) }),
+  transcriptFromDocx: (filename: string, data_base64: string) =>
+    request<{ text: string }>('/api/transcripts/text', { method: 'POST', body: json({ filename, data_base64 }) }),
+  draftFromTranscript: (body: TranscriptDraftInput) =>
+    request<ArticleDetail>('/api/transcripts/draft', { method: 'POST', body: json(body) }),
 
   articles: (params: { status?: string; q?: string; category?: string; page?: number; size?: number }) =>
     request<ArticleList>(`/api/articles${qs(params)}`),
@@ -112,6 +124,8 @@ export const api = {
   stories: (params: { hours?: number; status?: string; min_outlets?: number }) =>
     request<Cluster[]>(`/api/stories${qs(params)}`),
   generateStory: (id: number) => request<ArticleDetail>(`/api/stories/${id}/generate`, { method: 'POST' }),
+  composeStory: (body: { raw_article_ids: number[]; tone: Tone; note?: string }) =>
+    request<ArticleDetail>('/api/stories/compose', { method: 'POST', body: json(body) }),
   ignoreStory: (id: number) => request<Cluster>(`/api/stories/${id}/ignore`, { method: 'POST' }),
   raw: (id: number) => request<RawArticleDetail>(`/api/raw/${id}`),
 

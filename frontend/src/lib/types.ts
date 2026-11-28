@@ -1,4 +1,4 @@
-export type SourceType = 'rss' | 'website' | 'sitemap'
+export type SourceType = 'rss' | 'website' | 'sitemap' | 'wordpress' | 'events'
 export type Health = 'ok' | 'warning' | 'error' | 'unknown'
 export type ArticleStatus = 'draft' | 'approved' | 'rejected' | 'published'
 
@@ -62,6 +62,8 @@ export interface RawArticle {
   image_url: string | null
   status: string
   source: SourceRef
+  /** False until the full text is extracted; such articles can't be used to build a draft yet. */
+  has_text: boolean
 }
 
 export interface Facts {
@@ -184,6 +186,8 @@ export interface ArticleList {
   category_counts: Record<string, number>
 }
 
+export type Tone = 'neutral' | 'explanatory' | 'brief' | 'detailed'
+
 export interface Cluster {
   id: number
   title: string
@@ -244,4 +248,65 @@ export interface AppConfig {
   key_counts: { gemini_web?: number; gemini: number; groq: number }
   key_usage: Record<string, KeyUsage[]>
   pipeline: Record<string, number>
+}
+
+/** Potomac24 organization list (backend/app/data/potomac24_sources.json). */
+export type OrgStatus = 'ready' | 'partial' | 'unusable' | 'blocked' | 'manual'
+export type OrgLinkKind = 'website' | 'linkedin' | 'facebook' | 'youtube' | 'events'
+export type Channel = 'website' | 'news' | 'events' | 'mentions' | 'linkedin' | 'facebook' | 'youtube'
+/** yes = works, partial = works with caveats, no = tried and not possible, none = nothing to try */
+export type CapabilityLevel = 'yes' | 'partial' | 'no' | 'none'
+
+export interface OrgFeed {
+  id: string
+  channel: Channel
+  label: string
+  type: SourceType
+  url: string
+  category: string
+  selectors?: Record<string, string>
+  quality: 'ready' | 'partial'
+  note?: string
+  /** True when this feed is already a source. */
+  added: boolean
+}
+
+export interface SourceListOrg {
+  id: string
+  name: string
+  org_type: string
+  links: Partial<Record<OrgLinkKind, string>>
+  status: OrgStatus
+  note: string
+  capabilities: Record<Channel, { level: CapabilityLevel; note: string }>
+  feeds: OrgFeed[]
+}
+
+export interface SourceList {
+  title: string
+  origin: string
+  checked_on: string
+  region: string
+  status_legend: Record<OrgStatus, string>
+  channel_legend: Record<Channel, string>
+  organizations: SourceListOrg[]
+}
+
+/** A photo attached on the "From transcript" page (stored by the API, public URL). */
+export interface UploadedImage {
+  id: string
+  url: string
+  content_type: string
+  size: number
+}
+
+export interface TranscriptDraftInput {
+  transcript: string
+  title?: string | null
+  organization?: string | null
+  event_date?: string | null
+  location?: string | null
+  instructions?: string | null
+  tone: Tone
+  photos: { upload_id: string; caption?: string | null; credit?: string | null }[]
 }

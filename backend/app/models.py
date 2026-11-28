@@ -8,6 +8,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -33,9 +34,9 @@ class Source(Base):
     __tablename__ = "sources"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
-    type: Mapped[str] = mapped_column(String(20), default="rss")  # rss | website | sitemap
+    type: Mapped[str] = mapped_column(String(20), default="rss")  # rss | website | sitemap | wordpress | events
     url: Mapped[str] = mapped_column(String(1000), unique=True)
-    feed_url: Mapped[str | None] = mapped_column(String(1000))  # discovered feed for websites
+    feed_url: Mapped[str | None] = mapped_column(String(1000))  # discovered feed (or wp-json endpoint) for websites
     category: Mapped[str] = mapped_column(String(60), default="General")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     fetch_interval_min: Mapped[int] = mapped_column(Integer, default=60)
@@ -92,7 +93,7 @@ class RawArticle(Base):
     cluster_id: Mapped[int | None] = mapped_column(
         ForeignKey("story_clusters.id", ondelete="SET NULL"), index=True
     )
-    # new | extracted | failed | clustered | duplicate
+    # new | extracted | failed | clustered | duplicate | manual (a submitted transcript; never clustered)
     status: Mapped[str] = mapped_column(String(20), default="new", index=True)
 
     source: Mapped[Source] = relationship(back_populates="articles")
@@ -171,3 +172,16 @@ class AppSetting(Base):
     __tablename__ = "app_settings"
     key: Mapped[str] = mapped_column(String(80), primary_key=True)
     value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(JSON)
+
+
+class Upload(Base):
+    """A photo an editor attached to a transcript draft. Stored in the database (the API host's disk is
+    ephemeral) and served publicly at /api/uploads/{id}, so published posts can show it."""
+
+    __tablename__ = "uploads"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # random hex: unguessable public URL
+    filename: Mapped[str] = mapped_column(String(300))
+    content_type: Mapped[str] = mapped_column(String(60))
+    size: Mapped[int] = mapped_column(Integer)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

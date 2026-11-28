@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     # Operator contact (website or email) sent in the API User-Agent. Wikimedia Commons requires it
     # (https://w.wiki/4wJS), so Wikimedia image search is enabled only when this is set.
     bot_contact: str = ""
+    # Public base URL of this API (e.g. https://newsai-api.onrender.com), used to build links to uploaded
+    # photos. When empty it is taken from the request (X-Forwarded-Proto / Host).
+    public_api_url: str = ""
 
     # "Run now" via GitHub Actions (optional; otherwise runs inside the API process)
     github_token: str = ""

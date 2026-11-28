@@ -1,0 +1,714 @@
+{
+  "title": "Potomac24 news source list (TEST)",
+  "origin": "Assets/Source/Potomac24-Specific-source list for TEST.xlsx",
+  "checked_on": "2026-11-27",
+  "region": "Maryland, Virginia, Pennsylvania and Washington, D.C.",
+  "status_legend": {
+    "ready": "At least one working feed. Add it and the pipeline will pick it up.",
+    "partial": "Only weak or loosely matched feeds. Test before adding.",
+    "unusable": "Reachable, but nothing usable (spam, test posts or service pages).",
+    "blocked": "Refuses automated requests and has no working alternative yet.",
+    "manual": "Social profiles only. Follow by hand."
+  },
+  "channel_legend": {
+    "website": "The organization's own website",
+    "news": "Its own RSS feed or news page",
+    "events": "Its events or calendar",
+    "mentions": "News about it from other outlets (Bing News RSS)",
+    "linkedin": "LinkedIn page",
+    "facebook": "Facebook page",
+    "youtube": "YouTube channel"
+  },
+  "organizations": [
+    {
+      "id": "tedco",
+      "name": "TEDCO",
+      "org_type": "Venture",
+      "links": {
+        "website": "https://www.tedcomd.com/",
+        "linkedin": "https://www.linkedin.com/company/tedcomd",
+        "facebook": "https://www.facebook.com/MDTEDCO",
+        "youtube": "https://www.youtube.com/user/MDTEDCO",
+        "events": "https://www.tedcomd.com/events"
+      },
+      "status": "ready",
+      "note": "Its own site blocks us, but other outlets cover TEDCO often, so its news comes through Bing News mentions.",
+      "capabilities": {
+        "website": {
+          "level": "no",
+          "note": "Returns HTTP 403 to automated requests."
+        },
+        "news": {
+          "level": "no",
+          "note": "/feed/ and /news also return HTTP 403."
+        },
+        "events": {
+          "level": "no",
+          "note": "/events returns HTTP 403."
+        },
+        "mentions": {
+          "level": "yes",
+          "note": "Bing News finds regular coverage (bizjournals, citybiz, PR Newswire)."
+        }
+      },
+      "feeds": [
+        {
+          "id": "tedco-mentions-0",
+          "channel": "mentions",
+          "label": "News mentions: \"TEDCO\" Maryland",
+          "type": "rss",
+          "url": "https://www.bing.com/news/search?q=%22TEDCO%22+Maryland&format=rss",
+          "category": "Business",
+          "quality": "ready"
+        }
+      ]
+    },
+    {
+      "id": "md-tech-council",
+      "name": "Maryland Tech Council",
+      "org_type": "Non-profit Organizations",
+      "links": {
+        "website": "https://mdtechcouncil.com/",
+        "linkedin": "https://www.linkedin.com/company/mdtechcouncil",
+        "facebook": "https://www.facebook.com/MDTechCouncil/",
+        "youtube": "https://www.youtube.com/user/TECHCOUNCILMD",
+        "events": "https://members.mdtechcouncil.com/calendar"
+      },
+      "status": "ready",
+      "note": "Press releases and policy statements, updated monthly.",
+      "capabilities": {
+        "website": {
+          "level": "yes",
+          "note": "Site is readable."
+        },
+        "news": {
+          "level": "yes",
+          "note": "WordPress RSS feed works."
+        },
+        "events": {
+          "level": "no",
+          "note": "The members calendar returns HTTP 403 and /events/feed/ is empty."
+        },
+        "mentions": {
+          "level": "yes",
+          "note": "Bing News has coverage."
+        }
+      },
+      "feeds": [
+        {
+          "id": "md-tech-council-news-0",
+          "channel": "news",
+          "label": "Own news feed",
+          "type": "rss",
+          "url": "https://mdtechcouncil.com/feed/",
+          "category": "Technology",
+          "quality": "ready"
+        },
+        {
+          "id": "md-tech-council-mentions-1",
+          "channel": "mentions",
+          "label": "News mentions: \"Maryland Tech Council\"",
+          "type": "rss",
+          "url": "https://www.bing.com/news/search?q=%22Maryland+Tech+Council%22&format=rss",
+          "category": "Technology",
+          "quality": "ready"
+        }
+      ]
+    },
+    {
+      "id": "md-commerce",
+      "name": "Maryland Department of Commerce",
+      "org_type": "Government organization",
+      "links": {
+        "website": "https://business.maryland.gov/",
+        "linkedin": "https://www.linkedin.com/company/maryland-commerce",
+        "facebook": "https://www.facebook.com/MarylandBiz",
+        "youtube": "https://www.youtube.com/user/MarylandBiz",
+        "events": "https://business.maryland.gov/news/"
+      },
+      "status": "ready",
+      "note": "Its own feed only has 2024 test posts, so its news comes through Bing News mentions.",
+      "capabilities": {
+        "website": {
+          "level": "partial",
+          "note": "business.maryland.gov loads; the press-release pages at commerce.maryland.gov return HTTP 403."
+        },
+        "news": {
+          "level": "no",
+          "note": "business.maryland.gov/feed/ only has two 2024 test posts."
+        },
+        "events": {
+          "level": "no",
+          "note": "The news page has no events."
+        },
+        "mentions": {
+          "level": "yes",
+          "note": "Bing News has steady coverage."
+        }
+      },
+      "feeds": [
+        {
+          "id": "md-commerce-mentions-0",
+          "channel": "mentions",
+          "label": "News mentions: \"Maryland Department of Commerce\"",
+          "type": "rss",
+          "url": "https://www.bing.com/news/search?q=%22Maryland+Department+of+Commerce%22&format=rss",
+          "category": "Business",
+          "quality": "ready"
+        }
+      ]
+    },
+    {
+      "id": "medco",
+      "name": "Maryland Economic Development Corporation",
+      "org_type": "Financial Services",
+      "links": {
+        "website": "https://medco-corp.com/",
+        "linkedin": "https://www.linkedin.com/company/maryland-economic-development-corporation"
+      },
+      "status": "partial",
+      "note": "No news on its own site. Bing News mentions exist but are loosely matched; test before adding.",
+      "capabilities": {
+        "website": {
+          "level": "partial",
+          "note": "Readable, but it only has service and program pages."
+        },
+        "news": {
+          "level": "no",
+          "note": "No feed and no news section."
+        },
+        "events": {
+          "level": "none",
+          "note": "No event link in the sheet."
+        },
+        "mentions": {
+          "level": "partial",
+          "note": "Bing News returns results, some only loosely related."
+        }
+      },
+      "feeds": [
+        {
+          "id": "medco-mentions-0",
+          "channel": "mentions",
+          "label": "News mentions: \"Maryland Economic Development Corporation\"",
+          "type": "rss",
+          "url": "https://www.bing.com/news/search?q=%22Maryland+Economic+Development+Corporation%22&format=rss",
+          "category": "Business",
+          "quality": "partial",
+          "note": "Some results are general Maryland economic news."
+        }
+      ]
+    },
+    {
+      "id": "mcedc",
+      "name": "Montgomery County Economic Development Corporation",
+      "org_type": "Economic Programs",
+      "links": {
+        "website": "https://thinkmoco.com/",
+        "linkedin": "https://www.linkedin.com/company/11004381",
+        "facebook": "https://www.facebook.com/thinkmoco/",
+        "youtube": "https://www.youtube.com/channel/UCSUrE9lR8RavY7KMl0pJn9g",
+        "events": "https://thinkmoco.com/news/"
+      },
+      "status": "ready",
+      "note": "Press releases about appointments, investments and county programs.",
+      "capabilities": {
+        "website": {
+          "level": "yes",
+          "note": "Site is readable."
+        },
+        "news": {
+          "level": "yes",
+          "note": "WordPress RSS feed works."
+        },
+        "events": {
+          "level": "partial",
+          "note": "The sheet's event link is its news page, already covered by the feed."
+        },
+        "mentions": {
+          "level": "yes",
+          "note": "Bing News has coverage."
+        }
+      },
+      "feeds": [
+        {
+          "id": "mcedc-news-0",
+          "channel": "news",
+          "label": "Own news feed",
+          "type": "rss",
+          "url": "https://thinkmoco.com/feed/",
+          "category": "Business",
+          "quality": "ready"
+        },
+        {
+          "id": "mcedc-mentions-1",
+          "channel": "mentions",
+          "label": "News mentions: \"Montgomery County Economic Development Corporation\"",
+          "type": "rss",
+          "url": "https://www.bing.com/news/search?q=%22Montgomery+County+Economic+Development+Corporation%22&format=rss",
+          "category": "Business",
+          "quality": "ready"
+        }
+      ]
+    },
+    {
+      "id": "my-next-raise",
+      "name": "My NEXT Raise",
+      "org_type": "Fundraising",
+      "links": {
+        "website": "https://www.mynextraise.com/",
+        "linkedin": "https://www.linkedin.com/company/my-next-raise/"
+      },
+      "status": "ready",
+      "note": "No news, but its founder and investor events can be read through the site's sitemap.",
+      "capabilities": {
+        "website": {
+          "level": "partial",
+          "note": "The pages are built with JavaScript, so there are no article links to read."
+        },
+        "news": {
+          "level": "no",
+          "note": "No feed or blog."
+        },
+        "events": {
+          "level": "yes",
+          "note": "Event pages are listed in sitemap.xml and each one carries a title and description."
+        },
+        "mentions": {
+          "level": "no",
+          "note": "Bing News has no relevant coverage."
+        }
+      },
+      "feeds": [
+        {
+          "id": "my-next-raise-events-0",
+          "channel": "events",
+          "label": "Events (from sitemap)",
+          "type": "sitemap",
+          "url": "https://www.mynextraise.com/sitemap.xml",
+          "selectors": {
+            "path": "/events/"
+          },
+          "category": "Business",
+          "quality": "ready"
+        }
+      ]
+    },
+    {
+      "id": "connectpreneur",
+      "name": "The Big Idea CONNECTpreneur Community",
+      "org_type": "Venture Capital",
+      "links": {
+        "website": "https://connectpreneur.org/",
+        "linkedin": "https://www.linkedin.com/groups/8204767/",
+        "facebook": "https://www.facebook.com/Connectpreneur",
+        "youtube": "https://www.youtube.com/@CONNECTpreneur"
+      },
+      "status": "unusable",
+      "note": "Do not add the feed: connectpreneur.org/feed/ is full of casino and betting spam, so the site appears compromised.",
+      "capabilities": {
+        "website": {
+          "level": "no",
+          "note": "Readable, but the posts are spam."
+        },
+        "news": {
+          "level": "no",
+          "note": "The feed is spam."
+        },
+        "events": {
+          "level": "no",
+          "note": "/events/ is a photo and video gallery, not a calendar."
+        },
+        "mentions": {
+          "level": "no",
+          "note": "Bing News has no coverage."
+        }
+      },
+      "feeds": []
+    },
+    {
+      "id": "innovation-maryland",
+      "name": "Innovation Maryland, Inc",
+      "org_type": "Business Consulting and Services",
+      "links": {
+        "website": "https://www.innovationmaryland.org/",
+        "linkedin": "https://www.linkedin.com/company/innovation-maryland-inc",
+        "events": "https://innovationmaryland.org/events/"
+      },
+      "status": "partial",
+      "note": "Only a couple of workshop posts. Mentions are mostly general Maryland innovation news.",
+      "capabilities": {
+        "website": {
+          "level": "partial",
+          "note": "Readable, but the WordPress feed and wp-json have no posts."
+        },
+        "news": {
+          "level": "no",
+          "note": "The feed is empty."
+        },
+        "events": {
+          "level": "partial",
+          "note": "The events page lists two workshop posts."
+        },
+        "mentions": {
+          "level": "partial",
+          "note": "Bing results are generic 'Maryland innovation' news."
+        }
+      },
+      "feeds": [
+        {
+          "id": "innovation-maryland-events-0",
+          "channel": "events",
+          "label": "Events page",
+          "type": "website",
+          "url": "https://innovationmaryland.org/events/",
+          "category": "Business",
+          "quality": "partial",
+          "note": "Only two posts."
+        }
+      ]
+    },
+    {
+      "id": "bwtech-umbc",
+      "name": "bwtech@UMBC",
+      "org_type": "Entrepreneur",
+      "links": {
+        "website": "https://bwtech.umbc.edu/",
+        "linkedin": "https://www.linkedin.com/company/bwtechumbc",
+        "facebook": "https://www.facebook.com/bwtechumbc/",
+        "events": "https://bwtech.umbc.edu/programs/"
+      },
+      "status": "ready",
+      "note": "The homepage blocks us, but the RSS feed works: startup stories, newsletters and program news, with images.",
+      "capabilities": {
+        "website": {
+          "level": "no",
+          "note": "The homepage returns HTTP 403."
+        },
+        "news": {
+          "level": "yes",
+          "note": "bwtech.umbc.edu/feed/ works directly."
+        },
+        "events": {
+          "level": "no",
+          "note": "The programs page returns HTTP 403."
+        },
+        "mentions": {
+          "level": "partial",
+          "note": "Bing News coverage is older (2023 to 2025)."
+        }
+      },
+      "feeds": [
+        {
+          "id": "bwtech-umbc-news-0",
+          "channel": "news",
+          "label": "Own news feed",
+          "type": "rss",
+          "url": "https://bwtech.umbc.edu/feed/",
+          "category": "Business",
+          "quality": "ready"
+        }
+      ]
+    },
+    {
+      "id": "tammi-thomas",
+      "name": "Tammi Thomas",
+      "org_type": "Person",
+      "links": {
+        "linkedin": "https://www.linkedin.com/in/tammi-thomas-30464139"
+      },
+      "status": "manual",
+      "note": "A person, with a LinkedIn profile only. Bing finds some mentions of the name, but it's not confirmed they're this person.",
+      "capabilities": {
+        "website": {
+          "level": "none",
+          "note": "No website in the sheet."
+        },
+        "news": {
+          "level": "none",
+          "note": "No website."
+        },
+        "events": {
+          "level": "none",
+          "note": "No event link."
+        },
+        "mentions": {
+          "level": "partial",
+          "note": "Name matches only, so check each result is the right person."
+        }
+      },
+      "feeds": [
+        {
+          "id": "tammi-thomas-mentions-0",
+          "channel": "mentions",
+          "label": "News mentions: \"Tammi Thomas\" Maryland",
+          "type": "rss",
+          "url": "https://www.bing.com/news/search?q=%22Tammi+Thomas%22+Maryland&format=rss",
+          "category": "Business",
+          "quality": "partial",
+          "note": "Not confirmed to be the same person."
+        }
+      ]
+    },
+    {
+      "id": "pava-center",
+      "name": "Pava Marie LaPere Center for Entrepreneurship",
+      "org_type": "Higher Education",
+      "links": {
+        "website": "https://pavacenter.jhu.edu/",
+        "linkedin": "https://www.linkedin.com/company/pava-center/",
+        "events": "https://pavacenter.jhu.edu/events/"
+      },
+      "status": "ready",
+      "note": "The JHU site blocks us, but Bing News carries coverage of the center.",
+      "capabilities": {
+        "website": {
+          "level": "no",
+          "note": "pavacenter.jhu.edu and hub.jhu.edu return HTTP 403."
+        },
+        "news": {
+          "level": "no",
+          "note": "/feed/ returns HTTP 403."
+        },
+        "events": {
+          "level": "no",
+          "note": "/events/ returns HTTP 403."
+        },
+        "mentions": {
+          "level": "yes",
+          "note": "Bing News has coverage."
+        }
+      },
+      "feeds": [
+        {
+          "id": "pava-center-mentions-0",
+          "channel": "mentions",
+          "label": "News mentions: Pava Center Johns Hopkins",
+          "type": "rss",
+          "url": "https://www.bing.com/news/search?q=Pava+Center+Johns+Hopkins&format=rss",
+          "category": "Business",
+          "quality": "ready"
+        }
+      ]
+    },
+    {
+      "id": "umbc",
+      "name": "University of Maryland Baltimore County",
+      "org_type": "Higher Education",
+      "links": {
+        "website": "https://umbc.edu/",
+        "linkedin": "https://www.linkedin.com/school/university-of-maryland-baltimore-county/",
+        "facebook": "https://www.facebook.com/umbcpage",
+        "youtube": "https://www.youtube.com/user/UMBCtube"
+      },
+      "status": "ready",
+      "note": "umbc.edu blocks us; its news comes through Bing News mentions.",
+      "capabilities": {
+        "website": {
+          "level": "no",
+          "note": "umbc.edu returns HTTP 403, including /stories/ and wp-json."
+        },
+        "news": {
+          "level": "no",
+          "note": "The feed returns HTTP 403."
+        },
+        "events": {
+          "level": "none",
+          "note": "No event link in the sheet."
+        },
+        "mentions": {
+          "level": "yes",
+          "note": "Bing News has coverage."
+        }
+      },
+      "feeds": [
+        {
+          "id": "umbc-mentions-0",
+          "channel": "mentions",
+          "label": "News mentions: \"University of Maryland, Baltimore County\"",
+          "type": "rss",
+          "url": "https://www.bing.com/news/search?q=%22University+of+Maryland%2C+Baltimore+County%22&format=rss",
+          "category": "Science",
+          "quality": "ready"
+        }
+      ]
+    },
+    {
+      "id": "visit-baltimore",
+      "name": "Visit Baltimore",
+      "org_type": "Travel Arrangements",
+      "links": {
+        "website": "https://baltimore.org/",
+        "linkedin": "https://www.linkedin.com/company/visit-baltimore",
+        "facebook": "https://www.facebook.com/BmoreMD"
+      },
+      "status": "partial",
+      "note": "The site only intermittently lets us in. Bing mentions mix their press with general 'visit Baltimore' travel stories.",
+      "capabilities": {
+        "website": {
+          "level": "no",
+          "note": "HTTP 403 on most requests, including its event sitemaps."
+        },
+        "news": {
+          "level": "no",
+          "note": "/feed/ and wp-json have no posts."
+        },
+        "events": {
+          "level": "no",
+          "note": "The sheet's event link was a dead javascript: link, and the event sitemaps return HTTP 403."
+        },
+        "mentions": {
+          "level": "partial",
+          "note": "Results mix Visit Baltimore press with general travel content."
+        }
+      },
+      "feeds": [
+        {
+          "id": "visit-baltimore-mentions-0",
+          "channel": "mentions",
+          "label": "News mentions: \"Visit Baltimore\"",
+          "type": "rss",
+          "url": "https://www.bing.com/news/search?q=%22Visit+Baltimore%22&format=rss",
+          "category": "General",
+          "quality": "partial",
+          "note": "Mixed with general travel articles."
+        }
+      ]
+    },
+    {
+      "id": "baltimore-fishbowl",
+      "name": "Baltimore Fishbowl",
+      "org_type": "Online Media",
+      "links": {
+        "website": "https://www.baltimorefishbowl.com/"
+      },
+      "status": "ready",
+      "note": "Daily local news with images. The spreadsheet flags it for copyright-free news and images (Note 2), but confirm the licence and photo credits before publishing.",
+      "capabilities": {
+        "website": {
+          "level": "yes",
+          "note": "Site is readable."
+        },
+        "news": {
+          "level": "yes",
+          "note": "RSS feed works."
+        },
+        "events": {
+          "level": "partial",
+          "note": "Event round-ups come through in the main feed."
+        },
+        "mentions": {
+          "level": "none",
+          "note": "Not needed; it is a news outlet."
+        }
+      },
+      "feeds": [
+        {
+          "id": "baltimore-fishbowl-news-0",
+          "channel": "news",
+          "label": "Own news feed",
+          "type": "rss",
+          "url": "https://baltimorefishbowl.com/feed/",
+          "category": "US",
+          "quality": "ready"
+        }
+      ]
+    },
+    {
+      "id": "eventbrite",
+      "name": "Eventbrite",
+      "org_type": "Event platform",
+      "links": {
+        "website": "https://www.eventbrite.com/",
+        "linkedin": "https://www.linkedin.com/company/eventbrite"
+      },
+      "status": "ready",
+      "note": "Upcoming business events read from Eventbrite's regional pages, kept to MD, VA, PA and DC (Note 1).",
+      "capabilities": {
+        "website": {
+          "level": "yes",
+          "note": "Regional listing pages are readable."
+        },
+        "news": {
+          "level": "none",
+          "note": "Event platform, no news."
+        },
+        "events": {
+          "level": "yes",
+          "note": "Events come from the pages' schema.org data, with date, venue and image."
+        },
+        "mentions": {
+          "level": "none",
+          "note": "Not needed."
+        }
+      },
+      "feeds": [
+        {
+          "id": "eventbrite-events-0",
+          "channel": "events",
+          "label": "Business events: Baltimore, MD",
+          "type": "events",
+          "url": "https://www.eventbrite.com/d/md--baltimore/business--events/",
+          "category": "Business",
+          "quality": "ready"
+        },
+        {
+          "id": "eventbrite-events-1",
+          "channel": "events",
+          "label": "Business events: Washington, DC",
+          "type": "events",
+          "url": "https://www.eventbrite.com/d/dc--washington/business--events/",
+          "category": "Business",
+          "quality": "ready"
+        },
+        {
+          "id": "eventbrite-events-2",
+          "channel": "events",
+          "label": "Business events: Arlington, VA",
+          "type": "events",
+          "url": "https://www.eventbrite.com/d/va--arlington/business--events/",
+          "category": "Business",
+          "quality": "ready"
+        },
+        {
+          "id": "eventbrite-events-3",
+          "channel": "events",
+          "label": "Business events: Philadelphia, PA",
+          "type": "events",
+          "url": "https://www.eventbrite.com/d/pa--philadelphia/business--events/",
+          "category": "Business",
+          "quality": "ready"
+        }
+      ]
+    },
+    {
+      "id": "allevents",
+      "name": "AllEvents",
+      "org_type": "Ticket Sales",
+      "links": {
+        "website": "https://allevents.in/baltimore/entrepreneurship"
+      },
+      "status": "blocked",
+      "note": "Returns HTTP 403 to every request, including its RSS. Use Eventbrite for MD, VA, PA and DC events (Note 1) instead.",
+      "capabilities": {
+        "website": {
+          "level": "no",
+          "note": "Returns HTTP 403 to automated requests."
+        },
+        "news": {
+          "level": "none",
+          "note": "Event platform."
+        },
+        "events": {
+          "level": "no",
+          "note": "Returns HTTP 403 to automated requests."
+        },
+        "mentions": {
+          "level": "none",
+          "note": "Not needed."
+        }
+      },
+      "feeds": []
+    }
+  ]
+}

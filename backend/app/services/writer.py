@@ -26,6 +26,20 @@ from app.services.prompts_store import get_active
 log = logging.getLogger(__name__)
 MAX_SOURCES = 5
 MAX_SOURCE_CHARS = 9000
+# An editor hand-picking articles ("build an article from these") may choose more than the automatic five.
+MAX_COMPOSE_SOURCES = 8
+
+# Writer instructions for each tone an editor can pick (regenerate and compose).
+TONE_NOTES = {
+    "neutral": None,
+    "explanatory": "Explain the background and why it matters; add a short 'What it means' section.",
+    "brief": "Keep it tight: 250-350 words.",
+    "detailed": "Go deeper: 600-800 words with subheads.",
+}
+
+
+def style_note_for(tone: str, note: str | None) -> str | None:
+    return " ".join(n for n in (TONE_NOTES.get(tone), (note or "").strip()) if n) or None
 
 
 def slugify(text: str) -> str:
@@ -85,8 +99,10 @@ def _clean_article(data: dict, valid_ids: set[int]) -> dict:
     }
 
 
-def write_article(db: Session, sources: list[RawArticle], *, style_note: str | None = None) -> tuple[dict, str, int]:
-    prompt = get_active(db, "writer")
+def write_article(
+    db: Session, sources: list[RawArticle], *, style_note: str | None = None, prompt_key: str = "writer"
+) -> tuple[dict, str, int]:
+    prompt = get_active(db, prompt_key)
     user = "FACT SHEETS:\n\n" + _fact_sheets(sources)
     if style_note:
         user += f"\n\nEDITOR NOTE: {style_note}"
@@ -125,7 +141,10 @@ def fact_check(db: Session, body_md: str, sources: list[RawArticle]) -> dict:
         return {"verdict": "unknown", "unsupported": [], "notes": f"Fact check unavailable: {e}"}
 
 
-def image_candidates(db: Session, article: dict, sources: list[RawArticle]) -> list[dict]:
+def image_candidates(
+    db: Session, article: dict, sources: list[RawArticle], provided: list[dict] | None = None
+) -> list[dict]:
+    """Stock-photo candidates. Photos the editor `provided` (uploaded with a transcript) come first."""
     queries: list[str] = []
     try:
         prompt = get_active(db, "image_keywords")
@@ -136,7 +155,8 @@ def image_candidates(db: Session, article: dict, sources: list[RawArticle]) -> l
         pass
     if not queries:
         queries = article["tags"][:2] or [article["category"]]
-    return images.find_candidates(queries, [a.image_url for a in sources if a.image_url])
+    found = images.find_candidates(queries, [a.image_url for a in sources if a.image_url])
+    return (provided or []) + [c for c in found if c["url"] not in {p["url"] for p in provided or []}]
 
 
 def generate_for_cluster(
@@ -147,24 +167,46 @@ def generate_for_cluster(
     existing: GeneratedArticle | None = None,
 ) -> GeneratedArticle:
     """Write a draft for the cluster. With `existing`, that draft is regenerated in place."""
-    s = get_settings()
     sources = _pick_sources(cluster)
     if not sources:
         raise LLMError("Cluster has no extracted source text")
+    return generate_from_sources(db, sources, cluster=cluster, style_note=style_note, existing=existing)
+
+
+def generate_from_sources(
+    db: Session,
+    sources: list[RawArticle],
+    *,
+    cluster: StoryCluster | None = None,
+    style_note: str | None = None,
+    existing: GeneratedArticle | None = None,
+    writer_prompt: str = "writer",
+    provided_images: list[dict] | None = None,
+) -> GeneratedArticle:
+    """Write a draft from exactly these source articles.
+
+    With `cluster`, the draft belongs to that story and the story is marked generated. Without one (an
+    editor combined hand-picked articles, possibly from several stories), the draft stands alone and is
+    linked only to its sources; the stories those articles came from are left as they were."""
+    s = get_settings()
+    sources = [a for a in sources if a.text]
+    if not sources:
+        raise LLMError("None of the chosen articles has extracted text to write from")
+    label = f"Cluster {cluster.id}" if cluster else "Composed draft"
     for a in sources:
         extract_facts(db, a)
 
-    article, model, prompt_version = write_article(db, sources, style_note=style_note)
+    article, model, prompt_version = write_article(db, sources, style_note=style_note, prompt_key=writer_prompt)
     source_texts = {a.id: a.text or "" for a in sources}
     score, detail = originality.check(article["body_md"], source_texts)
     if 1 - score > s.originality_max_overlap:
-        log.info("Cluster %s draft too close to a source (%.2f overlap), rewriting", cluster.id, 1 - score)
+        log.info("%s too close to a source (%.2f overlap), rewriting", label, 1 - score)
         try:
             article, rmodel = rewrite_article(db, article, sources, detail)
         except LLMError as e:
             # Keep the draft (it will be flagged) rather than failing the whole story: the editor can
             # still rewrite it from the Review screen.
-            log.warning("Cluster %s rewrite failed, keeping flagged draft: %s", cluster.id, e)
+            log.warning("%s rewrite failed, keeping flagged draft: %s", label, e)
             detail["rewrite_failed"] = str(e)[:300]
         else:
             model = f"{model} + rewrite {rmodel}" if rmodel else model
@@ -174,11 +216,11 @@ def generate_for_cluster(
     detail["threshold"] = s.originality_max_overlap  # what this draft was judged against (UI colours use it)
 
     checks = fact_check(db, article["body_md"], sources)
-    candidates = image_candidates(db, article, sources)
+    candidates = image_candidates(db, article, sources, provided_images)
     first_safe = next((c for c in candidates if c.get("safe")), None)
 
     fields = dict(
-        cluster_id=cluster.id,
+        cluster_id=cluster.id if cluster else None,
         headline=article["headline"],
         slug=slugify(article["headline"]),
         dek=article["dek"],
@@ -210,7 +252,8 @@ def generate_for_cluster(
     db.flush()
     for a in sources:
         db.add(GeneratedArticleSource(generated_article_id=gen.id, raw_article_id=a.id))
-    cluster.status = "generated"
+    if cluster is not None:
+        cluster.status = "generated"
     db.commit()
     db.refresh(gen)
     return gen

@@ -7,9 +7,9 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth import require_admin
 from app.db import get_db
 from app.models import RawArticle, StoryCluster
-from app.schemas import ArticleDetail, ClusterOut, RawArticleDetail, RawArticleOut
+from app.schemas import ArticleDetail, ClusterOut, ComposeIn, RawArticleDetail, RawArticleOut
 from app.services.llm.router import LLMError
-from app.services.writer import generate_for_cluster
+from app.services.writer import MAX_COMPOSE_SOURCES, generate_for_cluster, generate_from_sources, style_note_for
 
 router = APIRouter(prefix="/api", tags=["stories"], dependencies=[Depends(require_admin)])
 
@@ -17,7 +17,7 @@ router = APIRouter(prefix="/api", tags=["stories"], dependencies=[Depends(requir
 def _cluster_out(c: StoryCluster) -> ClusterOut:
     out = ClusterOut.model_validate(c, from_attributes=True)
     arts = sorted(c.articles, key=lambda a: a.fetched_at, reverse=True)
-    out.articles = [RawArticleOut.model_validate(a) for a in arts]
+    out.articles = [RawArticleOut.model_validate(a).model_copy(update={"has_text": bool(a.text)}) for a in arts]
     out.article_count = len(arts)
     out.outlets = sorted({a.source.name for a in arts})
     out.generated_id = c.generated[0].id if c.generated else None
@@ -67,6 +67,36 @@ def generate_story(cluster_id: int, db: Session = Depends(get_db)):
         raise HTTPException(503, str(e)) from e
     c.last_error = None
     db.commit()
+    return gen
+
+
+@router.post("/stories/compose", response_model=ArticleDetail, status_code=201)
+def compose_story(body: ComposeIn, db: Session = Depends(get_db)):
+    """Write one new draft from articles the editor picked, even across different stories."""
+    ids = list(dict.fromkeys(body.raw_article_ids))  # de-duplicate, keep the editor's order
+    if len(ids) > MAX_COMPOSE_SOURCES:
+        raise HTTPException(422, f"Pick at most {MAX_COMPOSE_SOURCES} articles to build one draft from.")
+    found = {
+        a.id: a
+        for a in db.scalars(
+            select(RawArticle).where(RawArticle.id.in_(ids)).options(selectinload(RawArticle.source))
+        )
+    }
+    missing = [i for i in ids if i not in found]
+    if missing:
+        raise HTTPException(404, "Some chosen articles no longer exist. Refresh the page and pick again.")
+    sources = [found[i] for i in ids]
+    no_text = [a for a in sources if not a.text]
+    if no_text:
+        names = "; ".join(f"{a.source.name}: {a.title[:80]}" for a in no_text[:3])
+        raise HTTPException(
+            422, f"The full text of these articles hasn't been extracted yet, so the AI can't use them: {names}"
+        )
+    try:
+        gen = generate_from_sources(db, sources, style_note=style_note_for(body.tone, body.note))
+    except LLMError as e:
+        db.rollback()
+        raise HTTPException(503, str(e)) from e
     return gen
 
 

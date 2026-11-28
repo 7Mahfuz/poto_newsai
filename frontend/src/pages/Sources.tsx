@@ -12,7 +12,13 @@ import { ago, host } from '../lib/format'
 import type { Source, SourceInput, SourceTest, SourceType } from '../lib/types'
 
 const CATEGORIES = CATEGORY_NAMES
-const TYPE_LABEL: Record<SourceType, string> = { rss: 'RSS / Atom feed', website: 'Website (auto-detect)', sitemap: 'News sitemap' }
+const TYPE_LABEL: Record<SourceType, string> = {
+  rss: 'RSS / Atom feed',
+  website: 'Website (auto-detect)',
+  sitemap: 'News sitemap',
+  wordpress: 'WordPress (wp-json)',
+  events: 'Event listing (schema.org)',
+}
 
 export function Sources() {
   const qc = useQueryClient()
@@ -173,7 +179,7 @@ function SourceForm({ source, prefill, onClose }: { source: Source | null; prefi
         </div>
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
           <div className="space-y-4">
-            <Field label="Feed or website URL" hint={form.type === 'website' ? 'We look for an RSS link, then a news sitemap, then article links on the page.' : undefined}>
+            <Field label="Feed or website URL" hint={form.type === 'website' ? 'We look for an RSS link, a news sitemap, a WordPress wp-json endpoint, or article links on the page.' : undefined}>
               <Input value={form.url} onChange={(e) => set('url', e.target.value)} placeholder="https://feeds.npr.org/1001/rss.xml" autoFocus />
             </Field>
             <div className="grid grid-cols-2 gap-3">
@@ -229,7 +235,7 @@ function SourceForm({ source, prefill, onClose }: { source: Source | null; prefi
   )
 }
 
-function TestPreview({ test, loading }: { test: SourceTest | null; loading: boolean }) {
+export function TestPreview({ test, loading }: { test: SourceTest | null; loading: boolean }) {
   if (loading) return <div className="space-y-2 rounded-xl border border-line-soft p-4">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-12" />)}</div>
   if (!test)
     return (
@@ -273,7 +279,7 @@ function Suggestions({ existing, onPick }: { existing: Source[]; onPick: (s: Sou
   return (
     <section className="mt-10">
       <div className="flex items-center gap-2"><Sparkles className="size-4 text-accent" /><Eyebrow>Free US sources to start with</Eyebrow></div>
-      <p className="mt-1 text-sm text-faint">US government sites (NASA, SEC, NOAA, White House) publish public-domain content. Feed URLs change, so test before adding.</p>
+      <p className="mt-1 text-sm text-faint">Includes US government public-domain feeds and Creative Commons / WordPress outlets. Photos grabbed from source feeds stay marked reference until you verify their credits. Feed URLs change, so test before adding.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {items.map((s) => (
           <button key={s.url} onClick={() => onPick(s)} className="group rounded-xl border border-line-soft bg-panel/60 p-4 text-left transition-colors hover:border-accent/40">

@@ -31,6 +31,9 @@ import { alpha, inkFor } from '../lib/ink'
 import { DEFAULT_OVERLAP_THRESHOLD, reviewRisks } from '../lib/types'
 import type { ArticleDetail, ImageCandidate, RawArticleDetail, ReviewAction, ReviewRisk } from '../lib/types'
 
+/** Parts of a transcript pasted on the From transcript page: no web page to link to. */
+const isSubmitted = (s: { url: string }) => s.url.startsWith('internal://')
+
 export function Review() {
   const id = Number(useParams().id)
   const q = useQuery({ queryKey: ['article', id], queryFn: () => api.article(id) })
@@ -284,7 +287,9 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
                   <Markdown>{article.body_md}</Markdown>
                 </div>
                 <p className="mt-8 border-t border-line-soft pt-4 text-sm text-faint">
-                  Based on reporting from {article.sources.map((s) => s.source.name).join(', ')}.
+                  {article.sources.length > 0 && article.sources.every(isSubmitted)
+                    ? 'Based on a transcript submitted to the newsroom.'
+                    : `Based on reporting from ${[...new Set(article.sources.map((s) => s.source.name))].join(', ')}.`}
                 </p>
               </>
             )}
@@ -411,12 +416,16 @@ function SourceCard({
           <span className="text-[13px] font-semibold" style={{ color: ink }}>{source.source.name}</span>
           <span className="ml-auto font-mono text-[10px] text-faint">{ago(source.published_at ?? source.fetched_at)}</span>
         </div>
-        <a href={source.url} target="_blank" rel="noreferrer" className="group mt-2 block text-sm leading-snug hover:text-accent">
-          {source.title}
-          <ExternalLink className="ml-1 inline size-3 opacity-50 group-hover:opacity-100" />
-        </a>
+        {isSubmitted(source) ? (
+          <p className="mt-2 text-sm leading-snug">{source.title}</p>
+        ) : (
+          <a href={source.url} target="_blank" rel="noreferrer" className="group mt-2 block text-sm leading-snug hover:text-accent">
+            {source.title}
+            <ExternalLink className="ml-1 inline size-3 opacity-50 group-hover:opacity-100" />
+          </a>
+        )}
         <div className="mt-2 flex items-center justify-between font-mono text-[10px] text-faint">
-          <span>{host(source.url)}</span>
+          <span>{isSubmitted(source) ? (source.author ? `transcript · ${source.author}` : 'submitted transcript') : host(source.url)}</span>
           {overlap && (
             <span className={clsx(overlap.overlap > threshold ? 'text-danger' : overlap.overlap > threshold / 2 ? 'text-accent' : 'text-success')}>
               {pct(overlap.overlap)} wording overlap

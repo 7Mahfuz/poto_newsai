@@ -80,7 +80,7 @@ def dashboard(db: Session = Depends(get_db)):
         "raw_today": sum(fetched_b),
         "sources": {
             "active": sum(health.values()),
-            "total": db.scalar(select(func.count(Source.id))) or 0,
+            "total": db.scalar(select(func.count(Source.id)).where(Source.type != "manual")) or 0,
             "health": health,
         },
         "stories": {

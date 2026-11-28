@@ -1,0 +1,415 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { clsx } from 'clsx'
+import { Check, CircleCheck, ExternalLink, FileText, FlaskConical, MapPin, Minus, Plus, TriangleAlert, X } from 'lucide-react'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { toast } from 'sonner'
+import { RunButton } from '../components/RunButton'
+import { Button, Card, Empty, PageHeader, Skeleton } from '../components/ui'
+import { api } from '../lib/api'
+import { useConfirm } from '../lib/confirm'
+import { host } from '../lib/format'
+import type { CapabilityLevel, Channel, OrgFeed, OrgLinkKind, OrgStatus, SourceList, SourceListOrg, SourceTest } from '../lib/types'
+import { TestPreview } from './Sources'
+
+const STATUS: Record<OrgStatus, { label: string; tone: string }> = {
+  ready: { label: 'Ready', tone: 'text-success bg-success/10 border-success/25' },
+  partial: { label: 'Partial', tone: 'text-accent bg-accent/10 border-accent/25' },
+  unusable: { label: 'Not usable', tone: 'text-muted bg-panel-2 border-line' },
+  blocked: { label: 'Blocked', tone: 'text-danger bg-danger/10 border-danger/25' },
+  manual: { label: 'Manual', tone: 'text-info bg-info/10 border-info/25' },
+}
+const STATUS_ORDER: OrgStatus[] = ['ready', 'partial', 'blocked', 'unusable', 'manual']
+
+const CHANNELS: { key: Channel; label: string }[] = [
+  { key: 'website', label: 'Website' },
+  { key: 'news', label: 'Own news' },
+  { key: 'events', label: 'Events' },
+  { key: 'mentions', label: 'News mentions' },
+  { key: 'linkedin', label: 'LinkedIn' },
+  { key: 'facebook', label: 'Facebook' },
+  { key: 'youtube', label: 'YouTube' },
+]
+
+const LEVEL: Record<CapabilityLevel, { label: string; icon: typeof Check; tone: string }> = {
+  yes: { label: 'Works', icon: Check, tone: 'text-success bg-success/12' },
+  partial: { label: 'Partly', icon: TriangleAlert, tone: 'text-accent bg-accent/12' },
+  no: { label: "Can't", icon: X, tone: 'text-danger bg-danger/10' },
+  none: { label: 'Nothing to try', icon: Minus, tone: 'text-faint' },
+}
+
+const LINK_LABEL: Record<OrgLinkKind, string> = {
+  website: 'Website',
+  events: 'Events / news',
+  linkedin: 'LinkedIn',
+  facebook: 'Facebook',
+  youtube: 'YouTube',
+}
+const LINK_ORDER: OrgLinkKind[] = ['website', 'events', 'linkedin', 'facebook', 'youtube']
+
+/** Word report on the gaps: what each needs (API, paid service, permission) and the cost.
+ *  Rebuilt from the source list by docs/potomac24/build_source_gaps_doc.js. */
+const GAPS_REPORT = '/docs/Potomac24-Source-Gaps.docx'
+
+function GapsReportLink({ compact }: { compact?: boolean }) {
+  return (
+    <a
+      href={GAPS_REPORT}
+      download
+      title="Word document: what each missing channel needs (API key, paid service or permission) and what it costs"
+      className={clsx(
+        'inline-flex items-center gap-2 rounded-lg font-medium whitespace-nowrap transition-colors',
+        compact
+          ? 'text-xs text-accent hover:underline'
+          : 'h-10 border border-line bg-panel px-4 text-sm text-ink hover:border-faint hover:bg-panel-2',
+      )}
+    >
+      <FileText className={compact ? 'size-3.5' : 'size-4'} />
+      {compact ? "What it takes to fill the gaps (Word)" : "Gaps & costs report (.docx)"}
+    </a>
+  )
+}
+
+const sourceBody = (o: SourceListOrg, f: OrgFeed) => ({
+  name: o.feeds.length > 1 ? `${o.name} · ${f.label}` : o.name,
+  type: f.type,
+  url: f.url,
+  category: f.category,
+  selectors: f.selectors ?? null,
+})
+
+export function Potomac24() {
+  const qc = useQueryClient()
+  const confirm = useConfirm()
+  const list = useQuery({ queryKey: ['potomac24-sources'], queryFn: api.potomac24Sources })
+  const [filter, setFilter] = useState<OrgStatus | 'all'>('all')
+
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['potomac24-sources'] })
+    qc.invalidateQueries({ queryKey: ['sources'] })
+  }
+
+  const orgs = list.data?.organizations ?? []
+  const pendingReady = orgs.flatMap((o) => o.feeds.filter((f) => f.quality === 'ready' && !f.added).map((f) => ({ o, f })))
+  const addedCount = orgs.reduce((n, o) => n + o.feeds.filter((f) => f.added).length, 0)
+
+  const addAll = useMutation({
+    mutationFn: async (items: typeof pendingReady) => {
+      const failed: string[] = []
+      for (const { o, f } of items) {
+        try {
+          await api.createSource(sourceBody(o, f))
+        } catch (e) {
+          failed.push(`${o.name} (${f.label}): ${(e as Error).message}`)
+        }
+      }
+      return { added: items.length - failed.length, failed }
+    },
+    onSuccess: ({ added, failed }) => {
+      if (added) toast.success(`Added ${added} source${added === 1 ? '' : 's'}`, { description: 'Run the pipeline to fetch their articles and draft stories.' })
+      if (failed.length) toast.error(`${failed.length} source${failed.length === 1 ? '' : 's'} not added`, { description: failed.join('\n') })
+    },
+    onSettled: refresh,
+  })
+
+  async function askAddAll() {
+    const ok = await confirm({
+      title: `Add ${pendingReady.length} ready feed${pendingReady.length === 1 ? '' : 's'} as sources?`,
+      body: (
+        <div className="space-y-2">
+          <ul className="max-h-60 list-disc overflow-y-auto pl-5">
+            {pendingReady.map(({ o, f }) => <li key={f.id}>{o.name} <span className="text-faint">· {f.label}</span></li>)}
+          </ul>
+          <p>Partial feeds are left out; add those one by one after testing. You can pause or remove any source on the Sources page.</p>
+        </div>
+      ),
+      confirmLabel: 'Add sources',
+    })
+    if (ok) addAll.mutate(pendingReady)
+  }
+
+  const counts = Object.fromEntries(STATUS_ORDER.map((s) => [s, orgs.filter((o) => o.status === s).length])) as Record<OrgStatus, number>
+  const shown = orgs
+    .filter((o) => filter === 'all' || o.status === filter)
+    .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status))
+
+  return (
+    <div>
+      <PageHeader
+        eyebrow="Potomac24"
+        title="Organization source list"
+        actions={
+          <>
+            <GapsReportLink />
+            {addedCount > 0 && <RunButton />}
+            <Button
+              variant="primary"
+              icon={<Plus className="size-4" />}
+              disabled={!pendingReady.length}
+              loading={addAll.isPending}
+              onClick={askAddAll}
+              title={pendingReady.length ? undefined : 'Every ready feed is already a source'}
+            >
+              {pendingReady.length ? `Add ${pendingReady.length} ready feeds` : 'All ready feeds added'}
+            </Button>
+          </>
+        }
+      >
+        Every organization from the Potomac24 test spreadsheet, and what we can and can't collect from each channel.
+        Add the working feeds, then run the pipeline to fetch their posts and draft stories.
+      </PageHeader>
+
+      {list.isLoading ? (
+        <div className="space-y-2">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-28" />)}</div>
+      ) : list.isError ? (
+        <Empty icon={<X className="size-6" />} title="Couldn't load the source list" action={<Button onClick={() => list.refetch()}>Try again</Button>}>
+          {(list.error as Error).message}
+        </Empty>
+      ) : (
+        <>
+          <CapabilityMatrix data={list.data!} />
+
+          <div className="mb-5 mt-10 flex flex-wrap items-center gap-2">
+            <FilterChip active={filter === 'all'} onClick={() => setFilter('all')} label="All" count={orgs.length} />
+            {STATUS_ORDER.map((s) => (
+              <FilterChip key={s} active={filter === s} onClick={() => setFilter(s)} label={STATUS[s].label} count={counts[s]} title={list.data!.status_legend[s]} />
+            ))}
+            <span className="ml-auto flex items-center gap-1.5 font-mono text-[11px] text-faint">
+              <MapPin className="size-3.5" /> {list.data!.region} · checked {list.data!.checked_on}
+            </span>
+          </div>
+          {filter !== 'all' && <p className="-mt-2 mb-4 text-sm text-muted">{list.data!.status_legend[filter]}</p>}
+          <div className="space-y-3">
+            {shown.map((o) => <OrgCard key={o.id} org={o} onAdded={refresh} />)}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function CapabilityMatrix({ data }: { data: SourceList }) {
+  const orgs = data.organizations
+  const [picked, setPicked] = useState<{ org: SourceListOrg; channel: Channel } | null>(null)
+  const works = (c: Channel) => orgs.filter((o) => o.capabilities[c].level === 'yes').length
+  const partly = (c: Channel) => orgs.filter((o) => o.capabilities[c].level === 'partial').length
+  const pickedCap = picked && picked.org.capabilities[picked.channel]
+
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft px-4 py-3 sm:px-5">
+        <div>
+          <h2 className="text-base font-semibold">What we can collect</h2>
+          <p className="text-xs text-faint">Click any cell to see why.<span className="sm:hidden"> Swipe the table sideways for every channel.</span></p>
+          <div className="mt-1"><GapsReportLink compact /></div>
+        </div>
+        <div className="flex flex-wrap gap-3 text-xs text-muted">
+          {(Object.keys(LEVEL) as CapabilityLevel[]).map((l) => (
+            <span key={l} className="flex items-center gap-1.5"><LevelIcon level={l} /> {LEVEL[l].label}</span>
+          ))}
+        </div>
+      </div>
+      {picked && pickedCap && (
+        <div className="flex items-start gap-3 border-b border-line-soft bg-panel-2/40 px-4 py-3 text-sm sm:px-5">
+          <LevelIcon level={pickedCap.level} />
+          <p className="flex-1">
+            <span className="font-medium">{picked.org.name} · {CHANNELS.find((c) => c.key === picked.channel)!.label}:</span>{' '}
+            <span className="text-muted">{pickedCap.note}</span>
+          </p>
+          <button aria-label="Close" onClick={() => setPicked(null)} className="text-faint hover:text-ink"><X className="size-4" /></button>
+        </div>
+      )}
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[640px] text-sm">
+          <thead>
+            <tr className="border-b border-line-soft text-left">
+              <th className="sticky left-0 z-10 bg-panel px-4 py-2.5 font-mono text-[10px] font-normal uppercase tracking-[0.14em] text-faint sm:px-5">Organization</th>
+              {CHANNELS.map((c) => (
+                <th key={c.key} title={data.channel_legend[c.key]} className="px-2 py-2.5 text-center font-mono text-[10px] font-normal uppercase tracking-[0.14em] text-faint">
+                  {c.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line-soft">
+            {orgs.map((o) => (
+              <tr key={o.id} className="hover:bg-panel-2/40">
+                <td className="sticky left-0 z-10 max-w-36 bg-panel px-4 py-2 sm:max-w-none sm:px-5">
+                  <a href={`#org-${o.id}`} title={o.name} className="flex items-center gap-2 hover:text-accent">
+                    <span className={clsx('size-2 shrink-0 rounded-full', o.status === 'ready' ? 'bg-success' : o.status === 'partial' ? 'bg-accent' : o.status === 'manual' ? 'bg-info' : 'bg-danger/70')} />
+                    <span className="truncate">{o.name}</span>
+                  </a>
+                </td>
+                {CHANNELS.map((c) => {
+                  const cap = o.capabilities[c.key]
+                  const active = picked?.org.id === o.id && picked.channel === c.key
+                  return (
+                    <td key={c.key} className="px-2 py-1.5 text-center">
+                      <button
+                        onClick={() => setPicked(active ? null : { org: o, channel: c.key })}
+                        title={cap.note}
+                        aria-label={`${o.name}, ${c.label}: ${LEVEL[cap.level].label}. ${cap.note}`}
+                        aria-pressed={active}
+                        className={clsx('rounded-md p-1 transition-shadow', active && 'ring-2 ring-accent')}
+                      >
+                        <LevelIcon level={cap.level} />
+                      </button>
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t border-line text-xs text-muted">
+              <td className="sticky left-0 z-10 bg-panel px-4 py-2.5 font-medium sm:px-5">Works / partly</td>
+              {CHANNELS.map((c) => (
+                <td key={c.key} className="px-2 py-2.5 text-center font-mono">
+                  <span className="text-success">{works(c.key)}</span> / <span className="text-accent">{partly(c.key)}</span>
+                </td>
+              ))}
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </Card>
+  )
+}
+
+function LevelIcon({ level }: { level: CapabilityLevel }) {
+  const { icon: Icon, tone } = LEVEL[level]
+  return (
+    <span className={clsx('inline-grid size-6 place-items-center rounded-md', tone)}>
+      <Icon className="size-3.5" strokeWidth={2.5} />
+    </span>
+  )
+}
+
+function FilterChip({ active, onClick, label, count, title }: { active: boolean; onClick: () => void; label: string; count: number; title?: string }) {
+  return (
+    <button
+      onClick={onClick}
+      title={title}
+      aria-pressed={active}
+      className={clsx(
+        'rounded-lg border px-3 py-1.5 text-sm transition-colors',
+        active ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line-soft text-muted hover:border-line hover:text-ink',
+      )}
+    >
+      {label} <span className="ml-1 font-mono text-[11px] text-faint">{count}</span>
+    </button>
+  )
+}
+
+function OrgCard({ org, onAdded }: { org: SourceListOrg; onAdded: () => void }) {
+  return (
+    <Card className="scroll-mt-20 p-4 sm:p-5">
+      <div id={`org-${org.id}`} className="flex flex-wrap items-center gap-2">
+        <h3 className="text-base font-semibold">{org.name}</h3>
+        <span className={clsx('rounded-md border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider', STATUS[org.status].tone)}>
+          {STATUS[org.status].label}
+        </span>
+        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-faint">{org.org_type}</span>
+      </div>
+      <p className="mt-1.5 text-sm text-muted">{org.note}</p>
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {LINK_ORDER.filter((k) => org.links[k]).map((k) => (
+          <a
+            key={k}
+            href={org.links[k]}
+            target="_blank"
+            rel="noreferrer"
+            title={org.links[k]}
+            className="inline-flex items-center gap-1 rounded-md border border-line-soft px-2 py-1 text-xs text-muted transition-colors hover:border-accent/40 hover:text-accent"
+          >
+            {LINK_LABEL[k]} <ExternalLink className="size-3" />
+          </a>
+        ))}
+      </div>
+
+      {org.feeds.length ? (
+        <ul className="mt-4 divide-y divide-line-soft rounded-xl border border-line-soft">
+          {org.feeds.map((f) => <FeedRow key={f.id} org={org} feed={f} onAdded={onAdded} />)}
+        </ul>
+      ) : (
+        <p className="mt-4 rounded-xl border border-dashed border-line px-4 py-3 text-sm text-faint">
+          No feed we can collect from yet, so there's nothing to add. The matrix above shows what was tried.
+        </p>
+      )}
+    </Card>
+  )
+}
+
+function FeedRow({ org, feed, onAdded }: { org: SourceListOrg; feed: OrgFeed; onAdded: () => void }) {
+  const confirm = useConfirm()
+  const [test, setTest] = useState<SourceTest | null>(null)
+  const [showTest, setShowTest] = useState(false)
+
+  const runTest = useMutation({
+    mutationFn: () => api.testSource({ type: feed.type, url: feed.url, selectors: feed.selectors ?? null }),
+    onMutate: () => setShowTest(true),
+    onSuccess: setTest,
+    onError: (e: Error) => setTest({ ok: false, method: null, feed_url: null, feed_title: null, items: [], error: e.message }),
+  })
+
+  const add = useMutation({
+    mutationFn: () => api.createSource(sourceBody(org, feed)),
+    onSuccess: () => {
+      toast.success(`${org.name} · ${feed.label} added`, { description: 'Its items are fetched on the next pipeline run.' })
+      onAdded()
+    },
+    onError: (e: Error) => toast.error(`${feed.label} wasn't added`, { description: e.message }),
+  })
+
+  async function askAdd() {
+    if (feed.quality !== 'ready') {
+      const ok = await confirm({
+        title: `Add "${feed.label}" anyway?`,
+        body: <><p>{feed.note ?? 'This feed is only partly useful.'}</p><p className="mt-2">Run Test first to see what it would bring in.</p></>,
+        confirmLabel: 'Add anyway',
+      })
+      if (!ok) return
+    }
+    add.mutate()
+  }
+
+  return (
+    <li className="px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-medium">{feed.label}</span>
+            {feed.quality === 'partial' && (
+              <span className="rounded border border-accent/25 bg-accent/10 px-1 font-mono text-[10px] uppercase text-accent">partial</span>
+            )}
+          </div>
+          <p className="truncate font-mono text-[11px] text-faint" title={feed.url}>
+            {feed.type} · {host(feed.url)} · {feed.category}{feed.note ? ` · ${feed.note}` : ''}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Button size="sm" icon={<FlaskConical className="size-4" />} loading={runTest.isPending} onClick={() => runTest.mutate()}>
+            Test
+          </Button>
+          {feed.added ? (
+            <Link to="/sources" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] text-success hover:bg-success/10">
+              <CircleCheck className="size-4" /> Added
+            </Link>
+          ) : (
+            <Button size="sm" variant={feed.quality === 'ready' ? 'primary' : 'outline'} icon={<Plus className="size-4" />} loading={add.isPending} onClick={askAdd}>
+              Add
+            </Button>
+          )}
+        </div>
+      </div>
+      {showTest && (
+        <div className="mt-3">
+          <div className="mb-2 flex justify-end">
+            <button onClick={() => setShowTest(false)} className="text-xs text-faint hover:text-ink">Hide preview</button>
+          </div>
+          <TestPreview test={test} loading={runTest.isPending} />
+        </div>
+      )}
+    </li>
+  )
+}

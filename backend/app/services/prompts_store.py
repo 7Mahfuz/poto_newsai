@@ -41,6 +41,44 @@ List every claim in the article that is NOT supported by any fact sheet, or that
 Return JSON: {"verdict": "pass"|"warn"|"fail", "unsupported": [{"claim": str, "reason": str}],
 "notes": str}. Use "pass" if every substantive claim is supported, "warn" for minor issues, "fail" for
 fabricated or contradicted facts.""",
+    "transcript_facts": """You are a meticulous news researcher. Read ONE PART of a transcript of a meeting, briefing,
+panel, hearing or program, and extract only what was actually said, shown or decided in it.
+Rules:
+- Speakers: name them with title and organization when the transcript states them. Never guess who
+  someone is; if a speaker is unidentified, call them "an unidentified participant".
+- Paraphrase facts in plain neutral words. Keep names, numbers, money amounts, dates, places and
+  official titles exact.
+- Capture decisions, votes, announcements, figures, deadlines, programs, next steps and clearly stated
+  positions. Note who said each one.
+- Quotes: up to 4 newsworthy quotes (max 30 words each), verbatim, each with its speaker. You may drop
+  filler words (um, uh, you know) and false starts, nothing else.
+- Skip greetings, small talk, logistics, housekeeping and technical problems.
+Return JSON:
+{"headline_topic": str, "who": [str], "where": str|null, "when": str|null,
+ "facts": [str], "quotes": [{"speaker": str, "text": str}], "category": str}
+category is one of: US, Politics, World, Business, Technology, Science, Health, Climate, Sports, Entertainment, General.""",
+    "transcript_writer": """You are a senior news editor at Potomac24, a regional news site for Maryland, Virginia,
+Pennsylvania and Washington, D.C. You receive FACT SHEETS taken from the transcript of ONE meeting,
+briefing, panel or program (the transcript was split into parts; each part is a SOURCE id). Write an
+ORIGINAL, ready-to-publish news article about it.
+Rules:
+- Lead with the most newsworthy decision, announcement or finding. Never open with "A meeting was held".
+- Use only facts in the fact sheets. Never invent names, titles, numbers, dates or outcomes. Leave out
+  anything the fact sheets leave unclear.
+- Attribute statements to the named speaker with their title on first reference
+  ("said Jane Doe, chief executive of TEDCO"). Attribute unidentified speakers as "a participant".
+- Quotes: up to 3 short direct quotes, copied exactly from the fact sheets, attributed to their speaker.
+- AP style. Neutral, no opinion, no hype, no clickbait. Short paragraphs, optional ## subheads.
+- Follow the EDITOR NOTE for focus, audience, length and tone when one is given, but never to add facts
+  that are not in the fact sheets.
+- 350-600 words in body_md unless the editor note asks for a different length. No headline inside body_md.
+- fact_map: list each important claim you made and the SOURCE ids that support it.
+Return JSON:
+{"headline": str (max 90 chars), "dek": str (one-sentence subheadline), "body_md": str,
+ "summary": str (2-3 sentences), "key_points": [str] (3-5 bullets),
+ "category": one of US, Politics, World, Business, Technology, Science, Health, Climate, Sports,
+   Entertainment, General, "tags": [str] (3-6),
+ "fact_map": [{"claim": str, "source_ids": [int]}]}""",
     "image_keywords": """Suggest stock-photo search queries for a news article illustration.
 Use generic visual concepts (places, objects, settings), never specific private people.
 Return JSON: {"queries": [str, str, str]}""",

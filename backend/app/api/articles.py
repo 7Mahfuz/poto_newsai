@@ -12,17 +12,9 @@ from app.schemas import ArticleCard, ArticleDetail, ArticlePatch, RegenerateIn, 
 from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
 from app.services import editorial
-from app.services.writer import fact_check, generate_for_cluster, slugify
+from app.services.writer import fact_check, generate_for_cluster, generate_from_sources, slugify, style_note_for
 
 router = APIRouter(prefix="/api/articles", tags=["articles"], dependencies=[Depends(require_admin)])
-
-TONE_NOTES = {
-    "neutral": None,
-    "explanatory": "Explain the background and why it matters; add a short 'What it means' section.",
-    "brief": "Keep it tight: 250-350 words.",
-    "detailed": "Go deeper: 600-800 words with subheads.",
-}
-
 
 def _card(a: GeneratedArticle) -> ArticleCard:
     card = ArticleCard.model_validate(a)
@@ -143,11 +135,21 @@ def regenerate_article(article_id: int, body: RegenerateIn, db: Session = Depend
     if a.status in ("approved", "published"):
         raise HTTPException(409, f"This article is {a.status}. Move it back to review before rewriting it.")
     cluster = db.get(StoryCluster, a.cluster_id) if a.cluster_id else None
-    if cluster is None:
-        raise HTTPException(409, "The story cluster for this article no longer exists")
-    note = " ".join(n for n in (TONE_NOTES[body.tone], body.note) if n) or None
+    note = style_note_for(body.tone, body.note)
     try:
-        generate_for_cluster(db, cluster, style_note=note, existing=a)
+        if cluster is not None:
+            generate_for_cluster(db, cluster, style_note=note, existing=a)
+        else:
+            # Built from hand-picked articles (or its story was deleted): rewrite from the same sources.
+            sources = list(a.sources)
+            if not sources:
+                raise HTTPException(409, "The source articles for this draft no longer exist, so it can't be rewritten.")
+            extra = {}
+            if all(s.status == "manual" for s in sources):
+                # Written from a submitted transcript: keep its writer prompt and the editor's own photos.
+                photos = [c for c in a.image_candidates or [] if c.get("provider") == "upload"]
+                extra = {"writer_prompt": "transcript_writer", "provided_images": photos}
+            generate_from_sources(db, sources, style_note=note, existing=a, **extra)
     except LLMError as e:
         raise HTTPException(503, str(e)) from e
     return _get(db, article_id)

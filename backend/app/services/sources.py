@@ -2,26 +2,39 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from urllib.parse import urlparse
 
 import httpx
 
-from app.services.fetch import website
-from app.services.fetch.http import client, polite_get
-from app.services.fetch.rss import FeedItem, looks_like_feed, parse_feed
+from app.services.fetch import events, website, wordpress
+from app.services.fetch.http import Blocked, client, polite_get
+from app.services.fetch.rss import FeedItem, is_wordpress_feed, looks_like_feed, parse_feed
 
 
 @dataclass
 class FetchResult:
     items: list[FeedItem]
-    method: str  # rss | discovered-rss | sitemap | selector | heuristic | not-modified
+    method: str  # rss | discovered-rss | wordpress | sitemap | events | selector | heuristic | not-modified
     feed_url: str | None = None
     feed_title: str | None = None
     etag: str | None = None
     last_modified: str | None = None
 
 
-def _read_feed(http: httpx.Client, feed_url: str, limit: int, etag: str | None, last_modified: str | None):
+# Given candidate article URLs, returns the ones already stored (so we don't spend requests on them).
+KnownUrls = Callable[[list[str]], set[str]]
+
+
+def _read_feed(
+    http: httpx.Client,
+    feed_url: str,
+    limit: int,
+    etag: str | None,
+    last_modified: str | None,
+    known_urls: KnownUrls | None = None,
+):
     headers = {}
     if etag:
         headers["If-None-Match"] = etag
@@ -33,7 +46,13 @@ def _read_feed(http: httpx.Client, feed_url: str, limit: int, etag: str | None, 
     r.raise_for_status()
     if not looks_like_feed(r.content):
         raise ValueError("URL did not return an RSS/Atom feed")
-    title, items = parse_feed(r.content, limit)
+    title, items = parse_feed(r.content, limit, base_url=str(r.url))
+    if items and is_wordpress_feed(r.content):
+        # Only new, image-less posts justify the extra wp-json request; known ones were saved already.
+        known = known_urls([i.url for i in items]) if known_urls else set()
+        fresh = [i for i in items if i.image_url is None and i.url not in known]
+        if fresh:
+            wordpress.enrich_missing_images(str(r.url), fresh, http)
     return title, items, r
 
 
@@ -47,26 +66,45 @@ def fetch_source(
     etag: str | None = None,
     last_modified: str | None = None,
     http: httpx.Client | None = None,
+    known_urls: KnownUrls | None = None,
 ) -> FetchResult:
     own = http is None
     http = http or client()
     try:
         if type == "rss":
-            title, items, r = _read_feed(http, url, limit, etag, last_modified)
+            title, items, r = _read_feed(http, url, limit, etag, last_modified, known_urls)
             if r.status_code == 304:
                 return FetchResult([], "not-modified", url, etag=etag, last_modified=last_modified)
             return FetchResult(items, "rss", url, title, r.headers.get("etag"), r.headers.get("last-modified"))
 
+        if type == "wordpress" or (type == "website" and wordpress.is_wp_endpoint(feed_url)):
+            # A website auto-detected as WordPress stores its wp-json endpoint as feed_url: read it as JSON.
+            wp = wordpress.read_wp(feed_url if type == "website" else url, http, limit, etag, last_modified)
+            if wp.not_modified:
+                return FetchResult([], "not-modified", wp.endpoint, etag=etag, last_modified=last_modified)
+            return FetchResult(wp.items, "wordpress", wp.endpoint, etag=wp.etag, last_modified=wp.last_modified)
+
         if type == "sitemap":
+            if urlparse(url).path.lower().endswith(".xml"):
+                # A specific sitemap file: list its newest pages (optionally only one section, e.g. /events/).
+                path = (selectors or {}).get("path")
+                return FetchResult(website.from_sitemap_url(url, http, limit, path), "sitemap", url)
             return FetchResult(website.from_news_sitemap(url, http, limit), "sitemap")
+
+        if type == "events":
+            # Upcoming events from the page's schema.org JSON-LD, limited to Potomac24's region by default.
+            raw = (selectors or {}).get("regions")
+            regions = {r.strip().upper() for r in raw.split(",") if r.strip()} if raw else events.DEFAULT_REGIONS
+            return FetchResult(events.from_event_page(url, http, limit, regions), "events", url)
 
         # type == "website"
         selector = (selectors or {}).get("link")
         if selector:
             return FetchResult(website.from_listing_page(url, http, limit, selector), "selector")
-        resolved = feed_url or website.discover_feed(url, http)
+        hints: dict = {}
+        resolved = feed_url or website.discover_feed(url, http, hints)
         if resolved:
-            title, items, r = _read_feed(http, resolved, limit, etag, last_modified)
+            title, items, r = _read_feed(http, resolved, limit, etag, last_modified, known_urls)
             if r.status_code == 304:
                 return FetchResult([], "not-modified", resolved, etag=etag, last_modified=last_modified)
             if items:
@@ -76,6 +114,13 @@ def fetch_source(
         items = website.from_news_sitemap(url, http, limit)
         if items:
             return FetchResult(items, "sitemap")
+        if hints.get("wordpress"):  # only probe wp-json on sites whose homepage says they run WordPress
+            try:
+                wp = wordpress.read_wp(url, http, limit)
+                if wp.items:
+                    return FetchResult(wp.items, "wordpress", wp.endpoint, etag=wp.etag, last_modified=wp.last_modified)
+            except (httpx.HTTPError, Blocked, ValueError):
+                pass
         return FetchResult(website.from_listing_page(url, http, limit), "heuristic")
     finally:
         if own:

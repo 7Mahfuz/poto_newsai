@@ -21,7 +21,7 @@ def test_fresh_database_migrates_to_the_models_schema():
     run_migrations(engine)
     assert _schema_diff(engine) == []
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002_story_attempts"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003_uploads"
 
 
 def test_pre_migration_database_is_adopted_not_recreated():

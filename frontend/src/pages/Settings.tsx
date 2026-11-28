@@ -13,6 +13,8 @@ const PROMPT_INFO: Record<string, { title: string; desc: string }> = {
   writer: { title: 'Article writer', desc: 'Writes the original story from fact sheets only, never from source text.' },
   rewrite: { title: 'Originality rewrite', desc: 'Used when a draft shares too much wording with a source.' },
   factcheck: { title: 'Fact check', desc: 'Lists claims in the draft that no fact sheet supports.' },
+  transcript_facts: { title: 'Transcript facts', desc: 'Turns each part of a meeting or program transcript into a fact sheet with speakers and quotes.' },
+  transcript_writer: { title: 'Transcript writer', desc: 'Writes the story on the From transcript page, from the transcript fact sheets only.' },
   image_keywords: { title: 'Image search', desc: 'Suggests stock-photo searches for the story.' },
 }
 

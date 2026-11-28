@@ -1,14 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { ArrowUpRight, EyeOff, Layers, PenLine } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowUpRight, ChevronDown, EyeOff, Layers, PenLine, Sparkles, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Button, Card, Empty, Eyebrow, PageHeader, Select, Skeleton } from '../components/ui'
+import { Button, Card, Empty, Eyebrow, Field, PageHeader, Select, Skeleton, Textarea } from '../components/ui'
 import { api } from '../lib/api'
 import { ago } from '../lib/format'
 import { inkForName } from '../lib/ink'
-import type { Cluster } from '../lib/types'
+import type { Cluster, RawArticle, Tone } from '../lib/types'
 
 const STATUS_LABEL: Record<string, string> = {
   collecting: 'Gathering coverage',
@@ -18,15 +18,50 @@ const STATUS_LABEL: Record<string, string> = {
   failed: 'Writing failed',
 }
 
+/** Backend MAX_COMPOSE_SOURCES: the most articles one combined draft can be built from. */
+const MAX_PICK = 8
+
+type Picked = { article: RawArticle; storyId: number }
+type Selection = {
+  picked: Map<number, Picked>
+  toggle: (article: RawArticle, storyId: number) => void
+  setMany: (articles: RawArticle[], storyId: number, on: boolean) => void
+}
+
 export function Stories() {
   const [hours, setHours] = useState(48)
   const [minOutlets, setMinOutlets] = useState(1)
+  const [composing, setComposing] = useState(false)
+  // Kept outside the query data, so ticks survive changing the filters or a refetch.
+  const [picked, setPicked] = useState<Map<number, Picked>>(new Map())
   const q = useQuery({ queryKey: ['stories', hours, minOutlets], queryFn: () => api.stories({ hours, min_outlets: minOutlets }) })
 
+  const toggle = useCallback((article: RawArticle, storyId: number) => {
+    setPicked((prev) => {
+      const next = new Map(prev)
+      if (next.has(article.id)) next.delete(article.id)
+      else if (next.size < MAX_PICK) next.set(article.id, { article, storyId })
+      return next
+    })
+  }, [])
+  const setMany = useCallback((articles: RawArticle[], storyId: number, on: boolean) => {
+    setPicked((prev) => {
+      const next = new Map(prev)
+      for (const a of articles) {
+        if (!on) next.delete(a.id)
+        else if (a.has_text && !next.has(a.id) && next.size < MAX_PICK) next.set(a.id, { article: a, storyId })
+      }
+      return next
+    })
+  }, [])
+  const selection: Selection = { picked, toggle, setMany }
+  const clear = () => setPicked(new Map())
+
   return (
-    <div>
+    <div className={clsx(picked.size > 0 && 'pb-24')}>
       <PageHeader eyebrow="Stories" title="Who's covering what">
-        Articles about the same event are grouped into one story. Stories covered by more outlets give the AI more facts to cross-check.
+        Articles about the same event are grouped into one story. Open a story and tick articles (from one story or
+        several) to have the AI build a new article from just those.
       </PageHeader>
       <div className="mb-6 flex flex-wrap gap-3">
         <div className="w-44">
@@ -51,7 +86,20 @@ export function Stories() {
           Stories appear after the pipeline pulls articles from your sources. Try a longer time window or add more sources.
         </Empty>
       ) : (
-        <div className="space-y-3">{q.data.map((c) => <StoryRow key={c.id} c={c} />)}</div>
+        <div className="space-y-3">{q.data.map((c) => <StoryRow key={c.id} c={c} selection={selection} />)}</div>
+      )}
+
+      {picked.size > 0 && <SelectionBar picked={picked} onClear={clear} onCompose={() => setComposing(true)} />}
+      {composing && (
+        <ComposeDialog
+          picked={picked}
+          onRemove={(a) => toggle(a, picked.get(a.id)?.storyId ?? 0)}
+          onClose={() => setComposing(false)}
+          onDone={() => {
+            setComposing(false)
+            clear()
+          }}
+        />
       )}
     </div>
   )
@@ -68,7 +116,7 @@ function friendlyError(raw: string) {
   return first.length > 160 ? `${first.slice(0, 160)}…` : first
 }
 
-function StoryRow({ c }: { c: Cluster }) {
+function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
@@ -102,23 +150,38 @@ function StoryRow({ c }: { c: Cluster }) {
   const draftDeleted = c.status === 'generated' && !c.generated_id
   const statusLabel = draftDeleted ? 'Draft deleted' : STATUS_LABEL[c.status] ?? c.status
 
+  const { picked, toggle, setMany } = selection
+  const usable = c.articles.filter((a) => a.has_text)
+  const pickedHere = c.articles.filter((a) => picked.has(a.id)).length
+  const allPicked = usable.length > 0 && usable.every((a) => picked.has(a.id))
+  const full = picked.size >= MAX_PICK
+
   return (
-    <Card className={clsx('transition-colors', c.status === 'ignored' && 'opacity-50')}>
+    <Card className={clsx('transition-colors', c.status === 'ignored' && 'opacity-50', pickedHere > 0 && 'border-accent/50')}>
       <div className="flex flex-wrap items-start gap-4 p-5">
         <div className="flex w-14 shrink-0 flex-col items-center">
           <span className={clsx('display text-3xl font-bold', multi ? 'text-accent' : 'text-faint')}>{c.outlets.length}</span>
           <span className="font-mono text-[10px] uppercase tracking-wider text-faint">{c.outlets.length === 1 ? 'outlet' : 'outlets'}</span>
         </div>
         <div className="min-w-0 flex-1">
-          <button onClick={() => setOpen(!open)} className="text-left">
+          <button onClick={() => setOpen(!open)} className="text-left" aria-expanded={open}>
             <h3 className="display text-lg font-semibold leading-snug hover:text-accent">{c.title}</h3>
           </button>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">
             {c.outlets.map((o) => (
               <span key={o} className="flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ background: inkForName(o) }} />{o}</span>
             ))}
-            <span className="font-mono text-faint">· {c.article_count} articles · first seen {ago(c.first_seen)}</span>
+            <span className="font-mono text-faint">· first seen {ago(c.first_seen)}</span>
           </div>
+          <button
+            onClick={() => setOpen(!open)}
+            aria-expanded={open}
+            className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-accent"
+          >
+            <ChevronDown className={clsx('size-3.5 transition-transform', open && 'rotate-180')} />
+            {open ? 'Hide articles' : `Show ${c.article_count} ${c.article_count === 1 ? 'article' : 'articles'} to pick from`}
+            {pickedHere > 0 && <span className="ml-1 rounded-full bg-accent/12 px-1.5 py-0.5 text-[10px] text-accent">{pickedHere} picked</span>}
+          </button>
           {c.status === 'failed' && c.last_error && (
             <p className="mt-2 rounded-lg bg-danger/8 px-3 py-2 text-xs leading-relaxed text-danger" title={c.last_error}>
               <span className="font-medium">Couldn't write a draft</span>
@@ -146,17 +209,193 @@ function StoryRow({ c }: { c: Cluster }) {
         </div>
       </div>
       {open && (
-        <ul className="divide-y divide-line-soft border-t border-line-soft">
-          {c.articles.map((a) => (
-            <li key={a.id} className="flex items-center gap-3 px-5 py-2.5 text-sm">
+        <div className="border-t border-line-soft">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-panel-2/40 px-5 py-2 text-xs text-muted">
+            <span>Tick the articles the AI should build a new article from.</span>
+            {usable.length > 0 && (
+              <button
+                className="font-medium text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
+                disabled={!allPicked && full}
+                title={!allPicked && full ? `You can combine up to ${MAX_PICK} articles` : undefined}
+                onClick={() => setMany(usable, c.id, !allPicked)}
+              >
+                {allPicked ? 'Untick all in this story' : 'Tick all in this story'}
+              </button>
+            )}
+          </div>
+          <ul className="divide-y divide-line-soft">
+            {c.articles.map((a) => {
+              const checked = picked.has(a.id)
+              const reason = !a.has_text
+                ? "Full text not extracted yet, so the AI can't use it. It will be after the next pipeline run."
+                : !checked && full
+                  ? `You can combine up to ${MAX_PICK} articles. Untick one to pick this.`
+                  : undefined
+              return (
+                <li key={a.id} className={clsx('flex items-center gap-3 px-5 py-2.5 text-sm', checked && 'bg-accent/5')}>
+                  <input
+                    type="checkbox"
+                    className="size-4 shrink-0 cursor-pointer accent-accent disabled:cursor-not-allowed"
+                    checked={checked}
+                    disabled={!!reason}
+                    title={reason}
+                    aria-label={`Use "${a.title}" from ${a.source.name}`}
+                    onChange={() => toggle(a, c.id)}
+                  />
+                  <span className="size-2 shrink-0 rounded-full" style={{ background: inkForName(a.source.name) }} />
+                  <span className="w-32 shrink-0 truncate text-xs text-muted">{a.source.name}</span>
+                  <a href={a.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate hover:text-accent">{a.title}</a>
+                  {!a.has_text && <span className="shrink-0 font-mono text-[10px] text-faint" title={reason}>no text yet</span>}
+                  <span className="shrink-0 font-mono text-[10px] text-faint">{ago(a.published_at ?? a.fetched_at)}</span>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+function SelectionBar({ picked, onClear, onCompose }: { picked: Map<number, Picked>; onClear: () => void; onCompose: () => void }) {
+  const items = [...picked.values()]
+  const stories = new Set(items.map((p) => p.storyId)).size
+  const outlets = new Set(items.map((p) => p.article.source.name)).size
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-30 flex justify-center px-4 pb-4">
+      <div className="flex w-full max-w-3xl flex-wrap items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 shadow-2xl motion-safe:animate-dialog-in">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">
+            {picked.size} {picked.size === 1 ? 'article' : 'articles'} picked
+            <span className="font-normal text-muted"> · {outlets} {outlets === 1 ? 'outlet' : 'outlets'}, {stories} {stories === 1 ? 'story' : 'stories'}</span>
+          </p>
+          <p className="text-xs text-faint">
+            {outlets < 2 ? 'Tip: pick articles from 2+ outlets so the AI can cross-check facts.' : `Up to ${MAX_PICK} articles.`}
+          </p>
+        </div>
+        <Button size="sm" variant="ghost" onClick={onClear}>Clear</Button>
+        <Button size="sm" variant="primary" icon={<Sparkles className="size-3.5" />} onClick={onCompose}>
+          Build article with AI
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function ComposeDialog({
+  picked,
+  onRemove,
+  onClose,
+  onDone,
+}: {
+  picked: Map<number, Picked>
+  onRemove: (a: RawArticle) => void
+  onClose: () => void
+  onDone: () => void
+}) {
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const ref = useRef<HTMLDialogElement>(null)
+  const [tone, setTone] = useState<Tone>('neutral')
+  const [note, setNote] = useState('')
+  const items = [...picked.values()]
+
+  const compose = useMutation({
+    mutationFn: () => api.composeStory({ raw_article_ids: items.map((p) => p.article.id), tone, note: note.trim() || undefined }),
+    onSuccess: (a) => {
+      toast.success('New article drafted', { description: a.headline })
+      qc.invalidateQueries({ queryKey: ['stories'] })
+      qc.invalidateQueries({ queryKey: ['articles'] })
+      onDone()
+      navigate(`/review/${a.id}`)
+    },
+    // The dialog stays open with the picks intact, so the editor can just try again.
+    onError: (e: Error) => toast.error("The article wasn't written", { description: friendlyError(e.message) }),
+  })
+
+  useEffect(() => {
+    const d = ref.current
+    if (d && !d.open) d.showModal()
+  }, [])
+  useEffect(() => {
+    if (picked.size === 0) onClose() // the editor removed every article from inside the dialog
+  }, [picked.size, onClose])
+
+  const close = () => {
+    if (!compose.isPending) onClose()
+  }
+
+  return (
+    <dialog
+      ref={ref}
+      onCancel={(e) => {
+        e.preventDefault()
+        close()
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close()
+      }}
+      aria-labelledby="compose-title"
+      className="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-2xl border border-line bg-panel p-0 text-ink shadow-2xl backdrop:bg-black/45 backdrop:backdrop-blur-[2px] motion-safe:open:animate-dialog-in"
+    >
+      <div className="p-6">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 id="compose-title" className="display text-xl font-semibold leading-tight">Build a new article</h2>
+            <p className="mt-1 text-sm text-muted">
+              The AI pulls the facts out of these {items.length} {items.length === 1 ? 'article' : 'articles'} and writes an original
+              draft from them. It goes to Review like any other draft, with the usual wording and fact checks.
+            </p>
+          </div>
+          <Button size="sm" variant="ghost" aria-label="Close" onClick={close} disabled={compose.isPending} icon={<X className="size-4" />} />
+        </div>
+
+        <ul className="mt-4 max-h-56 divide-y divide-line-soft overflow-y-auto rounded-xl border border-line-soft">
+          {items.map(({ article: a }) => (
+            <li key={a.id} className="flex items-center gap-3 px-3 py-2 text-sm">
               <span className="size-2 shrink-0 rounded-full" style={{ background: inkForName(a.source.name) }} />
-              <span className="w-32 shrink-0 truncate text-xs text-muted">{a.source.name}</span>
-              <a href={a.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate hover:text-accent">{a.title}</a>
-              <span className="shrink-0 font-mono text-[10px] text-faint">{ago(a.published_at ?? a.fetched_at)}</span>
+              <span className="w-28 shrink-0 truncate text-xs text-muted">{a.source.name}</span>
+              <span className="min-w-0 flex-1 truncate" title={a.title}>{a.title}</span>
+              <button
+                className="shrink-0 rounded p-1 text-faint hover:bg-panel-2 hover:text-ink disabled:opacity-50"
+                aria-label={`Remove "${a.title}"`}
+                disabled={compose.isPending}
+                onClick={() => onRemove(a)}
+              >
+                <X className="size-3.5" />
+              </button>
             </li>
           ))}
         </ul>
-      )}
-    </Card>
+
+        <div className="mt-4 space-y-3">
+          <Field label="Style">
+            <Select value={tone} onChange={(e) => setTone(e.target.value as Tone)} disabled={compose.isPending}>
+              <option value="neutral">Neutral news story</option>
+              <option value="explanatory">Explainer (why it matters)</option>
+              <option value="brief">Brief (250–350 words)</option>
+              <option value="detailed">Detailed (600–800 words)</option>
+            </Select>
+          </Field>
+          <Field label="Note to the writer (optional)" hint="E.g. which angle to lead with, or what to compare across the articles.">
+            <Textarea
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              rows={3}
+              maxLength={500}
+              placeholder="Lead with what this means for local schools"
+              disabled={compose.isPending}
+            />
+          </Field>
+        </div>
+
+        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+          <Button variant="ghost" onClick={close} disabled={compose.isPending}>Cancel</Button>
+          <Button variant="primary" loading={compose.isPending} icon={<Sparkles className="size-4" />} onClick={() => compose.mutate()}>
+            {compose.isPending ? 'Writing… (up to a minute)' : 'Write article'}
+          </Button>
+        </div>
+      </div>
+    </dialog>
   )
 }
