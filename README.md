@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # NewsAI: AI news desk (prototype)
 
 NewsAI pulls US news from free RSS feeds and websites and groups articles about the same event across outlets. It then writes an **original** article from the extracted facts using Gemini and Groq (free tiers). Every draft waits for an admin to review it next to its sources, summary, fact check and originality score. Nothing is published automatically.
@@ -77,3 +78,7 @@ To change the schema:
 - **Own Gemini web API first.** With `GEMINI_WEB_URL` (base URL ending in `/v1`) and `GEMINI_WEB_KEY` set, every AI task tries that OpenAI-style server first, then Gemini, then Groq. It is slower (15-40 s a reply) and has no real JSON mode, so replies are parsed leniently. When its key expires (401) it rests for an hour, when its Google cookies expire (503) for 10 minutes, and when it can't be reached for 5 minutes; the other providers cover in the meantime. Put the new key in `.env` and restart the API. Embeddings always use the Gemini API keys.
 - **Model names** change over time. Override them in `.env` (`GEMINI_MODEL`, `GROQ_MODEL_SMART`, …) without code changes.
 - **Prompts** are editable in **Settings**. Each edit is a new version, and each draft records the prompt version that wrote it.
+=======
+# poto_newsai
+Test
+>>>>>>> 27b75497d085e95fc28c13289464bcb24d50a326
