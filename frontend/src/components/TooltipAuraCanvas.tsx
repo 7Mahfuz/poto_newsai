@@ -11,10 +11,11 @@ export function TooltipAuraCanvas({
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const sceneRef = useRef<TooltipAuraSceneHandle | null>(null)
-  const targetRef = useRef(target)
-  targetRef.current = target
   const unsupportedRef = useRef(onUnsupported)
-  unsupportedRef.current = onUnsupported
+
+  useEffect(() => {
+    unsupportedRef.current = onUnsupported
+  }, [onUnsupported])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -23,7 +24,6 @@ export function TooltipAuraCanvas({
     try {
       const handle = createTooltipAuraScene(canvas)
       handle.setReducedMotion(media.matches)
-      handle.setTarget(targetRef.current)
       sceneRef.current = handle
 
       const onResize = () => handle.resize(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1)

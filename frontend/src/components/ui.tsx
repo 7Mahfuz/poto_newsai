@@ -2,24 +2,43 @@ import { clsx } from 'clsx'
 import { ImageOff, LoaderCircle } from 'lucide-react'
 import { useState } from 'react'
 import type { ButtonHTMLAttributes, ImgHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
+import type { TipProp } from '../lib/tooltipModel'
 import type { ArticleStatus, Health } from '../lib/types'
+import { Tip } from './Tooltip'
 
 type Variant = 'primary' | 'ghost' | 'outline' | 'danger' | 'success'
+
+function mergeDisabledReason(tip: TipProp | undefined, disabledReason?: string): TipProp | undefined {
+  if (!tip) return undefined
+  if (!disabledReason) return tip
+  return typeof tip === 'string' ? { title: tip, disabledReason } : { ...tip, disabledReason }
+}
 
 export function Button({
   variant = 'outline',
   size = 'md',
   loading,
   icon,
+  tip,
+  disabledReason,
   className,
   children,
   disabled,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md'; loading?: boolean; icon?: ReactNode }) {
-  return (
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: Variant
+  size?: 'sm' | 'md'
+  loading?: boolean
+  icon?: ReactNode
+  tip?: TipProp
+  disabledReason?: string
+}) {
+  const isDisabled = Boolean(disabled || loading)
+  const resolvedTip = mergeDisabledReason(tip, disabledReason)
+  const button = (
     <button
       {...rest}
-      disabled={disabled || loading}
+      disabled={isDisabled}
       className={clsx(
         'inline-flex items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap transition-all duration-150',
         'disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.98]',
@@ -35,6 +54,12 @@ export function Button({
       {loading ? <LoaderCircle className="size-4 animate-spin" /> : icon}
       {children}
     </button>
+  )
+  if (!resolvedTip) return button
+  return (
+    <Tip tip={resolvedTip} disabled={isDisabled} block={Boolean(className?.includes('w-full'))}>
+      {button}
+    </Tip>
   )
 }
 
@@ -69,8 +94,9 @@ export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea {...props} className={clsx(inputBase, 'py-2.5 leading-relaxed', props.className)} />
 }
 
-export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} className={clsx(inputBase, 'h-10 appearance-none pr-8', props.className)} />
+export function Select({ tip, ...props }: SelectHTMLAttributes<HTMLSelectElement> & { tip?: TipProp }) {
+  const select = <select {...props} className={clsx(inputBase, 'h-10 appearance-none pr-8', props.className)} />
+  return tip ? <Tip tip={tip} disabled={props.disabled} block>{select}</Tip> : select
 }
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -83,8 +109,8 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   )
 }
 
-export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
-  return (
+export function Toggle({ checked, onChange, label, tip }: { checked: boolean; onChange: (v: boolean) => void; label: string; tip?: TipProp }) {
+  const control = (
     <button
       type="button"
       role="switch"
@@ -96,6 +122,7 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
       <span className={clsx('absolute top-0.5 size-4 rounded-full bg-white shadow-sm transition-all', checked ? 'left-[18px]' : 'left-0.5')} />
     </button>
   )
+  return tip ? <Tip tip={tip}>{control}</Tip> : control
 }
 
 const STATUS_STYLE: Record<ArticleStatus, string> = {
@@ -163,11 +190,13 @@ export function OriginalityMeter({ score, compact }: { score: number | null; com
   const v = Math.round(score * 100)
   const color = v >= 88 ? 'var(--c-success)' : v >= 75 ? 'var(--c-accent)' : 'var(--c-danger)'
   return (
-    <span className="inline-flex items-center gap-2" title={`${v}% original wording`}>
-      <span className={clsx('relative overflow-hidden rounded-full bg-line', compact ? 'h-1 w-10' : 'h-1.5 w-16')}>
-        <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${v}%`, background: color }} />
+    <Tip tip={{ title: `${v}% original wording`, description: "Share of phrasing written fresh by AI rather than matching source passages." }}>
+      <span className="inline-flex items-center gap-2">
+        <span className={clsx('relative overflow-hidden rounded-full bg-line', compact ? 'h-1 w-10' : 'h-1.5 w-16')}>
+          <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${v}%`, background: color }} />
+        </span>
+        <span className="font-mono text-xs" style={{ color }}>{v}%</span>
       </span>
-      <span className="font-mono text-xs" style={{ color }}>{v}%</span>
-    </span>
+    </Tip>
   )
 }

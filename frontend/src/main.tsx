@@ -7,6 +7,7 @@ import { ConfirmProvider } from './components/ConfirmDialog'
 import './index.css'
 import { ThemedToaster } from './components/ThemedToaster'
 import { ThemeProvider } from './components/ThemeProvider'
+import { TooltipProvider } from './components/Tooltip'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -19,9 +20,11 @@ createRoot(document.getElementById('root')!).render(
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
-          <ConfirmProvider>
-            <App />
-          </ConfirmProvider>
+          <TooltipProvider>
+            <ConfirmProvider>
+              <App />
+            </ConfirmProvider>
+          </TooltipProvider>
           <ThemedToaster />
         </BrowserRouter>
       </QueryClientProvider>
