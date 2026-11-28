@@ -63,7 +63,7 @@ export function Login({ onLogin }: { onLogin: () => void }) {
             variant="primary"
             className="w-full"
             loading={login.isPending}
-            tip={{ title: 'Sign in', description: "Authenticate and open the NewsAI editor's desk." }}
+            tip={{ title: 'Sign in', description: "Authenticate and open the NewsAI editor's desk.", effect: 'hero' }}
           >
             Sign in
           </Button>
