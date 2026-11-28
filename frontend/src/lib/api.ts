@@ -3,10 +3,14 @@ import type {
   AppConfig,
   ArticleDetail,
   ArticleList,
+  ComposePickedInput,
+  ComposePickedResult,
   Cluster,
   Dashboard,
   Prompt,
   RawArticleDetail,
+  ReadArticle,
+  ScanResult,
   ReviewAction,
   Run,
   Source,
@@ -94,6 +98,11 @@ export const api = {
   sources: () => request<Source[]>('/api/sources'),
   suggestedSources: () => request<SourceInput[]>('/api/sources/suggested'),
   potomac24Sources: () => request<SourceList>('/api/sources/potomac24'),
+  scanPotomac24: (orgIds?: string[]) =>
+    request<ScanResult>('/api/sources/potomac24/scan', { method: 'POST', body: json({ org_ids: orgIds ?? null }) }),
+  scanSources: (scope: 'saved' | 'suggested') =>
+    request<ScanResult>('/api/sources/scan', { method: 'POST', body: json({ scope }) }),
+  readArticle: (url: string) => request<ReadArticle>('/api/sources/read', { method: 'POST', body: json({ url }) }),
   createSource: (body: SourceInput) => request<Source>('/api/sources', { method: 'POST', body: json(body) }),
   updateSource: (id: number, body: Partial<SourceInput>) =>
     request<Source>(`/api/sources/${id}`, { method: 'PATCH', body: json(body) }),
@@ -126,6 +135,8 @@ export const api = {
   generateStory: (id: number) => request<ArticleDetail>(`/api/stories/${id}/generate`, { method: 'POST' }),
   composeStory: (body: { raw_article_ids: number[]; tone: Tone; note?: string }) =>
     request<ArticleDetail>('/api/stories/compose', { method: 'POST', body: json(body) }),
+  composePicked: (body: ComposePickedInput) =>
+    request<ComposePickedResult>('/api/stories/compose-picked', { method: 'POST', body: json(body) }),
   ignoreStory: (id: number) => request<Cluster>(`/api/stories/${id}/ignore`, { method: 'POST' }),
   raw: (id: number) => request<RawArticleDetail>(`/api/raw/${id}`),
 

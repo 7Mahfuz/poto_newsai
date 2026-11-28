@@ -54,7 +54,7 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (v: 
       <Command.Input
         value={search}
         onValueChange={setSearch}
-        placeholder="Search drafts, jump to a page, or run the pipeline…"
+        placeholder="Search drafts, jump to a page, or collect new articles…"
         className="h-14 w-full border-b border-line bg-transparent px-5 text-[15px] text-ink placeholder:text-faint focus:outline-none"
       />
       <Command.List className="max-h-[360px] overflow-y-auto p-2">
@@ -87,20 +87,20 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (v: 
         </Command.Group>
         <Command.Group heading="Actions" className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-widest [&_[cmdk-group-heading]]:text-faint">
           <Item
-            value="Run pipeline now"
+            value="Collect new articles now (run pipeline)"
             onSelect={async () => {
               setOpen(false)
               try {
                 const r = await api.runNow()
-                toast.success('Pipeline started', { description: r.message })
+                toast.success('Collecting new articles', { description: r.message })
                 qc.invalidateQueries({ queryKey: ['dashboard'] })
               } catch (e) {
-                toast.error("Pipeline didn't start", { description: (e as Error).message })
+                toast.error("Collection didn't start", { description: (e as Error).message })
               }
             }}
           >
             <Play className="size-4 text-accent" />
-            Run pipeline now
+            Collect new articles now
           </Item>
         </Command.Group>
       </Command.List>

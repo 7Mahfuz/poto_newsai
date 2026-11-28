@@ -33,7 +33,7 @@ uvicorn app.main:app --reload --port 8000          # creates tables on start
 
 cd ../frontend
 npm install
-npm run dev                                         # http://localhost:5173 (proxies /api to :8000)
+npm run dev                                         # http://localhost:5173 (proxies /api to Render; use `npm run dev:local` for :8000)
 ```
 
 Sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env`, add sources on **Sources** (use **Test source** first), then click **Run pipeline now**.

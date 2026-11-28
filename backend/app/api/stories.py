@@ -7,7 +7,17 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth import require_admin
 from app.db import get_db
 from app.models import RawArticle, StoryCluster
-from app.schemas import ArticleDetail, ClusterOut, ComposeIn, RawArticleDetail, RawArticleOut
+from app.schemas import (
+    ArticleDetail,
+    ClusterOut,
+    ComposeIn,
+    ComposePickedIn,
+    ComposePickedOut,
+    RawArticleDetail,
+    RawArticleOut,
+    SkippedPick,
+)
+from app.services.picked import Pick, store_picks
 from app.services.llm.router import LLMError
 from app.services.writer import MAX_COMPOSE_SOURCES, generate_for_cluster, generate_from_sources, style_note_for
 
@@ -98,6 +108,32 @@ def compose_story(body: ComposeIn, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(503, str(e)) from e
     return gen
+
+
+@router.post("/stories/compose-picked", response_model=ComposePickedOut, status_code=201)
+def compose_picked(body: ComposePickedIn, db: Session = Depends(get_db)):
+    """Read the picked pages in full, store them, and write one new draft from the readable ones."""
+    picks = [
+        Pick(
+            url=str(i.url), title=i.title, outlet=i.outlet, feed_url=i.feed_url, category=i.category,
+            summary=i.summary, published_at=i.published_at, image_url=i.image_url,
+        )
+        for i in body.items
+    ]
+    picks = list({p.url: p for p in picks}.values())  # same article picked twice
+    sources, skipped = store_picks(db, picks)
+    skipped_out = [SkippedPick(url=s.url, title=s.title, reason=s.reason) for s in skipped]
+    if not sources:
+        db.rollback()
+        detail = "; ".join(f"{s.title[:70]}: {s.reason}" for s in skipped[:4])
+        raise HTTPException(422, f"None of the picked articles could be read in full, so there is nothing to write from. {detail}")
+    db.commit()  # keep the stored articles even if the AI step fails, so a retry doesn't re-download them
+    try:
+        gen = generate_from_sources(db, sources, style_note=style_note_for(body.tone, body.note))
+    except LLMError as e:
+        db.rollback()
+        raise HTTPException(503, f"The articles were read, but the AI couldn't write the draft: {e}") from e
+    return ComposePickedOut(article_id=gen.id, headline=gen.headline, used=len(sources), skipped=skipped_out)
 
 
 @router.post("/stories/{cluster_id}/ignore", response_model=ClusterOut)

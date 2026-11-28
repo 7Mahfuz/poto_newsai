@@ -10,6 +10,8 @@ import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
 import { host } from '../lib/format'
 import type { CapabilityLevel, Channel, OrgFeed, OrgLinkKind, OrgStatus, SourceList, SourceListOrg, SourceTest } from '../lib/types'
+import { sourceBody } from '../lib/sources'
+import { LatestNewsScan } from './Potomac24Scan'
 import { TestPreview } from './Sources'
 
 const STATUS: Record<OrgStatus, { label: string; tone: string }> = {
@@ -70,14 +72,6 @@ function GapsReportLink({ compact }: { compact?: boolean }) {
   )
 }
 
-const sourceBody = (o: SourceListOrg, f: OrgFeed) => ({
-  name: o.feeds.length > 1 ? `${o.name} · ${f.label}` : o.name,
-  type: f.type,
-  url: f.url,
-  category: f.category,
-  selectors: f.selectors ?? null,
-})
-
 export function Potomac24() {
   const qc = useQueryClient()
   const confirm = useConfirm()
@@ -106,7 +100,7 @@ export function Potomac24() {
       return { added: items.length - failed.length, failed }
     },
     onSuccess: ({ added, failed }) => {
-      if (added) toast.success(`Added ${added} source${added === 1 ? '' : 's'}`, { description: 'Run the pipeline to fetch their articles and draft stories.' })
+      if (added) toast.success(`Added ${added} source${added === 1 ? '' : 's'}`, { description: 'NewsAI will now check them every hour by itself.' })
       if (failed.length) toast.error(`${failed.length} source${failed.length === 1 ? '' : 's'} not added`, { description: failed.join('\n') })
     },
     onSettled: refresh,
@@ -155,8 +149,8 @@ export function Potomac24() {
           </>
         }
       >
-        Every organization from the Potomac24 test spreadsheet, and what we can and can't collect from each channel.
-        Add the working feeds, then run the pipeline to fetch their posts and draft stories.
+        Every organization from the Potomac24 test spreadsheet. Scan their feeds for the latest news, see what we can and
+        can't collect from each channel, then tick headlines to have the AI write a story, or follow the feeds so NewsAI collects them every hour.
       </PageHeader>
 
       {list.isLoading ? (
@@ -167,6 +161,7 @@ export function Potomac24() {
         </Empty>
       ) : (
         <>
+          <LatestNewsScan list={list.data!} onAdded={refresh} />
           <CapabilityMatrix data={list.data!} />
 
           <div className="mb-5 mt-10 flex flex-wrap items-center gap-2">
@@ -355,7 +350,7 @@ function FeedRow({ org, feed, onAdded }: { org: SourceListOrg; feed: OrgFeed; on
   const add = useMutation({
     mutationFn: () => api.createSource(sourceBody(org, feed)),
     onSuccess: () => {
-      toast.success(`${org.name} · ${feed.label} added`, { description: 'Its items are fetched on the next pipeline run.' })
+      toast.success(`${org.name} · ${feed.label} added`, { description: 'NewsAI will check it every hour by itself.' })
       onAdded()
     },
     onError: (e: Error) => toast.error(`${feed.label} wasn't added`, { description: e.message }),

@@ -146,7 +146,7 @@ export function Queue() {
           {category
             ? 'Try another topic or status tab.'
             : status === 'draft' && !q
-              ? 'Run the pipeline to pull the latest wires and write new drafts, or wait for the hourly run.'
+              ? 'Scan sources and pick headlines to write a story now (Sources or Potomac24 list page), or wait for the hourly automatic check.'
               : 'Try another tab or search term.'}
         </Empty>
       ) : (

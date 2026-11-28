@@ -36,3 +36,12 @@ export function pct(n: number | null | undefined): string {
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`
 }
+
+/** Turn AI provider error dumps into one readable line. */
+export function friendlyAiError(raw: string): string {
+  if (/rate.?limit|429|quota/i.test(raw)) return 'the AI providers were rate-limited.'
+  if (/not configured|No AI keys/i.test(raw)) return 'no AI provider is configured.'
+  if (/no body|no extracted source text/i.test(raw)) return 'the AI returned an empty article.'
+  const first = raw.replace(/^\w+Error:\s*/, '').split(' | ')[0]
+  return first.length > 160 ? `${first.slice(0, 160)}…` : first
+}

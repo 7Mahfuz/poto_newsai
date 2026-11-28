@@ -292,6 +292,84 @@ export interface SourceList {
   organizations: SourceListOrg[]
 }
 
+/** One item found by a Potomac24 scan (nothing is saved). */
+export interface ScanItem {
+  url: string
+  title: string
+  summary: string | null
+  published_at: string | null
+  /** Set for event listings: when the event starts. */
+  event_start: string | null
+  image_url: string | null
+  org_id: string
+  org_name: string
+  feed_id: string
+  feed_label: string
+  /** The feed it came from (links a pick to a saved source). */
+  feed_url: string
+  category: string
+  channel: Channel | null
+}
+
+export interface ScanFeed {
+  feed_id: string
+  org_id: string
+  org_name: string
+  label: string
+  channel: Channel | null
+  type: SourceInput['type']
+  url: string
+  added: boolean
+  ok: boolean
+  count: number
+  method: string | null
+  error: string | null
+}
+
+export interface ScanResult {
+  scanned_at: string
+  /** News and past events, newest first; undated last. */
+  items: ScanItem[]
+  /** Upcoming events, soonest first. */
+  events: ScanItem[]
+  feeds: ScanFeed[]
+}
+
+/** Write one draft from scan items the editor ticked. */
+export interface ComposePickedInput {
+  items: {
+    url: string
+    title: string
+    outlet: string
+    feed_url: string | null
+    category: string
+    summary: string | null
+    published_at: string | null
+    image_url: string | null
+  }[]
+  tone: Tone
+  note?: string
+}
+
+export interface ComposePickedResult {
+  article_id: number
+  headline: string
+  used: number
+  skipped: { url: string; title: string; reason: string }[]
+}
+
+/** Full text of one article page, pulled on demand. */
+export interface ReadArticle {
+  ok: boolean
+  url: string
+  title: string | null
+  author: string | null
+  published_at: string | null
+  image_url: string | null
+  text: string | null
+  error: string | null
+}
+
 /** A photo attached on the "From transcript" page (stored by the API, public URL). */
 export interface UploadedImage {
   id: string

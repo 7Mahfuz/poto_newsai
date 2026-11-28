@@ -82,6 +82,67 @@ class SourceTestOut(BaseModel):
     error: str | None = None
 
 
+class ScanIn(BaseModel):
+    org_ids: list[str] | None = None  # empty/None: every organization
+
+
+class SourceScanIn(BaseModel):
+    scope: Literal["saved", "suggested"] = "saved"  # your active sources, or the free public starter feeds
+
+
+class ScanItem(BaseModel):
+    url: str
+    title: str
+    summary: str | None = None
+    published_at: datetime | None = None
+    event_start: datetime | None = None
+    image_url: str | None = None
+    org_id: str
+    org_name: str
+    feed_id: str
+    feed_label: str
+    feed_url: str
+    category: str = "General"
+    channel: str | None = None
+
+
+class ScanFeed(BaseModel):
+    feed_id: str
+    org_id: str
+    org_name: str
+    label: str
+    channel: str | None = None
+    type: str
+    url: str
+    added: bool
+    ok: bool
+    count: int
+    method: str | None = None
+    error: str | None = None
+
+
+class ScanOut(BaseModel):
+    scanned_at: datetime
+    items: list[ScanItem]
+    events: list[ScanItem]
+    feeds: list[ScanFeed]
+
+
+class ReadIn(BaseModel):
+    url: HttpUrl
+
+
+class ReadOut(BaseModel):
+    ok: bool
+    url: str
+    title: str | None = None
+    author: str | None = None
+    published_at: datetime | None = None
+    image_url: str | None = None
+    text: str | None = None
+    error: str | None = None
+
+
 # ---- Articles ------------------------------------------------------------
 class SourceRef(ORM):
     id: int
@@ -187,6 +248,38 @@ class ComposeIn(BaseModel):
     raw_article_ids: list[int] = Field(min_length=1, max_length=50)
     tone: Literal["neutral", "explanatory", "brief", "detailed"] = "neutral"
     note: str | None = Field(None, max_length=500)
+
+
+class PickedItem(BaseModel):
+    url: HttpUrl
+    title: str = Field(min_length=1, max_length=800)
+    outlet: str = Field(min_length=1, max_length=200)  # who published it, credited in the draft
+    feed_url: str | None = None  # the feed it was found in (links it to a saved source if there is one)
+    category: str = "General"
+    summary: str | None = Field(None, max_length=2000)
+    published_at: datetime | None = None
+    image_url: str | None = None
+
+
+class ComposePickedIn(BaseModel):
+    """Write one draft from articles ticked in a scan (they don't need to be saved first)."""
+
+    items: list[PickedItem] = Field(min_length=1, max_length=8)
+    tone: Literal["neutral", "explanatory", "brief", "detailed"] = "neutral"
+    note: str | None = Field(None, max_length=500)
+
+
+class SkippedPick(BaseModel):
+    url: str
+    title: str
+    reason: str
+
+
+class ComposePickedOut(BaseModel):
+    article_id: int
+    headline: str
+    used: int
+    skipped: list[SkippedPick] = []
 
 
 # ---- Stories / pipeline ----------------------------------------------------

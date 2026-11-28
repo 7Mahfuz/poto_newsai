@@ -4,27 +4,32 @@ import { toast } from 'sonner'
 import { api } from '../lib/api'
 import { Button } from './ui'
 
-export function RunButton({ running, size = 'md' }: { running?: boolean; size?: 'sm' | 'md' }) {
+/** What a run does, in plain words (shown as the tooltip wherever the button appears). */
+export const RUN_EXPLAINER =
+  'Checks every followed source now instead of waiting for the hourly check: saves new articles, groups reports of the same news, and drafts stories that several outlets cover. Drafts appear in the Review queue.'
+
+export function RunButton({ running, size = 'md', variant = 'primary' }: { running?: boolean; size?: 'sm' | 'md'; variant?: 'primary' | 'outline' }) {
   const qc = useQueryClient()
   const run = useMutation({
     mutationFn: api.runNow,
     onSuccess: (r) => {
-      toast.success(r.mode === 'github' ? 'Pipeline started on GitHub Actions' : 'Pipeline started', { description: r.message })
+      toast.success('Collecting new articles', { description: `${r.message} New drafts will show up in the Review queue.` })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
       qc.invalidateQueries({ queryKey: ['runs'] })
     },
-    onError: (e: Error) => toast.error("Pipeline didn't start", { description: e.message }),
+    onError: (e: Error) => toast.error("Collection didn't start", { description: e.message }),
   })
   return (
     <Button
-      variant="primary"
+      variant={variant}
+      title={running ? 'A collection run is already in progress' : RUN_EXPLAINER}
       size={size}
       loading={run.isPending}
       disabled={running}
       icon={<Play className="size-4 fill-current" />}
       onClick={() => run.mutate()}
     >
-      {running ? 'Pipeline running…' : 'Run pipeline now'}
+      {running ? 'Collecting…' : 'Collect new articles now'}
     </Button>
   )
 }

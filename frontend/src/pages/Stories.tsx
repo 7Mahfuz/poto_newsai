@@ -6,7 +6,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Button, Card, Empty, Eyebrow, Field, PageHeader, Select, Skeleton, Textarea } from '../components/ui'
 import { api } from '../lib/api'
-import { ago } from '../lib/format'
+import { ago, friendlyAiError } from '../lib/format'
 import { inkForName } from '../lib/ink'
 import type { Cluster, RawArticle, Tone } from '../lib/types'
 
@@ -83,7 +83,7 @@ export function Stories() {
         <div className="space-y-3">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-28" />)}</div>
       ) : !q.data?.length ? (
         <Empty icon={<Layers className="size-6" />} title="No stories in this window">
-          Stories appear after the pipeline pulls articles from your sources. Try a longer time window or add more sources.
+          Stories appear after NewsAI collects articles from the sources you follow (every hour, or press Collect new articles now). Try a longer time window or add more sources.
         </Empty>
       ) : (
         <div className="space-y-3">{q.data.map((c) => <StoryRow key={c.id} c={c} selection={selection} />)}</div>
@@ -107,15 +107,6 @@ export function Stories() {
 
 const MAX_AUTO_TRIES = 3 // backend MAX_GENERATION_ATTEMPTS
 
-/** Turn provider error dumps into one readable line (the full text stays in the tooltip). */
-function friendlyError(raw: string) {
-  if (/rate.?limit|429|quota/i.test(raw)) return 'the AI providers were rate-limited.'
-  if (/not configured|No AI keys/i.test(raw)) return 'no AI provider is configured.'
-  if (/no body|no extracted source text/i.test(raw)) return 'the AI returned an empty article.'
-  const first = raw.replace(/^\w+Error:\s*/, '').split(' | ')[0]
-  return first.length > 160 ? `${first.slice(0, 160)}…` : first
-}
-
 function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
@@ -128,7 +119,7 @@ function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
       navigate(`/review/${a.id}`)
     },
     onError: (e: Error) => {
-      toast.error("Draft wasn't written", { description: friendlyError(e.message) })
+      toast.error("Draft wasn't written", { description: friendlyAiError(e.message) })
       qc.invalidateQueries({ queryKey: ['stories'] }) // shows the reason on the story row
     },
   })
@@ -185,8 +176,8 @@ function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
           {c.status === 'failed' && c.last_error && (
             <p className="mt-2 rounded-lg bg-danger/8 px-3 py-2 text-xs leading-relaxed text-danger" title={c.last_error}>
               <span className="font-medium">Couldn't write a draft</span>
-              {c.generation_attempts > 0 && ` (automatic try ${Math.min(c.generation_attempts, MAX_AUTO_TRIES)} of ${MAX_AUTO_TRIES})`}: {friendlyError(c.last_error)}
-              {c.generation_attempts >= MAX_AUTO_TRIES && ' The pipeline has stopped retrying; use Write draft to try again.'}
+              {c.generation_attempts > 0 && ` (automatic try ${Math.min(c.generation_attempts, MAX_AUTO_TRIES)} of ${MAX_AUTO_TRIES})`}: {friendlyAiError(c.last_error)}
+              {c.generation_attempts >= MAX_AUTO_TRIES && ' Automatic retries have stopped; use Write draft to try again.'}
             </p>
           )}
         </div>
@@ -227,7 +218,7 @@ function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
             {c.articles.map((a) => {
               const checked = picked.has(a.id)
               const reason = !a.has_text
-                ? "Full text not extracted yet, so the AI can't use it. It will be after the next pipeline run."
+                ? "Full text not extracted yet, so the AI can't use it. It will be after the next automatic collection."
                 : !checked && full
                   ? `You can combine up to ${MAX_PICK} articles. Untick one to pick this.`
                   : undefined
@@ -310,7 +301,7 @@ function ComposeDialog({
       navigate(`/review/${a.id}`)
     },
     // The dialog stays open with the picks intact, so the editor can just try again.
-    onError: (e: Error) => toast.error("The article wasn't written", { description: friendlyError(e.message) }),
+    onError: (e: Error) => toast.error("The article wasn't written", { description: friendlyAiError(e.message) }),
   })
 
   useEffect(() => {

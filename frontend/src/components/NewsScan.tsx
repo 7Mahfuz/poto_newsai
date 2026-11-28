@@ -1,0 +1,653 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { clsx } from 'clsx'
+import {
+  CalendarDays,
+  CheckSquare,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  ExternalLink,
+  FilePenLine,
+  Newspaper,
+  Radar,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { useNavigate } from 'react-router-dom'
+import { toast } from 'sonner'
+import { api } from '../lib/api'
+import { ago, friendlyAiError, host, plural } from '../lib/format'
+import { inkForName } from '../lib/ink'
+import { outletFor } from '../lib/sources'
+import type { ScanItem, ScanResult, Tone } from '../lib/types'
+import { Button, Card, Field, Input, SafeImg, Select, Skeleton, Textarea } from './ui'
+
+const MAX_PICK = 8 // backend ComposePickedIn max_length
+
+/** One way to scan: e.g. "Your sources" or "Free public feeds". */
+export type ScanMode = {
+  key: string
+  label: string
+  run: () => Promise<ScanResult>
+  feedCount: number
+  intro: ReactNode
+  /** Shown when there is nothing to scan (feedCount 0). */
+  emptyHint?: ReactNode
+}
+
+
+// ---- Dates ---------------------------------------------------------------
+
+/** Date-only values arrive as midnight UTC; show them as that calendar day, not the evening before in US time. */
+function toLocal(iso: string): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T00:00:00(?:\.0+)?(?:Z|\+00:00)$/.exec(iso)
+  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(iso)
+}
+const isDateOnly = (iso: string) => /T00:00:00(?:\.0+)?(?:Z|\+00:00)$/.test(iso)
+const itemDate = (i: ScanItem) => i.published_at ?? i.event_start
+
+const monthName = new Intl.DateTimeFormat('en-US', { month: 'long' })
+const dayLabel = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+const timeLabel = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
+
+function dayHeading(d: Date): string {
+  const today = new Date()
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
+  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+  const same = (a: Date, b: Date) => a.toDateString() === b.toDateString()
+  const prefix = same(d, today) ? 'Today · ' : same(d, yesterday) ? 'Yesterday · ' : same(d, tomorrow) ? 'Tomorrow · ' : ''
+  return prefix + dayLabel.format(d)
+}
+
+type Day = { key: string; date: Date; items: ScanItem[] }
+type Month = { key: string; label: string; count: number; days: Day[] }
+type Year = { key: string; year: number; count: number; months: Month[] }
+
+/** Keeps the server's order (newest first for news, soonest first for events). */
+function groupByDate(items: ScanItem[]): { years: Year[]; undated: ScanItem[] } {
+  const years: Year[] = []
+  const undated: ScanItem[] = []
+  for (const item of items) {
+    const iso = itemDate(item)
+    if (!iso) {
+      undated.push(item)
+      continue
+    }
+    const d = toLocal(iso)
+    const yKey = `${d.getFullYear()}`
+    const mKey = `${yKey}-${d.getMonth()}`
+    const dKey = `${mKey}-${d.getDate()}`
+    let y = years.find((x) => x.key === yKey)
+    if (!y) years.push((y = { key: yKey, year: d.getFullYear(), count: 0, months: [] }))
+    let m = y.months.find((x) => x.key === mKey)
+    if (!m) y.months.push((m = { key: mKey, label: monthName.format(d), count: 0, days: [] }))
+    let day = m.days.find((x) => x.key === dKey)
+    if (!day) m.days.push((day = { key: dKey, date: new Date(d.getFullYear(), d.getMonth(), d.getDate()), items: [] }))
+    day.items.push(item)
+    y.count++
+    m.count++
+  }
+  return { years, undated }
+}
+
+// ---- Panel ---------------------------------------------------------------
+
+export function NewsScan({
+  title,
+  modes,
+  extraSteps,
+  className,
+}: {
+  title: string
+  modes: ScanMode[]
+  /** Optional, page-specific box shown under the "how to write a story" steps. */
+  extraSteps?: (data: ScanResult) => ReactNode
+  className?: string
+}) {
+  const [modeKey, setModeKey] = useState(modes[0].key)
+  const mode = modes.find((m) => m.key === modeKey) ?? modes[0]
+  // Kept in the query cache, so leaving the page and coming back keeps the last scan.
+  const scan = useQuery({ queryKey: ['scan', mode.key], queryFn: mode.run, enabled: false, staleTime: Infinity, gcTime: 60 * 60_000, retry: false })
+
+  return (
+    <Card className={clsx('overflow-hidden', className)}>
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line-soft px-4 py-4 sm:px-5">
+        <div className="max-w-2xl">
+          <h2 className="flex items-center gap-2 text-base font-semibold"><Radar className="size-4 text-accent" /> {title}</h2>
+          {modes.length > 1 && (
+            <div className="mt-2 inline-flex rounded-lg border border-line-soft p-0.5" role="tablist" aria-label="What to scan">
+              {modes.map((m) => (
+                <button
+                  key={m.key}
+                  role="tab"
+                  aria-selected={m.key === mode.key}
+                  disabled={scan.isFetching}
+                  onClick={() => setModeKey(m.key)}
+                  className={clsx('rounded-md px-3 py-1 text-sm transition-colors disabled:opacity-50', m.key === mode.key ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink')}
+                >
+                  {m.label} <span className="font-mono text-[11px] text-faint">{m.feedCount}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="mt-2 text-sm text-muted">{mode.intro}</p>
+        </div>
+        <Button
+          variant={scan.data ? 'outline' : 'primary'}
+          icon={<Radar className="size-4" />}
+          loading={scan.isFetching}
+          disabled={!mode.feedCount}
+          title={mode.feedCount ? undefined : 'There is nothing to scan yet'}
+          onClick={() => scan.refetch()}
+        >
+          {scan.isFetching ? <>Scanning… <Elapsed />s</> : scan.data ? 'Scan again' : 'Scan for latest news'}
+        </Button>
+      </div>
+
+      {!mode.feedCount ? (
+        <p className="px-6 py-10 text-center text-sm text-faint">{mode.emptyHint ?? 'There are no feeds to scan here yet.'}</p>
+      ) : scan.isFetching ? (
+        <div className="space-y-3 px-4 py-5 sm:px-5">
+          <p className="text-sm text-muted">
+            Reading {plural(mode.feedCount, 'feed')}. This usually takes 30–60 seconds (we wait between requests to the same site so
+            we aren't blocked), plus up to a minute if the server was asleep.
+          </p>
+          {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-14" />)}
+        </div>
+      ) : scan.isError ? (
+        <div className="m-4 rounded-xl border border-danger/30 bg-danger/5 p-4 text-sm sm:m-5">
+          <p className="flex items-center gap-2 font-medium text-danger"><CircleAlert className="size-4" /> The scan didn't finish</p>
+          <p className="mt-1 text-muted">{(scan.error as Error).message}. Check that the API is awake, then press Scan again.</p>
+        </div>
+      ) : scan.data ? (
+        <ScanResults key={`${mode.key}-${scan.data.scanned_at}`} data={scan.data} extraSteps={extraSteps} />
+      ) : (
+        <div className="grid place-items-center px-6 py-10 text-center text-sm text-faint">
+          <div>
+            <Newspaper className="mx-auto mb-2 size-6" />
+            Press <span className="text-ink">Scan for latest news</span>. You'll get the headlines sorted by year, month and day,
+            <br className="hidden sm:block" /> and can tick the ones you want the AI to write a story from.
+          </div>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+/** Seconds since it mounted; render it only while something is running. */
+function Elapsed() {
+  const [s, setS] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setS((n) => n + 1), 1000)
+    return () => clearInterval(t)
+  }, [])
+  return <>{s}</>
+}
+
+function ScanResults({ data, extraSteps }: { data: ScanResult; extraSteps?: (data: ScanResult) => ReactNode }) {
+  const [tab, setTab] = useState<'news' | 'events'>('news')
+  const [org, setOrg] = useState('all')
+  const [q, setQ] = useState('')
+  const [picked, setPicked] = useState<Map<string, ScanItem>>(new Map())
+  const [writing, setWriting] = useState(false)
+
+  const togglePick = (i: ScanItem) =>
+    setPicked((prev) => {
+      const next = new Map(prev)
+      if (next.has(i.url)) next.delete(i.url)
+      else if (next.size < MAX_PICK) next.set(i.url, i)
+      return next
+    })
+
+  const answered = data.feeds.filter((f) => f.ok)
+  const failed = data.feeds.filter((f) => !f.ok)
+  const pool = tab === 'news' ? data.items : data.events
+  const needle = q.trim().toLowerCase()
+  const shown = pool.filter(
+    (i) =>
+      (org === 'all' || i.org_id === org) &&
+      (!needle || `${i.title} ${i.summary ?? ''} ${i.org_name} ${host(i.url)}`.toLowerCase().includes(needle)),
+  )
+  const orgOptions = [...new Map([...data.items, ...data.events].map((i) => [i.org_id, i.org_name])).entries()].sort((a, b) => a[1].localeCompare(b[1]))
+  const hasEvents = data.events.length > 0
+
+  return (
+    <div className={clsx(picked.size > 0 && 'pb-24')}>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-line-soft bg-panel-2/30 px-4 py-3 text-sm sm:px-5">
+        <span><span className="font-semibold">{data.items.length}</span> <span className="text-muted">news items</span></span>
+        {hasEvents && <span><span className="font-semibold">{data.events.length}</span> <span className="text-muted">upcoming events</span></span>}
+        <span>
+          <span className={clsx('font-semibold', failed.length ? 'text-accent' : 'text-success')}>{answered.length} of {data.feeds.length}</span>{' '}
+          <span className="text-muted">feeds answered</span>
+        </span>
+        <span className="ml-auto font-mono text-[11px] text-faint" title={new Date(data.scanned_at).toLocaleString()}>scanned {ago(data.scanned_at)}</span>
+      </div>
+
+      {failed.length > 0 && (
+        <details className="border-b border-line-soft px-4 py-2.5 text-sm sm:px-5">
+          <summary className="cursor-pointer text-accent">{plural(failed.length, 'feed')} returned nothing. See why</summary>
+          <ul className="mt-2 space-y-1 text-muted">
+            {failed.map((f) => <li key={f.feed_id}><span className="text-ink">{f.org_name} · {f.label}:</span> {f.error}</li>)}
+          </ul>
+        </details>
+      )}
+
+      <HowTo picked={picked.size} />
+      {extraSteps?.(data)}
+
+      <div className="flex flex-wrap items-center gap-2 border-y border-line-soft px-4 py-3 sm:px-5">
+        {hasEvents && (
+          <div className="flex rounded-lg border border-line-soft p-0.5" role="tablist">
+            {(['news', 'events'] as const).map((t) => (
+              <button
+                key={t}
+                role="tab"
+                aria-selected={tab === t}
+                onClick={() => setTab(t)}
+                className={clsx('rounded-md px-3 py-1.5 text-sm transition-colors', tab === t ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink')}
+              >
+                {t === 'news' ? 'Latest news' : 'Upcoming events'}{' '}
+                <span className="font-mono text-[11px] text-faint">{t === 'news' ? data.items.length : data.events.length}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <Select value={org} onChange={(e) => setOrg(e.target.value)} className="!h-9 !w-60 max-w-full truncate text-sm" aria-label="Filter by source">
+          <option value="all">All sources</option>
+          {orgOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </Select>
+        <div className="relative min-w-0 flex-1 basis-48">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search headlines, e.g. a company or topic" className="!h-9 !pl-9 text-sm" aria-label="Search headlines" />
+        </div>
+      </div>
+
+      {shown.length ? (
+        <Timeline
+          key={`${tab}-${org}-${needle}`}
+          items={shown}
+          expandAll={!!needle || org !== 'all'}
+          picked={picked}
+          onPick={togglePick}
+        />
+      ) : (
+        <p className="px-4 py-10 text-center text-sm text-faint sm:px-5">
+          {pool.length ? 'Nothing matches this filter.' : tab === 'news' ? 'The feeds returned no news items.' : 'No upcoming events were found.'}
+        </p>
+      )}
+
+      {picked.size > 0 && <PickBar picked={picked} onClear={() => setPicked(new Map())} onWrite={() => setWriting(true)} />}
+      {writing && (
+        <WriteDialog
+          picked={picked}
+          onRemove={togglePick}
+          onClose={() => setWriting(false)}
+          onDone={() => {
+            setWriting(false)
+            setPicked(new Map())
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+// ---- How to turn a scan into a story --------------------------------------
+
+function HowTo({ picked }: { picked: number }) {
+  const steps = [
+    { icon: CheckSquare, title: 'Tick headlines', body: `Pick 1–${MAX_PICK} items about one topic. Several outlets covering the same news gives the AI facts to cross-check.` },
+    { icon: Sparkles, title: 'Write a story', body: 'The AI reads each article in full and writes one original draft from them. Takes 1–2 minutes.' },
+    { icon: FilePenLine, title: 'Review it', body: 'You land on the draft: edit it, check the facts it used, then approve or reject.' },
+  ]
+  const current = picked === 0 ? 0 : 1
+  return (
+    <div className="px-4 py-4 sm:px-5">
+      <h3 className="text-sm font-semibold">How to write a story from this scan</h3>
+      <ol className="mt-3 grid gap-3 md:grid-cols-3">
+        {steps.map((s, n) => (
+          <li key={s.title} className={clsx('rounded-xl border p-3.5', n === current ? 'border-accent/40 bg-accent/[0.05]' : 'border-line-soft bg-panel/60')}>
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <span className={clsx('grid size-6 shrink-0 place-items-center rounded-md font-mono text-[11px]', n === current ? 'bg-accent text-on-accent' : 'bg-accent/12 text-accent')}>{n + 1}</span>
+              <s.icon className="size-4 text-faint" />
+              {s.title}
+            </div>
+            <p className="mt-1.5 text-xs text-muted">{s.body}</p>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-2 text-xs text-faint">Click a headline (not its tick box) to read the full article first. Reading is free and saves nothing.</p>
+    </div>
+  )
+}
+
+// ---- Year → month → day timeline -----------------------------------------
+
+type PickProps = { picked: Map<string, ScanItem>; onPick: (i: ScanItem) => void }
+
+function Timeline({ items, expandAll, picked, onPick }: { items: ScanItem[]; expandAll: boolean } & PickProps) {
+  const { years, undated } = useMemo(() => groupByDate(items), [items])
+  // Open the first (latest) year and month; the rest show their counts until clicked.
+  const [open, setOpen] = useState<Set<string>>(() =>
+    expandAll ? new Set(years.flatMap((y) => [y.key, ...y.months.map((m) => m.key)]).concat('undated')) : new Set(years[0] ? [years[0].key, years[0].months[0].key] : ['undated']),
+  )
+  const toggle = (k: string) => setOpen((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
+
+  return (
+    <div className="divide-y divide-line-soft">
+      {years.map((y) => (
+        <section key={y.key}>
+          <GroupHeader level="year" open={open.has(y.key)} onClick={() => toggle(y.key)} label={String(y.year)} count={y.count}
+            hint={y.months.map((m) => m.label.slice(0, 3)).join(' · ')} />
+          {open.has(y.key) && (
+            <div className="pb-2">
+              {y.months.map((m) => (
+                <div key={m.key}>
+                  <GroupHeader level="month" open={open.has(m.key)} onClick={() => toggle(m.key)} label={`${m.label} ${y.year}`} count={m.count}
+                    hint={plural(m.days.length, 'day')} />
+                  {open.has(m.key) && m.days.map((d) => (
+                    <div key={d.key} className="px-4 pb-2 sm:px-5 sm:pl-14">
+                      <div className="flex items-center gap-2 py-2 font-mono text-[11px] uppercase tracking-[0.12em] text-faint">
+                        <CalendarDays className="size-3.5" /> {dayHeading(d.date)} <span className="normal-case tracking-normal">· {d.items.length}</span>
+                      </div>
+                      <ul className="divide-y divide-line-soft rounded-xl border border-line-soft">
+                        {d.items.map((i) => <ScanRow key={i.url} item={i} picked={picked} onPick={onPick} />)}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      ))}
+      {undated.length > 0 && (
+        <section>
+          <GroupHeader level="year" open={open.has('undated')} onClick={() => toggle('undated')} label="No date given" count={undated.length}
+            hint="the feed or page didn't say when these were published" />
+          {open.has('undated') && (
+            <ul className="mx-4 mb-4 divide-y divide-line-soft rounded-xl border border-line-soft sm:mx-5">
+              {undated.map((i) => <ScanRow key={i.url} item={i} picked={picked} onPick={onPick} />)}
+            </ul>
+          )}
+        </section>
+      )}
+    </div>
+  )
+}
+
+function GroupHeader({ level, open, onClick, label, count, hint }: { level: 'year' | 'month'; open: boolean; onClick: () => void; label: string; count: number; hint?: string }) {
+  const Icon = open ? ChevronDown : ChevronRight
+  return (
+    <button
+      onClick={onClick}
+      aria-expanded={open}
+      className={clsx(
+        'flex w-full items-center gap-2 px-4 text-left transition-colors hover:bg-panel-2/40 sm:px-5',
+        level === 'year' ? 'py-3' : 'py-2 pl-8 sm:pl-10',
+      )}
+    >
+      <Icon className="size-4 shrink-0 text-faint" />
+      <span className={level === 'year' ? 'display text-xl font-semibold' : 'text-sm font-semibold'}>{label}</span>
+      <span className="rounded-md bg-panel-2 px-1.5 py-0.5 font-mono text-[11px] text-muted">{count}</span>
+      {hint && !open && <span className="truncate text-xs text-faint">{hint}</span>}
+    </button>
+  )
+}
+
+function ScanRow({ item, picked, onPick }: { item: ScanItem } & PickProps) {
+  const [open, setOpen] = useState(false)
+  const iso = itemDate(item)
+  const time = iso && !isDateOnly(iso) ? timeLabel.format(new Date(iso)) : null
+  const isPicked = picked.has(item.url)
+  const full = !isPicked && picked.size >= MAX_PICK
+  const outlet = outletFor(item)
+  return (
+    <li className={clsx(isPicked && 'bg-accent/[0.06]')}>
+      <div className="flex items-start">
+        <label
+          className={clsx('grid shrink-0 place-items-center self-stretch pl-3 pr-1 sm:pl-4', full ? 'cursor-not-allowed' : 'cursor-pointer')}
+          title={full ? `You can pick up to ${MAX_PICK} articles for one story. Untick one first.` : isPicked ? 'Remove from the story' : 'Use in a story'}
+        >
+          <input
+            type="checkbox"
+            className="size-4 accent-[var(--c-accent)]"
+            checked={isPicked}
+            disabled={full}
+            onChange={() => onPick(item)}
+            aria-label={`Use "${item.title}" in a story`}
+          />
+        </label>
+        <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex min-w-0 flex-1 gap-3 px-2 py-2.5 text-left transition-colors hover:bg-panel-2/40 sm:pr-4">
+          {item.image_url && <SafeImg src={item.image_url} alt="" className="size-12 shrink-0 rounded-md object-cover" />}
+          <div className="min-w-0 flex-1">
+            <p className={clsx('text-sm', open ? 'font-medium text-accent' : 'line-clamp-2')}>{item.title}</p>
+            <p className="mt-0.5 truncate font-mono text-[11px] text-faint">
+              {time && <>{time} · </>}{item.event_start && <>event · </>}
+              <span className="text-muted">{outlet}</span>
+              {outlet !== item.org_name && <> · via {item.org_name} {item.feed_label.toLowerCase()}</>}
+              {outlet === item.org_name && <> · {host(item.url)}</>}
+            </p>
+            {!open && item.summary && <p className="mt-1 line-clamp-1 text-xs text-muted">{item.summary}</p>}
+          </div>
+          <ChevronDown className={clsx('mt-0.5 size-4 shrink-0 text-faint transition-transform', open && 'rotate-180')} />
+        </button>
+      </div>
+      {open && <ArticleReader item={item} isPicked={isPicked} canPick={!full} onPick={() => onPick(item)} />}
+    </li>
+  )
+}
+
+function ArticleReader({ item, isPicked, canPick, onPick }: { item: ScanItem; isPicked: boolean; canPick: boolean; onPick: () => void }) {
+  const read = useQuery({ queryKey: ['read-article', item.url], queryFn: () => api.readArticle(item.url), staleTime: Infinity, retry: false })
+  const doc = read.data
+  const unreadable = read.isError || (doc && !doc.ok)
+  return (
+    <div className="border-t border-line-soft bg-panel-2/20 px-3 py-4 sm:px-6">
+      {read.isLoading ? (
+        <div className="space-y-2">
+          <p className="text-xs text-faint">Pulling the full article from {host(item.url)}…</p>
+          {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-4" />)}
+        </div>
+      ) : doc?.ok && doc.text ? (
+        <article className="max-w-3xl">
+          {doc.title && <h4 className="display text-lg font-semibold">{doc.title}</h4>}
+          <p className="mt-1 text-xs text-faint">
+            {[doc.author, doc.published_at && new Date(doc.published_at).toLocaleDateString(undefined, { dateStyle: 'long' }), host(item.url)].filter(Boolean).join(' · ')}
+          </p>
+          {doc.image_url && <SafeImg src={doc.image_url} alt="" className="mt-3 max-h-72 w-full rounded-lg object-cover" />}
+          <div className="mt-3 max-h-[28rem] space-y-3 overflow-y-auto pr-2 text-sm leading-relaxed">
+            {doc.text.split(/\n+/).filter(Boolean).map((p, n) => <p key={n}>{p}</p>)}
+          </div>
+        </article>
+      ) : (
+        <div className="text-sm">
+          <p className="flex items-center gap-2 text-muted"><CircleAlert className="size-4 text-accent" /> {doc?.error ?? (read.error as Error | null)?.message ?? "Couldn't read this page."}</p>
+          {item.summary && <p className="mt-2 text-muted"><span className="text-faint">From the feed:</span> {item.summary}</p>}
+          <p className="mt-2 text-xs text-faint">The AI can't write from a page it can't read, so this one would be skipped in a story.</p>
+        </div>
+      )}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant={isPicked ? 'outline' : 'primary'}
+          icon={<CheckSquare className="size-4" />}
+          disabled={!isPicked && (!canPick || !!unreadable)}
+          title={!isPicked && unreadable ? "This page has no readable text, so it can't be used" : !isPicked && !canPick ? `Up to ${MAX_PICK} articles per story` : undefined}
+          onClick={onPick}
+        >
+          {isPicked ? 'Picked · remove' : 'Use in a story'}
+        </Button>
+        <a href={item.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 text-[13px] text-ink hover:bg-panel-2">
+          Open original <ExternalLink className="size-3.5" />
+        </a>
+        {read.isError && <Button size="sm" variant="ghost" onClick={() => read.refetch()}>Try again</Button>}
+      </div>
+    </div>
+  )
+}
+
+// ---- Pick bar and writer --------------------------------------------------
+
+function PickBar({ picked, onClear, onWrite }: { picked: Map<string, ScanItem>; onClear: () => void; onWrite: () => void }) {
+  const outlets = new Set([...picked.values()].map(outletFor)).size
+  // Portalled: the Card's backdrop blur would otherwise pin a "fixed" bar to the card instead of the screen.
+  return createPortal(
+    <div className="fixed inset-x-0 bottom-0 z-30 flex justify-center px-4 pb-4">
+      <div className="flex w-full max-w-3xl flex-wrap items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 shadow-2xl motion-safe:animate-dialog-in">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">
+            {plural(picked.size, 'article')} picked
+            <span className="font-normal text-muted"> · {plural(outlets, 'outlet')}</span>
+          </p>
+          <p className="text-xs text-faint">
+            {outlets < 2 ? 'Tip: add the same news from another outlet so the AI can cross-check facts.' : `Up to ${MAX_PICK} articles per story.`}
+          </p>
+        </div>
+        <Button size="sm" variant="ghost" onClick={onClear}>Clear</Button>
+        <Button size="sm" variant="primary" icon={<Sparkles className="size-3.5" />} onClick={onWrite}>Write a story</Button>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+function WriteDialog({
+  picked,
+  onRemove,
+  onClose,
+  onDone,
+}: {
+  picked: Map<string, ScanItem>
+  onRemove: (i: ScanItem) => void
+  onClose: () => void
+  onDone: () => void
+}) {
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const ref = useRef<HTMLDialogElement>(null)
+  const [tone, setTone] = useState<Tone>('neutral')
+  const [note, setNote] = useState('')
+  const items = [...picked.values()]
+
+  const write = useMutation({
+    mutationFn: () =>
+      api.composePicked({
+        items: items.map((i) => ({
+          url: i.url,
+          title: i.title,
+          outlet: outletFor(i),
+          feed_url: i.feed_url,
+          category: i.category,
+          summary: i.summary,
+          published_at: i.published_at,
+          image_url: i.image_url,
+        })),
+        tone,
+        note: note.trim() || undefined,
+      }),
+    onSuccess: (r) => {
+      toast.success('Story drafted. It is waiting for your review.', { description: r.headline })
+      if (r.skipped.length)
+        toast.warning(`${plural(r.skipped.length, 'article')} couldn't be read and ${r.skipped.length === 1 ? 'was' : 'were'} left out`, {
+          description: r.skipped.map((s) => `${s.title.slice(0, 70)}: ${s.reason}`).join('\n'),
+        })
+      qc.invalidateQueries({ queryKey: ['articles'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+      onDone()
+      navigate(`/review/${r.article_id}`)
+    },
+    // The dialog stays open with the picks intact, so the editor can just try again.
+    onError: (e: Error) => toast.error("The story wasn't written", { description: friendlyAiError(e.message) }),
+  })
+
+  useEffect(() => {
+    const d = ref.current
+    if (d && !d.open) d.showModal()
+  }, [])
+  useEffect(() => {
+    if (picked.size === 0) onClose() // every article was removed from inside the dialog
+  }, [picked.size, onClose])
+
+  const close = () => {
+    if (!write.isPending) onClose()
+  }
+
+  return (
+    <dialog
+      ref={ref}
+      onCancel={(e) => {
+        e.preventDefault()
+        close()
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close()
+      }}
+      aria-labelledby="write-title"
+      className="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-2xl border border-line bg-panel p-0 text-ink shadow-2xl backdrop:bg-black/45 backdrop:backdrop-blur-[2px] motion-safe:open:animate-dialog-in"
+    >
+      <div className="p-6">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 id="write-title" className="display text-xl font-semibold leading-tight">Write a story from {plural(items.length, 'article')}</h2>
+            <p className="mt-1 text-sm text-muted">
+              The AI reads each article in full, pulls out the facts, and writes one original draft that credits these outlets. Pages it
+              can't read are left out. The draft opens on the Review page; nothing is published until you approve it.
+            </p>
+          </div>
+          <Button size="sm" variant="ghost" aria-label="Close" onClick={close} disabled={write.isPending} icon={<X className="size-4" />} />
+        </div>
+
+        <ul className="mt-4 max-h-56 divide-y divide-line-soft overflow-y-auto rounded-xl border border-line-soft">
+          {items.map((i) => (
+            <li key={i.url} className="flex items-center gap-3 px-3 py-2 text-sm">
+              <span className="size-2 shrink-0 rounded-full" style={{ background: inkForName(outletFor(i)) }} />
+              <span className="w-28 shrink-0 truncate text-xs text-muted">{outletFor(i)}</span>
+              <span className="min-w-0 flex-1 truncate" title={i.title}>{i.title}</span>
+              <button
+                className="shrink-0 rounded p-1 text-faint hover:bg-panel-2 hover:text-ink disabled:opacity-50"
+                aria-label={`Remove "${i.title}"`}
+                disabled={write.isPending}
+                onClick={() => onRemove(i)}
+              >
+                <X className="size-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+
+        <div className="mt-4 space-y-3">
+          <Field label="Style">
+            <Select value={tone} onChange={(e) => setTone(e.target.value as Tone)} disabled={write.isPending}>
+              <option value="neutral">Neutral news story</option>
+              <option value="explanatory">Explainer (why it matters)</option>
+              <option value="brief">Brief (250–350 words)</option>
+              <option value="detailed">Detailed (600–800 words)</option>
+            </Select>
+          </Field>
+          <Field label="Note to the writer (optional)" hint="E.g. which angle to lead with, or what matters to Potomac24 readers.">
+            <Textarea
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              rows={3}
+              maxLength={500}
+              placeholder="Lead with what this means for Maryland startups"
+              disabled={write.isPending}
+            />
+          </Field>
+        </div>
+
+        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+          <Button variant="ghost" onClick={close} disabled={write.isPending}>Cancel</Button>
+          <Button variant="primary" loading={write.isPending} icon={<Sparkles className="size-4" />} onClick={() => write.mutate()}>
+            {write.isPending ? 'Reading & writing… (1–2 min)' : 'Write story'}
+          </Button>
+        </div>
+      </div>
+    </dialog>
+  )
+}

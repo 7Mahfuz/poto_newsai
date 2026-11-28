@@ -4,6 +4,7 @@ import { CircleAlert, FlaskConical, Globe, Plus, Rss, Sparkles, Trash2, X } from
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { NewsScan } from '../components/NewsScan'
 import { Button, Card, Empty, Eyebrow, Field, HealthDot, Input, PageHeader, SafeImg, Select, Skeleton, Toggle } from '../components/ui'
 import { api } from '../lib/api'
 import { CATEGORY_NAMES } from '../lib/categories'
@@ -25,6 +26,8 @@ export function Sources() {
   const sources = useQuery({ queryKey: ['sources'], queryFn: api.sources })
   const [editing, setEditing] = useState<Source | 'new' | null>(null)
   const [prefill, setPrefill] = useState<SourceInput | null>(null)
+  const suggested = useQuery({ queryKey: ['suggested'], queryFn: api.suggestedSources })
+  const activeCount = (sources.data ?? []).filter((x) => x.active).length
 
   const update = useMutation({
     mutationFn: ({ id, body }: { id: number; body: Partial<SourceInput> }) => api.updateSource(id, body),
@@ -39,8 +42,30 @@ export function Sources() {
         title="Where the news comes from"
         actions={<Button variant="primary" icon={<Plus className="size-4" />} onClick={() => { setPrefill(null); setEditing('new') }}>Add source</Button>}
       >
-        Add RSS feeds or websites. Run a test first to see what the pipeline will pick up.
+        Scan public news feeds and tick headlines to write a story from them, or follow feeds so NewsAI checks them every hour by itself.
       </PageHeader>
+
+      <NewsScan
+        className="mb-10"
+        title="Find news to write about"
+        modes={[
+          {
+            key: 'suggested',
+            label: 'Free public feeds',
+            run: () => api.scanSources('suggested'),
+            feedCount: suggested.data?.length ?? 0,
+            intro: 'Reads the free US news feeds listed at the bottom of this page (NPR, PBS, NASA, NOAA, government press releases and more). Tick the headlines you want, and the AI writes one story from them.',
+          },
+          {
+            key: 'saved',
+            label: 'Your sources',
+            run: () => api.scanSources('saved'),
+            feedCount: activeCount,
+            intro: 'Reads the latest from every source you follow (paused ones are skipped). Tick the headlines you want, and the AI writes one story from them.',
+            emptyHint: "You don't follow any active sources yet. Add one below, or scan the free public feeds instead.",
+          },
+        ]}
+      />
 
       <AnimatePresence>
         {editing && (
@@ -57,7 +82,7 @@ export function Sources() {
         <div className="space-y-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-20" />)}</div>
       ) : !sources.data?.length ? (
         <Empty icon={<Rss className="size-6" />} title="Add your first source" action={<Button variant="primary" onClick={() => setEditing('new')}>Add source</Button>}>
-          Start with a few free US feeds from the suggestions below, then run the pipeline.
+          Start with a few free US feeds from the suggestions below. Or scan the free public feeds above and write a story right away.
         </Empty>
       ) : (
         <Card className="divide-y divide-line-soft overflow-hidden">

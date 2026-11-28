@@ -9,7 +9,22 @@ from sqlalchemy.orm import Session
 from app.auth import require_admin
 from app.db import get_db
 from app.models import Source
-from app.schemas import PreviewItem, SourceIn, SourceOut, SourcePatch, SourceTestIn, SourceTestOut
+from app.schemas import (
+    PreviewItem,
+    ReadIn,
+    ReadOut,
+    ScanIn,
+    ScanOut,
+    SourceScanIn,
+    SourceIn,
+    SourceOut,
+    SourcePatch,
+    SourceTestIn,
+    SourceTestOut,
+)
+from app.services import potomac24_scan
+from app.services.extract import fetch_and_extract
+from app.services.fetch.http import client
 from app.services.sources import fetch_source
 
 router = APIRouter(prefix="/api/sources", tags=["sources"], dependencies=[Depends(require_admin)])
@@ -125,12 +140,7 @@ def suggested_sources():
 _POTOMAC24_LIST = Path(__file__).resolve().parent.parent / "data" / "potomac24_sources.json"
 
 
-@router.get("/potomac24")
-def potomac24_sources(db: Session = Depends(get_db)):
-    """The Potomac24 organization list (from Assets/Source/*.xlsx), each feed marked if it is already a source.
-
-    Kept as a JSON file for now; it moves to the database once the list settles.
-    """
+def _load_potomac24(db: Session) -> dict:
     data = json.loads(_POTOMAC24_LIST.read_text(encoding="utf-8"))
     added = {u.rstrip("/") for row in db.execute(select(Source.url, Source.feed_url)) for u in row if u}
     for org in data["organizations"]:
@@ -140,6 +150,70 @@ def potomac24_sources(db: Session = Depends(get_db)):
         for feed in org["feeds"]:
             feed["added"] = feed["url"].rstrip("/") in added
     return data
+
+
+@router.get("/potomac24")
+def potomac24_sources(db: Session = Depends(get_db)):
+    """The Potomac24 organization list (from Assets/Source/*.xlsx), each feed marked if it is already a source.
+
+    Kept as a JSON file for now; it moves to the database once the list settles.
+    """
+    return _load_potomac24(db)
+
+
+@router.post("/potomac24/scan", response_model=ScanOut)
+def scan_potomac24(body: ScanIn | None = None, db: Session = Depends(get_db)):
+    """Fetch the latest items from every feed in the list (or the given organizations). Saves nothing."""
+    orgs = _load_potomac24(db)["organizations"]
+    ids = set(body.org_ids) if body and body.org_ids else None
+    return potomac24_scan.scan(orgs, ids)
+
+
+@router.post("/scan", response_model=ScanOut)
+def scan_sources(body: SourceScanIn, db: Session = Depends(get_db)):
+    """Latest items from your active sources, or from the free public starter feeds. Saves nothing."""
+    if body.scope == "saved":
+        rows = db.scalars(select(Source).where(Source.type != "manual", Source.active.is_(True)).order_by(Source.name)).all()
+        feeds = [
+            {"id": f"src-{s.id}", "name": s.name, "type": s.type, "url": s.url, "category": s.category,
+             "selectors": s.selectors, "added": True}
+            for s in rows
+        ]
+    else:
+        added = {u.rstrip("/") for row in db.execute(select(Source.url, Source.feed_url)) for u in row if u}
+        feeds = [
+            {"id": f"sug-{n}", **s, "added": s["url"].rstrip("/") in added}
+            for n, s in enumerate(suggested_sources())
+        ]
+    orgs = [
+        {"id": f["id"], "name": f["name"], "feeds": [{
+            "id": f["id"], "label": f["category"], "channel": "news", "type": f["type"], "url": f["url"],
+            "category": f["category"], "selectors": f.get("selectors"), "added": f["added"],
+        }]}
+        for f in feeds
+    ]
+    return potomac24_scan.scan(orgs)
+
+
+@router.post("/read", response_model=ReadOut)
+def read_article(body: ReadIn):
+    """Pull the full text of one article page (for reading a scan result in place). Saves nothing."""
+    url = str(body.url)
+    try:
+        with client() as http:
+            doc = fetch_and_extract(url, http)
+    except Exception as e:  # noqa: BLE001
+        return ReadOut(ok=False, url=url, error=f"Couldn't open the page: {type(e).__name__}: {e}"[:400])
+    if doc is None:
+        return ReadOut(
+            ok=False,
+            url=url,
+            error="The page has no readable article text (it may be a paywall, video, event page or a list of links).",
+        )
+    return ReadOut(
+        ok=True, url=url, title=doc.title, author=doc.author, published_at=doc.published_at,
+        image_url=doc.image_url, text=doc.text[:30000],
+    )
 
 
 # The same answer for every organization, so it lives here rather than 16 times in the JSON.

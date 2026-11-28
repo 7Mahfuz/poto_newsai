@@ -75,7 +75,7 @@ export function Dashboard() {
       <Card className="p-1">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
           <div className="flex items-center gap-3">
-            <Eyebrow>Pipeline</Eyebrow>
+            <Eyebrow>Automatic collection</Eyebrow>
             {latest && <RunStatus run={latest} />}
           </div>
           {latest && (
@@ -107,7 +107,7 @@ export function Dashboard() {
         <Card className="p-5">
           <Eyebrow>Waiting for review</Eyebrow>
           <div className="mt-3 divide-y divide-line-soft">
-            {d.latest_drafts.length === 0 && <p className="py-6 text-sm text-muted">No drafts yet. New drafts appear here after a pipeline run writes them.</p>}
+            {d.latest_drafts.length === 0 && <p className="py-6 text-sm text-muted">No drafts yet. New drafts appear here once the hourly collection drafts them, or when you write one from a scan on the Sources page.</p>}
             {d.latest_drafts.map((a) => (
               <Link key={a.id} to={`/review/${a.id}`} className="group flex items-center gap-3 py-3">
                 <div className="size-12 shrink-0 overflow-hidden rounded-lg bg-panel-2">
@@ -212,7 +212,7 @@ function KeysBanner() {
       <div>
         <p className="font-medium text-ink">Add an AI key to start writing drafts</p>
         <p className="mt-0.5 text-muted">
-          The pipeline is collecting and matching stories, but needs <code className="font-mono text-accent">GEMINI_API_KEYS</code> or{' '}
+          NewsAI is collecting and matching stories, but needs <code className="font-mono text-accent">GEMINI_API_KEYS</code> or{' '}
           <code className="font-mono text-accent">GROQ_API_KEYS</code> in <code className="font-mono">.env</code> to write them. Both have free tiers.
         </p>
       </div>
