@@ -16,6 +16,9 @@ const PROMPT_INFO: Record<string, { title: string; desc: string }> = {
   transcript_facts: { title: 'Transcript facts', desc: 'Turns each part of a meeting or program transcript into a fact sheet with speakers and quotes.' },
   transcript_writer: { title: 'Transcript writer', desc: 'Writes the story on the From transcript page, from the transcript fact sheets only.' },
   image_keywords: { title: 'Image search', desc: 'Suggests stock-photo searches for the story.' },
+  headlines: { title: 'Headline ideas', desc: 'Suggests five alternative headlines on the Review page.' },
+  polish: { title: 'Quick edits', desc: 'Shortens, lengthens, simplifies or formalizes a draft on the Review page, keeping every fact.' },
+  update_writer: { title: 'Story update writer', desc: 'Writes the updated version of a published story when new articles about it arrive.' },
 }
 
 export function Settings() {
@@ -56,6 +59,7 @@ export function Settings() {
                   groq: `Groq · ${keysLabel(config.data.key_counts.groq)} · ${config.data.models.groq_smart}`,
                   pexels: 'Pexels images',
                   unsplash: 'Unsplash images',
+                  youtube: 'YouTube channels (YOUTUBE_API_KEY)',
                   wikimedia: 'Wikimedia Commons (BOT_CONTACT)',
                   github_actions: 'GitHub Actions "Run now"',
                 }).map(([k, label]) => (

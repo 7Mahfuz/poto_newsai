@@ -4,14 +4,17 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
-from app.models import RawArticle, StoryCluster, as_utc
+from app.models import GeneratedArticle, RawArticle, StoryCluster, as_utc
 from app.services.embeddings import cosine, embed_texts, similarity_threshold, weighted_centroid
 
 FULL_TEXT_CHARS = 800
+# A published story keeps collecting follow-up articles this long after it was published ("living story"),
+# so editors can see there is news to add and write an update instead of a second, separate story.
+LIVING_STORY_DAYS = 7
 
 
 def best_match(vec, clusters: list[tuple[int, list[float]]], threshold: float) -> int | None:
@@ -37,13 +40,22 @@ def cluster_new_articles(db: Session) -> dict:
 
     vectors, provider = embed_texts([embedding_text(a) for a in pending])
     threshold = similarity_threshold(provider)
-    since = datetime.now(timezone.utc) - timedelta(hours=s.cluster_window_hours)
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(hours=s.cluster_window_hours)
+    recently_published = exists().where(
+        GeneratedArticle.cluster_id == StoryCluster.id,
+        GeneratedArticle.status == "published",
+        GeneratedArticle.reviewed_at >= now - timedelta(days=LIVING_STORY_DAYS),
+    )
     open_clusters = list(
         db.scalars(
             select(StoryCluster).where(
-                StoryCluster.first_seen >= since,
-                StoryCluster.status.in_(["collecting", "ready"]),
                 StoryCluster.embedding_provider == provider,
+                or_(
+                    and_(StoryCluster.first_seen >= since, StoryCluster.status.in_(["collecting", "ready"])),
+                    # Generated stories never re-enter "ready" (no automatic second draft); they only collect.
+                    and_(StoryCluster.status == "generated", recently_published),
+                ),
             )
         )
     )

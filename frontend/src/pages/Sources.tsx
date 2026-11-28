@@ -19,6 +19,7 @@ const TYPE_LABEL: Record<SourceType, string> = {
   sitemap: 'News sitemap',
   wordpress: 'WordPress (wp-json)',
   events: 'Event listing (schema.org)',
+  youtube: 'YouTube channel (needs YOUTUBE_API_KEY)',
 }
 
 export function Sources() {

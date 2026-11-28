@@ -10,6 +10,8 @@ import {
   ImageOff,
   Pencil,
   RefreshCw,
+  Search,
+  Sparkles,
   ShieldAlert,
   ShieldCheck,
   ShieldQuestion,
@@ -29,7 +31,7 @@ import { useConfirm } from '../lib/confirm'
 import { ago, host, pct } from '../lib/format'
 import { alpha, inkFor } from '../lib/ink'
 import { DEFAULT_OVERLAP_THRESHOLD, reviewRisks } from '../lib/types'
-import type { ArticleDetail, ImageCandidate, RawArticleDetail, ReviewAction, ReviewRisk } from '../lib/types'
+import type { ArticleDetail, HeadlineIdea, ImageCandidate, PolishAction, RawArticleDetail, ReviewAction, ReviewRisk } from '../lib/types'
 
 /** Parts of a transcript pasted on the From transcript page: no web page to link to. */
 const isSubmitted = (s: { url: string }) => s.url.startsWith('internal://')
@@ -338,6 +340,12 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
             if (ok) remove.mutate()
           }} />
           <Regenerate article={article} onDone={refresh} editing={editing} onReopen={() => decide('reopen')} />
+          <AiTools
+            article={article}
+            editing={editing}
+            onUseHeadline={(h) => save.mutate({ headline: h.headline, ...(h.dek ? { dek: h.dek } : {}) })}
+            onUseBody={(body_md) => saveText.mutate({ body_md })}
+          />
           <Checks article={article} inks={inks} onRecheck={() => recheck.mutate()} rechecking={recheck.isPending} />
           <Card className="p-5">
             <Eyebrow>Summary</Eyebrow>
@@ -356,7 +364,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
               <div className="mt-4 flex flex-wrap gap-1.5">{article.tags.map((t) => <Chip key={t}>#{t}</Chip>)}</div>
             )}
           </Card>
-          <ImagePicker article={article} onPick={(c) => save.mutate({ image_url: c.url, image_credit: c.credit })} />
+          <ImagePicker article={article} onPick={(c) => save.mutate({ image_url: c.url, image_credit: c.credit })} onUpdated={refresh} />
           <Feedback article={article} onSave={(body) => save.mutate(body)} />
         </aside>
       </div>
@@ -608,6 +616,119 @@ function Regenerate({
   )
 }
 
+const POLISH: { action: PolishAction; label: string; hint: string }[] = [
+  { action: 'shorter', label: 'Shorter', hint: 'Cut to about two thirds, dropping the least important details' },
+  { action: 'longer', label: 'Longer', hint: 'Add context already implied by the facts. No new facts.' },
+  { action: 'simpler', label: 'Simpler', hint: 'Plain words and short sentences for a general reader' },
+  { action: 'formal', label: 'More formal', hint: 'Measured, wire-service tone' },
+  { action: 'tighten', label: 'Tighten', hint: 'Remove repetition and fix grammar and AP style, same length' },
+]
+
+const words = (text: string) => text.split(/\s+/).filter(Boolean).length
+
+/** Headline ideas and quick edits. Every suggestion is previewed; nothing changes until the editor accepts it. */
+function AiTools({
+  article,
+  editing,
+  onUseHeadline,
+  onUseBody,
+}: {
+  article: ArticleDetail
+  editing: boolean
+  onUseHeadline: (h: HeadlineIdea) => void
+  onUseBody: (body_md: string) => void
+}) {
+  const confirm = useConfirm()
+  const [ideas, setIdeas] = useState<HeadlineIdea[] | null>(null)
+  const headlines = useMutation({
+    mutationFn: () => api.headlineIdeas(article.id),
+    onSuccess: (r) => setIdeas(r.options),
+    onError: (e: Error) => toast.error('No headline ideas this time', { description: e.message }),
+  })
+  const polish = useMutation({
+    mutationFn: (action: PolishAction) => api.polish(article.id, action),
+    onSuccess: async (r, action) => {
+      const label = POLISH.find((p) => p.action === action)!.label
+      const ok = await confirm({
+        title: `Use the "${label}" version?`,
+        body: (
+          <div className="space-y-2">
+            {r.summary_of_changes && <p>{r.summary_of_changes}</p>}
+            <p className="font-mono text-[11px] text-faint">{words(article.body_md)} → {words(r.body_md)} words</p>
+            <div className="prose prose-sm max-h-72 max-w-none overflow-y-auto rounded-lg border border-line-soft bg-panel-2/40 p-3 text-ink dark:prose-invert">
+              <Markdown>{r.body_md}</Markdown>
+            </div>
+            <p>Using it replaces the story text. The wording check re-runs; run the fact check again before approving.</p>
+          </div>
+        ),
+        confirmLabel: 'Use this text',
+        cancelLabel: 'Keep mine',
+      })
+      if (ok) onUseBody(r.body_md)
+    },
+    onError: (e: Error) => toast.error("The edit didn't work", { description: e.message }),
+  })
+  const signedOff = article.status === 'approved' || article.status === 'published'
+  const locked = editing
+    ? 'Save or cancel your text edits first.'
+    : signedOff
+      ? `This article is ${article.status}. Move it back to review to change it.`
+      : null
+
+  return (
+    <Card className="p-5">
+      <Eyebrow className="flex items-center gap-1.5"><Sparkles className="size-3.5" /> AI editing tools</Eyebrow>
+      <div className="mt-3 space-y-4">
+        <div>
+          <Button size="sm" className="w-full" loading={headlines.isPending} disabled={!!locked} title={locked ?? undefined} onClick={() => headlines.mutate()}>
+            {ideas ? 'More headline ideas' : 'Suggest headlines'}
+          </Button>
+          {ideas && (
+            <ul className="mt-2 divide-y divide-line-soft rounded-lg border border-line-soft">
+              {ideas.map((h) => (
+                <li key={h.headline}>
+                  <button
+                    onClick={() => {
+                      onUseHeadline(h)
+                      setIdeas(null)
+                    }}
+                    disabled={!!locked}
+                    className="w-full px-3 py-2 text-left transition-colors hover:bg-panel-2 disabled:opacity-50"
+                    title="Use this headline"
+                  >
+                    {h.angle && <span className="font-mono text-[10px] uppercase tracking-wider text-faint">{h.angle}</span>}
+                    <span className="block text-sm font-medium leading-snug">{h.headline}</span>
+                    {h.dek && <span className="mt-0.5 block text-xs text-muted">{h.dek}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div>
+          <p className="mb-2 text-xs text-muted">Quick edits. You see the result before anything changes.</p>
+          <div className="flex flex-wrap gap-1.5">
+            {POLISH.map((p) => (
+              <Button
+                key={p.action}
+                size="sm"
+                variant="outline"
+                loading={polish.isPending && polish.variables === p.action}
+                disabled={!!locked || polish.isPending}
+                title={locked ?? p.hint}
+                onClick={() => polish.mutate(p.action)}
+              >
+                {p.label}
+              </Button>
+            ))}
+          </div>
+          {locked && <p className="mt-2 text-xs text-faint">{locked}</p>}
+        </div>
+      </div>
+    </Card>
+  )
+}
+
 function Checks({
   article,
   inks,
@@ -694,14 +815,54 @@ function Checks({
   )
 }
 
-function ImagePicker({ article, onPick }: { article: ArticleDetail; onPick: (c: ImageCandidate) => void }) {
+function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; onPick: (c: ImageCandidate) => void; onUpdated: (d: ArticleDetail) => void }) {
   const candidates = article.image_candidates ?? []
   const confirm = useConfirm()
+  const [query, setQuery] = useState('')
+  const search = useMutation({
+    mutationFn: (q: string) => api.searchImages(article.id, q),
+    onSuccess: (d) => {
+      const added = (d.image_candidates?.length ?? 0) - candidates.length
+      onUpdated(d)
+      toast.success(added > 0 ? `Found ${added} more image${added === 1 ? '' : 's'}` : 'No new images', {
+        description: added > 0 ? 'They are at the start of the list.' : 'Everything found was already in the list. Try other words.',
+      })
+    },
+    onError: (e: Error) => toast.error('Image search failed', { description: e.message }),
+  })
+  const q = query.trim()
   return (
     <Card className="p-5">
       <Eyebrow>Image</Eyebrow>
+      <form
+        className="mt-3 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (q.length >= 2) search.mutate(q)
+        }}
+      >
+        <Input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search free images, e.g. Baltimore harbor"
+          aria-label="Search free images"
+          maxLength={100}
+          className="h-9"
+        />
+        <Button
+          type="submit"
+          size="sm"
+          className="h-9"
+          loading={search.isPending}
+          disabled={q.length < 2}
+          title={q.length < 2 ? 'Type at least 2 characters' : 'Search Pexels, Unsplash and Wikimedia Commons'}
+          icon={<Search className="size-4" />}
+        >
+          <span className="sr-only">Search</span>
+        </Button>
+      </form>
       {candidates.length === 0 ? (
-        <p className="mt-2 text-sm text-muted">No image candidates found. Set PEXELS_API_KEY, UNSPLASH_ACCESS_KEY or BOT_CONTACT (Wikimedia) in .env.</p>
+        <p className="mt-2 text-sm text-muted">No images yet. Search above with a place, object or setting from the story.</p>
       ) : (
         <>
           <div className="mt-3 grid grid-cols-3 gap-2">

@@ -1,5 +1,5 @@
-import json
-from pathlib import Path
+import base64
+import binascii
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -10,11 +10,14 @@ from app.auth import require_admin
 from app.db import get_db
 from app.models import Source
 from app.schemas import (
+    OrgIn,
+    OrgPatch,
     PreviewItem,
     ReadIn,
     ReadOut,
     ScanIn,
     ScanOut,
+    SheetImportIn,
     SourceScanIn,
     SourceIn,
     SourceOut,
@@ -22,8 +25,10 @@ from app.schemas import (
     SourceTestIn,
     SourceTestOut,
 )
+from app.services import potomac24_list as p24
 from app.services import potomac24_scan
 from app.services.extract import fetch_and_extract
+from app.services.fetch import youtube
 from app.services.fetch.http import client
 from app.services.sources import fetch_source
 
@@ -137,14 +142,19 @@ def suggested_sources():
     ]
 
 
-_POTOMAC24_LIST = Path(__file__).resolve().parent.parent / "data" / "potomac24_sources.json"
-
-
 def _load_potomac24(db: Session) -> dict:
-    data = json.loads(_POTOMAC24_LIST.read_text(encoding="utf-8"))
+    data = p24.load(db)
     added = {u.rstrip("/") for row in db.execute(select(Source.url, Source.feed_url)) for u in row if u}
+    yt = youtube.enabled()
     for org in data["organizations"]:
         caps = org.setdefault("capabilities", {})
+        if yt and org["links"].get("youtube") and not any(f["channel"] == "youtube" for f in org["feeds"]):
+            org["feeds"].append({
+                "id": f"{org['id']}-youtube", "channel": "youtube", "label": "YouTube channel (latest uploads)",
+                "type": "youtube", "url": org["links"]["youtube"], "category": "Business", "quality": "ready",
+                "note": "Read through the YouTube Data API.",
+            })
+            caps["youtube"] = {"level": "yes", "note": "Read through the YouTube Data API (YOUTUBE_API_KEY is set)."}
         for channel, verdict in _SOCIAL_VERDICT.items():
             caps.setdefault(channel, verdict if org["links"].get(channel) else {"level": "none", "note": "No link in the sheet."})
         for feed in org["feeds"]:
@@ -154,19 +164,130 @@ def _load_potomac24(db: Session) -> dict:
 
 @router.get("/potomac24")
 def potomac24_sources(db: Session = Depends(get_db)):
-    """The Potomac24 organization list (from Assets/Source/*.xlsx), each feed marked if it is already a source.
+    """The Potomac24 organization list, each feed marked if it is already a source, with its last scan result.
 
-    Kept as a JSON file for now; it moves to the database once the list settles.
+    Starts as the bundled JSON (from Assets/Source/*.xlsx); in-app edits and imports are saved to the database.
     """
-    return _load_potomac24(db)
+    data = _load_potomac24(db)
+    state = p24.health(db)
+    for org in data["organizations"]:
+        for feed in org["feeds"]:
+            feed["health"] = state.get(feed["url"].rstrip("/"))
+    data["edited"] = p24.is_edited(db)
+    data["youtube_enabled"] = youtube.enabled()
+    return data
 
 
 @router.post("/potomac24/scan", response_model=ScanOut)
 def scan_potomac24(body: ScanIn | None = None, db: Session = Depends(get_db)):
-    """Fetch the latest items from every feed in the list (or the given organizations). Saves nothing."""
+    """Fetch the latest items from every feed in the list (or the given organizations). Saves only feed health."""
     orgs = _load_potomac24(db)["organizations"]
     ids = set(body.org_ids) if body and body.org_ids else None
-    return potomac24_scan.scan(orgs, ids)
+    result = potomac24_scan.scan(orgs, ids)
+    p24.record_scan(db, result["feeds"], result["scanned_at"])
+    return result
+
+
+@router.post("/potomac24/recheck")
+def recheck_potomac24(db: Session = Depends(get_db)):
+    """Test every feed now and update each organization's status (also runs weekly on a schedule)."""
+    return recheck(db)
+
+
+def recheck(db: Session) -> dict:
+    data = p24.load(db)
+    result = potomac24_scan.scan(_load_potomac24(db)["organizations"])
+    state = p24.record_scan(db, result["feeds"], result["scanned_at"])
+    changes = p24.apply_recheck(data, state)
+    p24.save(db, data)
+    feeds = result["feeds"]
+    return {
+        "checked_on": data["checked_on"],
+        "feeds_ok": sum(1 for f in feeds if f["ok"]),
+        "feeds_failed": sum(1 for f in feeds if not f["ok"]),
+        "changes": changes,
+    }
+
+
+@router.post("/potomac24/orgs", status_code=201)
+def create_org(body: OrgIn, db: Session = Depends(get_db)):
+    data = p24.load(db)
+    if any(o["name"].strip().lower() == body.name.strip().lower() for o in data["organizations"]):
+        raise HTTPException(409, f'"{body.name}" is already on the list')
+    links = {k: str(v) for k, v in body.links.model_dump().items() if v}
+    org = p24.new_org(body.name.strip(), body.org_type.strip(), links, {o["id"] for o in data["organizations"]}, body.note)
+    data["organizations"].append(org)
+    p24.save(db, data)
+    return org
+
+
+@router.patch("/potomac24/orgs/{org_id}")
+def update_org(org_id: str, body: OrgPatch, db: Session = Depends(get_db)):
+    data = p24.load(db)
+    org = _find_org(data, org_id)
+    patch = body.model_dump(exclude_unset=True)
+    if "links" in patch:
+        links = {k: str(v) for k, v in (body.links.model_dump() if body.links else {}).items() if v}
+        old_site = org["links"].get("website")
+        if links.get("website") and links["website"] != old_site:
+            # Point the auto-detected website feed at the new address (hand-curated feeds are left alone).
+            for f in org["feeds"]:
+                if f["channel"] == "news" and f["type"] == "website" and f["url"] == old_site:
+                    f["url"] = links["website"]
+        org["links"] = links
+    for k in ("name", "org_type", "note", "status"):
+        if patch.get(k) is not None:
+            org[k] = patch[k].strip()
+    p24.save(db, data)
+    return org
+
+
+@router.delete("/potomac24/orgs/{org_id}", status_code=204)
+def delete_org(org_id: str, db: Session = Depends(get_db)):
+    """Remove an organization from the list. Feeds already followed stay on the Sources page."""
+    data = p24.load(db)
+    data["organizations"].remove(_find_org(data, org_id))
+    p24.save(db, data)
+
+
+MAX_SHEET_BYTES = 5_000_000
+
+
+@router.post("/potomac24/import")
+def import_potomac24(body: SheetImportIn, db: Session = Depends(get_db)):
+    """Merge a Potomac24 spreadsheet (.xlsx) into the list: new organizations are added, links updated."""
+    if not body.filename.lower().endswith(".xlsx"):
+        raise HTTPException(400, "Upload the spreadsheet as an Excel .xlsx file.")
+    if len(body.data_base64) > MAX_SHEET_BYTES * 4 // 3 + 16:
+        raise HTTPException(413, f"The file is larger than {MAX_SHEET_BYTES // 1_000_000} MB.")
+    try:
+        raw = base64.b64decode(body.data_base64.split(",", 1)[-1], validate=True)
+    except (ValueError, binascii.Error) as e:
+        raise HTTPException(400, "The file didn't upload correctly. Try again.") from e
+    try:
+        rows = p24.parse_sheet(raw)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    if not rows:
+        raise HTTPException(400, "The spreadsheet has a header row but no organizations under it.")
+    data = p24.load(db)
+    summary = p24.merge_rows(data, rows)
+    data["origin"] = f"Imported {body.filename}"
+    p24.save(db, data)
+    return {**summary, "rows": len(rows)}
+
+
+@router.post("/potomac24/reset", status_code=204)
+def reset_potomac24(db: Session = Depends(get_db)):
+    """Drop in-app edits and imports and go back to the list that ships with NewsAI."""
+    p24.reset(db)
+
+
+def _find_org(data: dict, org_id: str) -> dict:
+    org = next((o for o in data["organizations"] if o["id"] == org_id), None)
+    if org is None:
+        raise HTTPException(404, "That organization isn't on the list (it may have been removed).")
+    return org
 
 
 @router.post("/scan", response_model=ScanOut)

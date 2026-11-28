@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.services.fetch import events, website, wordpress
+from app.services.fetch import events, website, wordpress, youtube
 from app.services.fetch.http import Blocked, client, polite_get
 from app.services.fetch.rss import FeedItem, is_wordpress_feed, looks_like_feed, parse_feed
 
@@ -16,7 +16,7 @@ from app.services.fetch.rss import FeedItem, is_wordpress_feed, looks_like_feed,
 @dataclass
 class FetchResult:
     items: list[FeedItem]
-    method: str  # rss | discovered-rss | wordpress | sitemap | events | selector | heuristic | not-modified
+    method: str  # rss | youtube-api | discovered-rss | wordpress | sitemap | events | selector | heuristic | not-modified
     feed_url: str | None = None
     feed_title: str | None = None
     etag: str | None = None
@@ -90,6 +90,9 @@ def fetch_source(
                 path = (selectors or {}).get("path")
                 return FetchResult(website.from_sitemap_url(url, http, limit, path), "sitemap", url)
             return FetchResult(website.from_news_sitemap(url, http, limit), "sitemap")
+
+        if type == "youtube":
+            return FetchResult(youtube.latest(url, http, limit), "youtube-api", url)
 
         if type == "events":
             # Upcoming events from the page's schema.org JSON-LD, limited to Potomac24's region by default.

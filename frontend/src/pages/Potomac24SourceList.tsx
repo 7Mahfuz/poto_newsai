@@ -1,0 +1,529 @@
+import { useMutation } from '@tanstack/react-query'
+import { clsx } from 'clsx'
+import {
+  ArrowLeft, ArrowRight, CircleCheck, Download, ExternalLink, FileSpreadsheet, MapPin, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2, X,
+} from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import { toast } from 'sonner'
+import { Button, Field, Input, Select, Textarea } from '../components/ui'
+import { api } from '../lib/api'
+import { useConfirm } from '../lib/confirm'
+import { ago, plural } from '../lib/format'
+import { CHANNELS, LEVEL, LINK_LABEL, LINK_ORDER, STATUS, STATUS_ORDER } from '../lib/potomac24'
+import type { CapabilityLevel, OrgInput, OrgLinkKind, OrgStatus, SourceList, SourceListOrg } from '../lib/types'
+
+export function StatusBadge({ status }: { status: OrgStatus }) {
+  return (
+    <span className={clsx('rounded-md border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider', STATUS[status].tone)}>
+      {STATUS[status].label}
+    </span>
+  )
+}
+
+export function LevelIcon({ level, small }: { level: CapabilityLevel; small?: boolean }) {
+  const { icon: Icon, tone } = LEVEL[level]
+  return (
+    <span className={clsx('inline-grid place-items-center rounded-md', small ? 'size-5' : 'size-6', tone)}>
+      <Icon className={small ? 'size-3' : 'size-3.5'} strokeWidth={2.5} />
+    </span>
+  )
+}
+
+/** Summary of an organization's feeds from their last scan. */
+function healthOf(org: SourceListOrg) {
+  const checked = org.feeds.filter((f) => f.health)
+  if (!org.feeds.length) return { text: 'No readable feed', tone: 'text-faint', title: undefined, when: null as string | null }
+  if (!checked.length) return { text: 'Not scanned yet', tone: 'text-faint', title: 'Scan the news or press "Re-check now" to test its feeds.', when: null }
+  const failing = checked.filter((f) => !f.health!.ok)
+  const items = checked.reduce((n, f) => n + (f.health!.ok ? f.health!.count : 0), 0)
+  const when = checked.map((f) => f.health!.checked_at).sort().at(-1)!
+  const title = failing.map((f) => `${f.label}: ${f.health!.error ?? 'failed'}`).join('\n') || undefined
+  if (failing.length === checked.length)
+    return { text: checked.length === 1 ? 'Feed failing' : `All ${checked.length} feeds failing`, tone: 'text-danger', title, when }
+  if (failing.length) return { text: `${failing.length} of ${checked.length} feeds failing · ${plural(items, 'item')}`, tone: 'text-accent', title, when }
+  return { text: plural(items, 'item'), tone: 'text-success', title, when }
+}
+
+const CSV_COLUMNS = ['#', 'Name', 'Type', 'Status', 'Note', ...LINK_ORDER.map((k) => LINK_LABEL[k]), 'Readable feeds', 'Following', 'Last scan', 'Last scanned']
+
+function downloadCsv(all: SourceListOrg[], shown: SourceListOrg[], filename: string) {
+  const cell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`
+  const rows = shown.map((o) => {
+    const h = healthOf(o)
+    return [
+      all.indexOf(o) + 1, o.name, o.org_type, STATUS[o.status].label, o.note,
+      ...LINK_ORDER.map((k) => o.links[k] ?? ''),
+      o.feeds.length, o.feeds.filter((f) => f.added).length, h.text, h.when ? new Date(h.when).toLocaleString() : '',
+    ]
+  })
+  // The BOM makes Excel open the file as UTF-8 (names with accents, the · separator).
+  const csv = '﻿' + [CSV_COLUMNS, ...rows].map((r) => r.map(cell).join(',')).join('\r\n')
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename })
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+const toBase64 = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result))
+    r.onerror = () => reject(new Error('The file could not be read.'))
+    r.readAsDataURL(file)
+  })
+
+/**
+ * The Potomac24 organization list: every organization with its type, links, readiness, what each channel
+ * allows and what its feeds returned last time. Organizations can be added, edited, removed or imported
+ * from the spreadsheet here; following feeds happens in the page's setup section.
+ */
+export function SourceListDialog({
+  open,
+  onClose,
+  data,
+  onChanged,
+  onShowFeeds,
+}: {
+  open: boolean
+  onClose: () => void
+  data: SourceList
+  /** Reload the list after an edit, import or re-check. */
+  onChanged: () => void
+  /** Close the dialog and jump to this organization's feeds on the page. */
+  onShowFeeds: (orgId: string) => void
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const confirm = useConfirm()
+  const [query, setQuery] = useState('')
+  const [status, setStatus] = useState<OrgStatus | 'all'>('all')
+  const [editing, setEditing] = useState<SourceListOrg | 'new' | null>(null)
+
+  useEffect(() => {
+    const d = ref.current
+    if (!d) return
+    if (open && !d.open) d.showModal()
+    if (!open && d.open) d.close()
+  }, [open])
+
+  const close = () => {
+    setEditing(null)
+    onClose()
+  }
+
+  const recheck = useMutation({
+    mutationFn: api.recheckPotomac24,
+    onSuccess: (r) => {
+      const changed = r.changes.map((c) => `${c.name}: ${STATUS[c.from].label} → ${STATUS[c.to].label}`)
+      toast.success(`Checked ${plural(r.feeds_ok + r.feeds_failed, 'feed')}: ${r.feeds_ok} working, ${r.feeds_failed} failing`, {
+        description: changed.length ? changed.join('\n') : 'No organization changed status.',
+      })
+    },
+    onError: (e: Error) => toast.error("The re-check didn't finish", { description: e.message }),
+    onSettled: onChanged,
+  })
+
+  const importSheet = useMutation({
+    mutationFn: async (file: File) => api.importPotomac24(file.name, await toBase64(file)),
+    onSuccess: (r) => {
+      const parts = [
+        r.added.length && `Added ${r.added.join(', ')}.`,
+        r.updated.length && `Updated links for ${r.updated.join(', ')}.`,
+        r.unchanged && `${plural(r.unchanged, 'organization')} already up to date.`,
+      ].filter(Boolean)
+      toast.success(`Read ${plural(r.rows, 'row')} from the spreadsheet`, { description: parts.join(' ') })
+    },
+    onError: (e: Error) => toast.error("The spreadsheet wasn't imported", { description: e.message }),
+    onSettled: onChanged,
+  })
+
+  const remove = useMutation({
+    mutationFn: (org: SourceListOrg) => api.deleteOrg(org.id),
+    onSuccess: (_, org) => toast.success(`Removed ${org.name} from the list`),
+    onError: (e: Error) => toast.error("It wasn't removed", { description: e.message }),
+    onSettled: onChanged,
+  })
+
+  const reset = useMutation({
+    mutationFn: api.resetPotomac24,
+    onSuccess: () => toast.success('Back to the original Potomac24 list'),
+    onError: (e: Error) => toast.error("The list wasn't reset", { description: e.message }),
+    onSettled: onChanged,
+  })
+
+  async function askRemove(org: SourceListOrg) {
+    const following = org.feeds.filter((f) => f.added).length
+    const ok = await confirm({
+      title: `Remove ${org.name} from the list?`,
+      body: (
+        <p>
+          It will no longer appear in Potomac24 news scans.
+          {following > 0 && ` The ${plural(following, 'feed')} you follow stay on the Sources page until you remove them there.`}
+        </p>
+      ),
+      confirmLabel: 'Remove',
+      tone: 'danger',
+    })
+    if (ok) remove.mutate(org)
+  }
+
+  async function askReset() {
+    const ok = await confirm({
+      title: 'Go back to the original list?',
+      body: <p>Organizations you added, edits and spreadsheet imports are discarded. The list returns to the one NewsAI shipped with. Feeds you follow are not affected.</p>,
+      confirmLabel: 'Reset list',
+      tone: 'danger',
+    })
+    if (ok) reset.mutate()
+  }
+
+  const orgs = data.organizations
+  const q = query.trim().toLowerCase()
+  const shown = orgs.filter(
+    (o) =>
+      (status === 'all' || o.status === status) &&
+      (!q || o.name.toLowerCase().includes(q) || o.org_type.toLowerCase().includes(q) || Object.values(o.links).some((u) => u?.toLowerCase().includes(q))),
+  )
+  const count = (s: OrgStatus) => orgs.filter((o) => o.status === s).length
+  const busy = recheck.isPending || importSheet.isPending || reset.isPending
+
+  return (
+    <dialog
+      ref={ref}
+      onCancel={(e) => {
+        e.preventDefault()
+        if (editing) setEditing(null)
+        else close()
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !editing) close() // click on the backdrop
+      }}
+      aria-labelledby="source-list-title"
+      className="m-auto h-[min(52rem,calc(100dvh-2rem))] w-[min(64rem,calc(100vw-2rem))] rounded-2xl border border-line bg-panel p-0 text-ink shadow-2xl backdrop:bg-black/45 backdrop:backdrop-blur-[2px] motion-safe:open:animate-dialog-in"
+    >
+      {open && editing ? (
+        <OrgForm
+          org={editing === 'new' ? null : editing}
+          onCancel={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null)
+            onChanged()
+          }}
+        />
+      ) : open ? (
+        <div className="flex h-full flex-col">
+          <div className="border-b border-line-soft px-4 pb-4 pt-5 sm:px-6">
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <h2 id="source-list-title" className="display text-xl font-semibold leading-tight">Potomac24 source list</h2>
+                <p className="mt-1 text-sm text-muted">
+                  {plural(orgs.length, 'organization')} we watch for news, with their links, what we can read from each and how their feeds did last time.
+                </p>
+              </div>
+              <button aria-label="Close" onClick={close} className="rounded-lg p-1.5 text-faint hover:bg-panel-2 hover:text-ink">
+                <X className="size-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button size="sm" variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>Add organization</Button>
+              <Button
+                size="sm"
+                icon={<FileSpreadsheet className="size-4" />}
+                loading={importSheet.isPending}
+                disabled={busy}
+                onClick={() => fileRef.current?.click()}
+                title="Add organizations and links from the Potomac24 Excel sheet. Nothing is deleted."
+              >
+                Import spreadsheet
+              </Button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  e.target.value = ''
+                  if (f) importSheet.mutate(f)
+                }}
+              />
+              <Button
+                size="sm"
+                icon={<RefreshCw className="size-4" />}
+                loading={recheck.isPending}
+                disabled={busy}
+                onClick={() => recheck.mutate()}
+                title="Test every feed now and update each organization's status. Takes up to a minute. Also runs every Monday."
+              >
+                {recheck.isPending ? 'Checking every feed…' : 'Re-check now'}
+              </Button>
+              <Button
+                size="sm"
+                icon={<Download className="size-4" />}
+                disabled={!shown.length}
+                onClick={() => downloadCsv(orgs, shown, `potomac24-sources-${new Date().toISOString().slice(0, 10)}.csv`)}
+                title={shown.length === orgs.length ? 'Download the whole list (opens in Excel)' : `Download the ${shown.length} organizations shown (opens in Excel)`}
+              >
+                Download CSV
+              </Button>
+              {data.edited && (
+                <Button size="sm" variant="ghost" icon={<RotateCcw className="size-4" />} loading={reset.isPending} disabled={busy} onClick={askReset} className="sm:ml-auto">
+                  Reset to original
+                </Button>
+              )}
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <div className="relative min-w-48 flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
+                <Input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search by name, type or website"
+                  aria-label="Search organizations"
+                  className="h-9 pl-9"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <Chip active={status === 'all'} onClick={() => setStatus('all')} label="All" count={orgs.length} />
+                {STATUS_ORDER.filter((s) => count(s)).map((s) => (
+                  <Chip key={s} active={status === s} onClick={() => setStatus(s)} label={STATUS[s].label} count={count(s)} title={data.status_legend[s]} />
+                ))}
+              </div>
+            </div>
+            {status !== 'all' && <p className="mt-2 text-xs text-muted">{data.status_legend[status]}</p>}
+          </div>
+
+          <div className="flex-1 overflow-y-auto">
+            {shown.length ? (
+              <ul className="divide-y divide-line-soft">
+                {shown.map((o) => (
+                  <OrgRow
+                    key={o.id}
+                    org={o}
+                    n={orgs.indexOf(o) + 1}
+                    onShowFeeds={onShowFeeds}
+                    onEdit={() => setEditing(o)}
+                    onRemove={() => askRemove(o)}
+                    removing={remove.isPending && remove.variables?.id === o.id}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <div className="px-6 py-16 text-center text-sm text-muted">
+                No organization matches{q ? ` "${query.trim()}"` : ''}.{' '}
+                <button onClick={() => { setQuery(''); setStatus('all') }} className="text-accent hover:underline">Clear filters</button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line-soft px-4 py-3 font-mono text-[11px] text-faint sm:px-6">
+            <span className="flex items-center gap-1.5"><MapPin className="size-3.5" /> {data.region}</span>
+            <span title="Statuses are re-checked every Monday, or when you press Re-check now">Checked {data.checked_on}</span>
+            <span className="truncate" title={data.origin}>{data.edited ? 'Edited in NewsAI' : `From ${data.origin.split('/').pop()}`}</span>
+            <span className="hidden items-center gap-2 md:flex">
+              {(Object.keys(LEVEL) as CapabilityLevel[]).map((l) => (
+                <span key={l} className="flex items-center gap-1"><LevelIcon level={l} small /> {LEVEL[l].label}</span>
+              ))}
+            </span>
+            <Button size="sm" variant="ghost" className="ml-auto" onClick={close}>Close</Button>
+          </div>
+        </div>
+      ) : null}
+    </dialog>
+  )
+}
+
+function OrgRow({
+  org, n, onShowFeeds, onEdit, onRemove, removing,
+}: { org: SourceListOrg; n: number; onShowFeeds: (id: string) => void; onEdit: () => void; onRemove: () => void; removing: boolean }) {
+  const following = org.feeds.filter((f) => f.added).length
+  const h = healthOf(org)
+  return (
+    <li className="group flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-start sm:gap-4 sm:px-6">
+      <span className="hidden w-6 shrink-0 pt-0.5 text-right font-mono text-[11px] text-faint sm:block">{n}</span>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium">{org.name}</span>
+          <StatusBadge status={org.status} />
+        </div>
+        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-faint">{org.org_type}</p>
+        <p className="mt-1 text-sm text-muted">{org.note}</p>
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {LINK_ORDER.filter((k) => org.links[k]).map((k) => (
+            <a
+              key={k}
+              href={org.links[k]}
+              target="_blank"
+              rel="noreferrer"
+              title={org.links[k]}
+              className="inline-flex items-center gap-1 rounded-md border border-line-soft px-2 py-1 text-xs text-muted transition-colors hover:border-accent/40 hover:text-accent"
+            >
+              {LINK_LABEL[k]} <ExternalLink className="size-3" />
+            </a>
+          ))}
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-1" aria-label="What we can read from each channel">
+          {CHANNELS.map((c) => {
+            const cap = org.capabilities[c.key]
+            if (!cap) return null
+            return (
+              <span key={c.key} title={`${c.label}: ${LEVEL[cap.level].label}. ${cap.note}`} className="flex items-center gap-1 pr-1.5 text-[11px] text-faint">
+                <LevelIcon level={cap.level} small />
+                <span className="hidden lg:inline">{c.label}</span>
+              </span>
+            )
+          })}
+        </div>
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 sm:w-48 sm:flex-col sm:items-end sm:gap-1.5">
+        <span className={clsx('text-sm', h.tone)} title={h.title}>{h.text}</span>
+        {h.when && <span className="text-[11px] text-faint" title={new Date(h.when).toLocaleString()}>scanned {ago(h.when)}</span>}
+        <span className="text-xs text-muted">{org.feeds.length ? plural(org.feeds.length, 'readable feed') : ''}</span>
+        {following > 0 && (
+          <span className="inline-flex items-center gap-1 text-xs text-success"><CircleCheck className="size-3.5" /> Following {following}</span>
+        )}
+        {org.feeds.length > 0 && (
+          <button onClick={() => onShowFeeds(org.id)} className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
+            Test or follow <ArrowRight className="size-3" />
+          </button>
+        )}
+        <div className="flex gap-1">
+          <button onClick={onEdit} aria-label={`Edit ${org.name}`} title="Edit" className="rounded-md p-1.5 text-faint hover:bg-panel-2 hover:text-ink">
+            <Pencil className="size-3.5" />
+          </button>
+          <button
+            onClick={onRemove}
+            disabled={removing}
+            aria-label={`Remove ${org.name}`}
+            title="Remove from the list"
+            className="rounded-md p-1.5 text-faint hover:bg-danger/10 hover:text-danger disabled:opacity-50"
+          >
+            <Trash2 className="size-3.5" />
+          </button>
+        </div>
+      </div>
+    </li>
+  )
+}
+
+const LINK_HINT: Record<OrgLinkKind, string> = {
+  website: 'NewsAI looks for its RSS feed or news page here.',
+  events: 'Its events calendar or news page.',
+  linkedin: 'Kept for reference: LinkedIn can only be followed by hand.',
+  facebook: 'Kept for reference: Facebook can only be followed by hand.',
+  youtube: 'Read automatically when a YouTube API key is set.',
+}
+
+function OrgForm({ org, onCancel, onSaved }: { org: SourceListOrg | null; onCancel: () => void; onSaved: () => void }) {
+  const [form, setForm] = useState<OrgInput>({
+    name: org?.name ?? '',
+    org_type: org?.org_type ?? '',
+    links: { ...(org?.links ?? {}) },
+    note: org?.note ?? '',
+    status: org?.status,
+  })
+  const [errors, setErrors] = useState<Partial<Record<'name' | OrgLinkKind, string>>>({})
+
+  const save = useMutation({
+    mutationFn: (body: OrgInput) => (org ? api.updateOrg(org.id, body) : api.createOrg(body)),
+    onSuccess: (saved) => {
+      toast.success(org ? `Saved ${saved.name}` : `Added ${saved.name}`, {
+        description: org ? undefined : `NewsAI made ${plural(saved.feeds.length, 'starter feed')} for it. Test them with "Test or follow".`,
+      })
+      onSaved()
+    },
+    onError: (e: Error) => toast.error(org ? "Changes weren't saved" : "It wasn't added", { description: e.message }),
+  })
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    const errs: typeof errors = {}
+    if (!form.name.trim()) errs.name = 'Enter the organization’s name.'
+    const links: OrgInput['links'] = {}
+    for (const k of LINK_ORDER) {
+      const v = form.links[k]?.trim()
+      if (!v) continue
+      if (!/^https?:\/\/\S+\.\S+/i.test(v)) errs[k] = 'Use a full address starting with https://'
+      else links[k] = v
+    }
+    setErrors(errs)
+    if (Object.keys(errs).length) return
+    save.mutate({ ...form, name: form.name.trim(), org_type: form.org_type.trim(), note: form.note?.trim() || null, links })
+  }
+
+  return (
+    <form onSubmit={submit} className="flex h-full flex-col">
+      <div className="flex items-center gap-3 border-b border-line-soft px-4 py-4 sm:px-6">
+        <button type="button" onClick={onCancel} aria-label="Back to the list" className="rounded-lg p-1.5 text-faint hover:bg-panel-2 hover:text-ink">
+          <ArrowLeft className="size-5" />
+        </button>
+        <h2 id="source-list-title" className="display text-xl font-semibold leading-tight">{org ? `Edit ${org.name}` : 'Add an organization'}</h2>
+      </div>
+      <div className="flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-6">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Name">
+            <Input autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} aria-invalid={!!errors.name} />
+            {errors.name && <p className="mt-1 text-xs text-danger">{errors.name}</p>}
+          </Field>
+          <Field label="Type" hint="e.g. Venture, Higher Education, Online Media">
+            <Input value={form.org_type} onChange={(e) => setForm({ ...form, org_type: e.target.value })} />
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {LINK_ORDER.map((k) => (
+            <Field key={k} label={LINK_LABEL[k]} hint={LINK_HINT[k]}>
+              <Input
+                type="url"
+                inputMode="url"
+                placeholder="https://"
+                value={form.links[k] ?? ''}
+                onChange={(e) => setForm({ ...form, links: { ...form.links, [k]: e.target.value } })}
+                aria-invalid={!!errors[k]}
+              />
+              {errors[k] && <p className="mt-1 text-xs text-danger">{errors[k]}</p>}
+            </Field>
+          ))}
+        </div>
+        <Field label="Note" hint="What to expect from them: how often they post, what to watch out for.">
+          <Textarea rows={3} value={form.note ?? ''} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+        </Field>
+        {org && (
+          <Field label="Status" hint="Normally set by the weekly re-check. Change it by hand if you know better.">
+            <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as OrgStatus })} className="sm:max-w-xs">
+              {STATUS_ORDER.map((s) => <option key={s} value={s}>{STATUS[s].label}</option>)}
+            </Select>
+          </Field>
+        )}
+        {!org && (
+          <p className="rounded-xl border border-dashed border-line px-4 py-3 text-sm text-muted">
+            NewsAI will create starter feeds: its website (if you give one) and news about it from other outlets (Bing News).
+            Both start as "Partial" until you test them.
+          </p>
+        )}
+      </div>
+      <div className="flex flex-col-reverse gap-2 border-t border-line-soft px-4 py-3 sm:flex-row sm:justify-end sm:px-6">
+        <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button type="submit" variant="primary" loading={save.isPending}>{org ? 'Save changes' : 'Add organization'}</Button>
+      </div>
+    </form>
+  )
+}
+
+function Chip({ active, onClick, label, count, title }: { active: boolean; onClick: () => void; label: string; count: number; title?: string }) {
+  return (
+    <button
+      onClick={onClick}
+      title={title}
+      aria-pressed={active}
+      className={clsx(
+        'rounded-lg border px-2.5 py-1 text-[13px] transition-colors',
+        active ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line-soft text-muted hover:border-line hover:text-ink',
+      )}
+    >
+      {label} <span className="ml-0.5 font-mono text-[11px] text-faint">{count}</span>
+    </button>
+  )
+}

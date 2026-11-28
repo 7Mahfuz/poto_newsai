@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { ArrowUpRight, ChevronDown, EyeOff, Layers, PenLine, Sparkles, X } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, EyeOff, Layers, PenLine, RefreshCcw, Sparkles, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -123,6 +123,15 @@ function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
       qc.invalidateQueries({ queryKey: ['stories'] }) // shows the reason on the story row
     },
   })
+  const update = useMutation({
+    mutationFn: () => api.writeStoryUpdate(c.id),
+    onSuccess: (a) => {
+      toast.success('Update draft written', { description: a.headline })
+      qc.invalidateQueries({ queryKey: ['stories'] })
+      navigate(`/review/${a.id}`)
+    },
+    onError: (e: Error) => toast.error("The update wasn't written", { description: friendlyAiError(e.message) }),
+  })
   const ignore = useMutation({
     mutationFn: () => api.ignoreStory(c.id),
     onSuccess: (updated) => {
@@ -173,6 +182,33 @@ function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
             {open ? 'Hide articles' : `Show ${c.article_count} ${c.article_count === 1 ? 'article' : 'articles'} to pick from`}
             {pickedHere > 0 && <span className="ml-1 rounded-full bg-accent/12 px-1.5 py-0.5 text-[10px] text-accent">{pickedHere} picked</span>}
           </button>
+          {c.published_id && c.new_since_published > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-info/25 bg-info/8 px-3 py-2 text-xs">
+              <RefreshCcw className="size-3.5 shrink-0 text-info" />
+              <span className="flex-1 basis-56 text-ink">
+                <span className="font-medium">
+                  {c.new_since_published} new {c.new_since_published === 1 ? 'article' : 'articles'} since you published
+                </span>
+                <span className="text-muted"> {ago(c.published_at)}. Write an update instead of a separate story.</span>
+              </span>
+              {c.update_draft_id ? (
+                <Link to={`/review/${c.update_draft_id}`} className="inline-flex items-center gap-1 font-medium text-info hover:underline">
+                  Open update draft <ArrowUpRight className="size-3.5" />
+                </Link>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  loading={update.isPending}
+                  icon={<PenLine className="size-3.5" />}
+                  onClick={() => update.mutate()}
+                  title="The AI rewrites the published story with the new facts. You review it like any draft; the published article is not changed."
+                >
+                  {update.isPending ? 'Writing update… (up to a minute)' : 'Write an update'}
+                </Button>
+              )}
+            </div>
+          )}
           {c.status === 'failed' && c.last_error && (
             <p className="mt-2 rounded-lg bg-danger/8 px-3 py-2 text-xs leading-relaxed text-danger" title={c.last_error}>
               <span className="font-medium">Couldn't write a draft</span>

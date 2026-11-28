@@ -19,7 +19,7 @@ class TokenOut(BaseModel):
 
 
 # ---- Sources -------------------------------------------------------------
-SourceType = Literal["rss", "website", "sitemap", "wordpress", "events"]
+SourceType = Literal["rss", "website", "sitemap", "wordpress", "events", "youtube"]
 
 
 class SourceIn(BaseModel):
@@ -80,6 +80,34 @@ class SourceTestOut(BaseModel):
     feed_title: str | None = None
     items: list[PreviewItem] = []
     error: str | None = None
+
+
+class OrgLinks(BaseModel):
+    website: HttpUrl | None = None
+    events: HttpUrl | None = None
+    linkedin: HttpUrl | None = None
+    facebook: HttpUrl | None = None
+    youtube: HttpUrl | None = None
+
+
+class OrgIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    org_type: str = Field("", max_length=120)
+    links: OrgLinks = OrgLinks()
+    note: str | None = Field(None, max_length=1000)
+
+
+class OrgPatch(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=200)
+    org_type: str | None = Field(None, max_length=120)
+    links: OrgLinks | None = None
+    note: str | None = Field(None, max_length=1000)
+    status: Literal["ready", "partial", "unusable", "blocked", "manual"] | None = None
+
+
+class SheetImportIn(BaseModel):
+    filename: str = Field(max_length=300)
+    data_base64: str
 
 
 class ScanIn(BaseModel):
@@ -237,6 +265,32 @@ class ReviewIn(BaseModel):
     override: bool = False
 
 
+class HeadlineIdea(BaseModel):
+    headline: str
+    dek: str | None = None
+    angle: str | None = None
+
+
+class HeadlineIdeasOut(BaseModel):
+    options: list[HeadlineIdea]
+
+
+class PolishIn(BaseModel):
+    action: Literal["shorter", "longer", "simpler", "formal", "tighten"]
+    note: str | None = Field(None, max_length=300)
+    body_md: str | None = Field(None, max_length=60000)  # unsaved text from the editor; default: the saved body
+
+
+class PolishOut(BaseModel):
+    body_md: str
+    summary_of_changes: str | None = None
+    model: str | None = None
+
+
+class ImageSearchIn(BaseModel):
+    query: str = Field(min_length=2, max_length=100)
+
+
 class RegenerateIn(BaseModel):
     tone: Literal["neutral", "explanatory", "brief", "detailed"] = "neutral"
     note: str | None = Field(None, max_length=500)
@@ -307,6 +361,12 @@ class ClusterOut(ORM):
     article_count: int = 0
     outlets: list[str] = []
     generated_id: int | None = None
+    # Living stories: the published article, articles that arrived after it was published, and an update
+    # draft already written for them (if any).
+    published_id: int | None = None
+    published_at: datetime | None = None
+    new_since_published: int = 0
+    update_draft_id: int | None = None
     generation_attempts: int = 0
     last_error: str | None = None
     articles: list[RawArticleOut] = []

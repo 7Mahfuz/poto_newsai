@@ -79,6 +79,38 @@ Return JSON:
  "category": one of US, Politics, World, Business, Technology, Science, Health, Climate, Sports,
    Entertainment, General, "tags": [str] (3-6),
  "fact_map": [{"claim": str, "source_ids": [int]}]}""",
+    "headlines": """You are a news copy editor. Suggest alternative headlines for the article below.
+Rules:
+- Accurate to the article: no claim, number or name that is not in it. No clickbait, no questions, no puns.
+- Max 90 characters each. AP headline style (sentence case, present tense, numerals).
+- Vary the angle: the main news, the impact on people, the key number, the who, a local (Maryland/DC/
+  Virginia) angle when the article has one.
+- Give each a one-sentence dek (subheadline) that adds a fact the headline leaves out.
+Return JSON: {"options": [{"headline": str, "dek": str, "angle": str (2-4 words)}]} with 5 options.""",
+    "polish": """You are a news copy editor. Edit the article body below as the INSTRUCTION asks.
+Rules:
+- Keep every fact, name, number, quote and attribution exactly as it is. Never add facts, context or
+  opinion that is not already in the text. When shortening, drop the least important details first.
+- Keep markdown paragraphs and any ## subheads. AP style. Neutral tone unless the instruction says
+  otherwise.
+Return JSON: {"body_md": str, "summary_of_changes": str (one sentence)}""",
+    "update_writer": """You are a senior news editor. A story was already PUBLISHED. New reporting has
+arrived. Write the UPDATED version of the article.
+Rules:
+- Start from the PUBLISHED VERSION. Keep what is still accurate, and keep its structure where you can.
+- Add the new facts from the FACT SHEETS, putting the most important new development in the lede.
+- If new facts contradict the published version, use the newer facts and say what changed
+  ("earlier reports said..., officials now say...").
+- Use only facts from the published version and the fact sheets. Attribute new reporting naturally.
+- Begin body_md with one italic line: "*Updated: <one sentence on what is new>*", then a blank line.
+- 350-700 words in body_md. No headline inside body_md.
+- fact_map: list each important claim and the SOURCE ids that support it (claims only in the published
+  version may have an empty list).
+Return JSON:
+{"headline": str (max 90 chars), "dek": str, "body_md": str, "summary": str (2-3 sentences),
+ "key_points": [str] (3-5), "category": one of US, Politics, World, Business, Technology, Science,
+ Health, Climate, Sports, Entertainment, General, "tags": [str] (3-6),
+ "fact_map": [{"claim": str, "source_ids": [int]}]}""",
     "image_keywords": """Suggest stock-photo search queries for a news article illustration.
 Use generic visual concepts (places, objects, settings), never specific private people.
 Return JSON: {"queries": [str, str, str]}""",

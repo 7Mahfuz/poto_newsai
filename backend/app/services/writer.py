@@ -100,10 +100,17 @@ def _clean_article(data: dict, valid_ids: set[int]) -> dict:
 
 
 def write_article(
-    db: Session, sources: list[RawArticle], *, style_note: str | None = None, prompt_key: str = "writer"
+    db: Session,
+    sources: list[RawArticle],
+    *,
+    style_note: str | None = None,
+    prompt_key: str = "writer",
+    previous: GeneratedArticle | None = None,
 ) -> tuple[dict, str, int]:
     prompt = get_active(db, prompt_key)
     user = "FACT SHEETS:\n\n" + _fact_sheets(sources)
+    if previous is not None:
+        user = f"PUBLISHED VERSION:\nHEADLINE: {previous.headline}\nDEK: {previous.dek or ''}\n\n{previous.body_md}\n\n" + user
     if style_note:
         user += f"\n\nEDITOR NOTE: {style_note}"
     data, model = get_router().complete_json("writer", prompt.system, user)
@@ -126,6 +133,42 @@ def rewrite_article(
     if not data.get("body_md"):
         return article, ""
     return _clean_article(data, {a.id for a in sources}), model
+
+
+POLISH_INSTRUCTIONS = {
+    "shorter": "Cut it to about two thirds of its length.",
+    "longer": "Make it about a third longer by explaining context and consequences already implied by the facts. Do not add new facts.",
+    "simpler": "Rewrite in plain words for a general reader: short sentences, no jargon, explain acronyms on first use.",
+    "formal": "Make the tone more formal and measured, like a wire-service report.",
+    "tighten": "Tighten the prose: remove repetition and filler, fix grammar and AP style, keep the length roughly the same.",
+}
+
+
+def headline_options(db: Session, article: GeneratedArticle) -> list[dict]:
+    prompt = get_active(db, "headlines")
+    user = f"CURRENT HEADLINE: {article.headline}\nDEK: {article.dek or ''}\n\nARTICLE:\n{article.body_md}"
+    data, _ = get_router().complete_json("headlines", prompt.system, user)
+    out = []
+    for o in data.get("options") or []:
+        if isinstance(o, dict) and str(o.get("headline") or "").strip():
+            out.append({
+                "headline": str(o["headline"]).strip()[:120],
+                "dek": str(o.get("dek") or "").strip() or None,
+                "angle": str(o.get("angle") or "").strip() or None,
+            })
+    if not out:
+        raise LLMError("The AI returned no headlines")
+    return out[:6]
+
+
+def polish_body(db: Session, body_md: str, action: str, note: str | None = None) -> dict:
+    prompt = get_active(db, "polish")
+    instruction = POLISH_INSTRUCTIONS[action] + (f" Also: {note}" if note else "")
+    data, model = get_router().complete_json("polish", prompt.system, f"INSTRUCTION: {instruction}\n\nARTICLE BODY:\n{body_md}")
+    text = str(data.get("body_md") or "").strip()
+    if not text:
+        raise LLMError("The AI returned an empty text")
+    return {"body_md": text, "summary_of_changes": data.get("summary_of_changes"), "model": model}
 
 
 def fact_check(db: Session, body_md: str, sources: list[RawArticle]) -> dict:
@@ -182,6 +225,7 @@ def generate_from_sources(
     existing: GeneratedArticle | None = None,
     writer_prompt: str = "writer",
     provided_images: list[dict] | None = None,
+    previous: GeneratedArticle | None = None,
 ) -> GeneratedArticle:
     """Write a draft from exactly these source articles.
 
@@ -196,7 +240,9 @@ def generate_from_sources(
     for a in sources:
         extract_facts(db, a)
 
-    article, model, prompt_version = write_article(db, sources, style_note=style_note, prompt_key=writer_prompt)
+    article, model, prompt_version = write_article(
+        db, sources, style_note=style_note, prompt_key=writer_prompt, previous=previous
+    )
     source_texts = {a.id: a.text or "" for a in sources}
     score, detail = originality.check(article["body_md"], source_texts)
     if 1 - score > s.originality_max_overlap:

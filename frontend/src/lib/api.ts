@@ -11,6 +11,12 @@ import type {
   RawArticleDetail,
   ReadArticle,
   ScanResult,
+  OrgInput,
+  RecheckResult,
+  SheetImportResult,
+  SourceListOrg,
+  HeadlineIdea,
+  PolishAction,
   ReviewAction,
   Run,
   Source,
@@ -100,6 +106,14 @@ export const api = {
   potomac24Sources: () => request<SourceList>('/api/sources/potomac24'),
   scanPotomac24: (orgIds?: string[]) =>
     request<ScanResult>('/api/sources/potomac24/scan', { method: 'POST', body: json({ org_ids: orgIds ?? null }) }),
+  recheckPotomac24: () => request<RecheckResult>('/api/sources/potomac24/recheck', { method: 'POST' }),
+  createOrg: (body: OrgInput) => request<SourceListOrg>('/api/sources/potomac24/orgs', { method: 'POST', body: json(body) }),
+  updateOrg: (id: string, body: Partial<OrgInput>) =>
+    request<SourceListOrg>(`/api/sources/potomac24/orgs/${encodeURIComponent(id)}`, { method: 'PATCH', body: json(body) }),
+  deleteOrg: (id: string) => request<void>(`/api/sources/potomac24/orgs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  importPotomac24: (filename: string, data_base64: string) =>
+    request<SheetImportResult>('/api/sources/potomac24/import', { method: 'POST', body: json({ filename, data_base64 }) }),
+  resetPotomac24: () => request<void>('/api/sources/potomac24/reset', { method: 'POST' }),
   scanSources: (scope: 'saved' | 'suggested') =>
     request<ScanResult>('/api/sources/scan', { method: 'POST', body: json({ scope }) }),
   readArticle: (url: string) => request<ReadArticle>('/api/sources/read', { method: 'POST', body: json({ url }) }),
@@ -127,6 +141,15 @@ export const api = {
   recheck: (id: number) => request<ArticleDetail>(`/api/articles/${id}/recheck`, { method: 'POST' }),
   regenerate: (id: number, tone: string, note?: string) =>
     request<ArticleDetail>(`/api/articles/${id}/regenerate`, { method: 'POST', body: json({ tone, note }) }),
+  headlineIdeas: (id: number) => request<{ options: HeadlineIdea[] }>(`/api/articles/${id}/headlines`, { method: 'POST' }),
+  polish: (id: number, action: PolishAction, body_md?: string) =>
+    request<{ body_md: string; summary_of_changes: string | null }>(`/api/articles/${id}/polish`, {
+      method: 'POST',
+      body: json({ action, body_md: body_md ?? null }),
+    }),
+  searchImages: (id: number, query: string) =>
+    request<ArticleDetail>(`/api/articles/${id}/images/search`, { method: 'POST', body: json({ query }) }),
+  writeStoryUpdate: (clusterId: number) => request<ArticleDetail>(`/api/stories/${clusterId}/update`, { method: 'POST' }),
   deleteArticle: (id: number) => request<void>(`/api/articles/${id}`, { method: 'DELETE' }),
   exportArticle: (id: number, format: 'md' | 'json') => request<string>(`/api/articles/${id}/export?format=${format}`),
 

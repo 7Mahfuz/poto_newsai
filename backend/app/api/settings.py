@@ -53,6 +53,7 @@ def config_view():
             "groq": bool(s.groq_keys),
             "pexels": bool(s.pexels_api_key),
             "unsplash": bool(s.unsplash_access_key),
+            "youtube": bool(s.youtube_api_key),
             "wikimedia": bool(s.bot_contact),
             "github_actions": bool(s.github_token and s.github_repo),
         },

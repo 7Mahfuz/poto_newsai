@@ -43,6 +43,7 @@ jobs:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
           BOT_CONTACT: ${{ secrets.BOT_CONTACT }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }} # optional: read YouTube channels
           # Tuning (not secret): Settings > Secrets and variables > Actions > Variables.
           # Keep these equal to the API's .env / Render values. Unset ones fall back to the code defaults.
           GEMINI_WEB_MODEL: ${{ vars.GEMINI_WEB_MODEL }}

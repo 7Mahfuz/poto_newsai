@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { Check, ChevronDown, CircleCheck, Clock, ExternalLink, FileText, FlaskConical, MapPin, Minus, Plus, Settings2, TriangleAlert, X } from 'lucide-react'
+import { ChevronDown, CircleCheck, Clock, ExternalLink, FileText, FlaskConical, ListChecks, MapPin, Plus, Settings2, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -9,45 +9,12 @@ import { Button, Card, Empty, PageHeader, Skeleton } from '../components/ui'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
 import { host, plural } from '../lib/format'
-import type { CapabilityLevel, Channel, OrgFeed, OrgLinkKind, OrgStatus, SourceList, SourceListOrg, SourceTest } from '../lib/types'
+import type { CapabilityLevel, Channel, OrgFeed, OrgStatus, SourceList, SourceListOrg, SourceTest } from '../lib/types'
 import { sourceBody } from '../lib/sources'
 import { LatestNewsScan } from './Potomac24Scan'
+import { LevelIcon, SourceListDialog, StatusBadge } from './Potomac24SourceList'
+import { CHANNELS, LEVEL, LINK_LABEL, LINK_ORDER, STATUS, STATUS_ORDER } from '../lib/potomac24'
 import { TestPreview } from './Sources'
-
-const STATUS: Record<OrgStatus, { label: string; tone: string }> = {
-  ready: { label: 'Ready', tone: 'text-success bg-success/10 border-success/25' },
-  partial: { label: 'Partial', tone: 'text-accent bg-accent/10 border-accent/25' },
-  unusable: { label: 'Not usable', tone: 'text-muted bg-panel-2 border-line' },
-  blocked: { label: 'Blocked', tone: 'text-danger bg-danger/10 border-danger/25' },
-  manual: { label: 'Manual', tone: 'text-info bg-info/10 border-info/25' },
-}
-const STATUS_ORDER: OrgStatus[] = ['ready', 'partial', 'blocked', 'unusable', 'manual']
-
-const CHANNELS: { key: Channel; label: string }[] = [
-  { key: 'website', label: 'Website' },
-  { key: 'news', label: 'Own news' },
-  { key: 'events', label: 'Events' },
-  { key: 'mentions', label: 'News mentions' },
-  { key: 'linkedin', label: 'LinkedIn' },
-  { key: 'facebook', label: 'Facebook' },
-  { key: 'youtube', label: 'YouTube' },
-]
-
-const LEVEL: Record<CapabilityLevel, { label: string; icon: typeof Check; tone: string }> = {
-  yes: { label: 'Works', icon: Check, tone: 'text-success bg-success/12' },
-  partial: { label: 'Partly', icon: TriangleAlert, tone: 'text-accent bg-accent/12' },
-  no: { label: "Can't", icon: X, tone: 'text-danger bg-danger/10' },
-  none: { label: 'Nothing to try', icon: Minus, tone: 'text-faint' },
-}
-
-const LINK_LABEL: Record<OrgLinkKind, string> = {
-  website: 'Website',
-  events: 'Events / news',
-  linkedin: 'LinkedIn',
-  facebook: 'Facebook',
-  youtube: 'YouTube',
-}
-const LINK_ORDER: OrgLinkKind[] = ['website', 'events', 'linkedin', 'facebook', 'youtube']
 
 /** Word report on the gaps: what each needs (API, paid service, permission) and the cost.
  *  Rebuilt from the source list by docs/potomac24/build_source_gaps_doc.js. */
@@ -78,6 +45,15 @@ export function Potomac24() {
   const list = useQuery({ queryKey: ['potomac24-sources'], queryFn: api.potomac24Sources })
   const [filter, setFilter] = useState<OrgStatus | 'all'>('all')
   const [setupOpen, setSetupOpen] = useState(false)
+  const [listOpen, setListOpen] = useState(false)
+
+  /** From the source list dialog: open the setup section and scroll to that organization's feeds. */
+  function showFeeds(orgId: string) {
+    setListOpen(false)
+    setFilter('all')
+    setSetupOpen(true)
+    requestAnimationFrame(() => document.getElementById(`org-${orgId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['potomac24-sources'] })
@@ -133,7 +109,20 @@ export function Potomac24() {
 
   return (
     <div>
-      <PageHeader eyebrow="Potomac24" title="Potomac24 news">
+      <PageHeader
+        eyebrow="Potomac24"
+        title="Potomac24 news"
+        actions={
+          <Button
+            icon={<ListChecks className="size-4" />}
+            onClick={() => setListOpen(true)}
+            disabled={!list.data}
+            title={list.data ? 'See every organization on the Potomac24 list, with links and status' : 'The list is still loading'}
+          >
+            Source list{list.data ? ` (${orgs.length})` : ''}
+          </Button>
+        }
+      >
         What the {orgs.length || 16} organizations on the Potomac24 list are posting, plus what other outlets write about them.
         Find something worth covering and the AI writes a story for you to review.
       </PageHeader>
@@ -147,6 +136,7 @@ export function Potomac24() {
       ) : (
         <>
           <LatestNewsScan list={list.data!} />
+          <SourceListDialog open={listOpen} onClose={() => setListOpen(false)} data={list.data!} onChanged={refresh} onShowFeeds={showFeeds} />
 
           <section className="mt-12">
             <button
@@ -310,15 +300,6 @@ function CapabilityMatrix({ data }: { data: SourceList }) {
   )
 }
 
-function LevelIcon({ level }: { level: CapabilityLevel }) {
-  const { icon: Icon, tone } = LEVEL[level]
-  return (
-    <span className={clsx('inline-grid size-6 place-items-center rounded-md', tone)}>
-      <Icon className="size-3.5" strokeWidth={2.5} />
-    </span>
-  )
-}
-
 function FilterChip({ active, onClick, label, count, title }: { active: boolean; onClick: () => void; label: string; count: number; title?: string }) {
   return (
     <button
@@ -340,9 +321,7 @@ function OrgCard({ org, onAdded }: { org: SourceListOrg; onAdded: () => void }) 
     <Card className="scroll-mt-20 p-4 sm:p-5">
       <div id={`org-${org.id}`} className="flex flex-wrap items-center gap-2">
         <h3 className="text-base font-semibold">{org.name}</h3>
-        <span className={clsx('rounded-md border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider', STATUS[org.status].tone)}>
-          {STATUS[org.status].label}
-        </span>
+        <StatusBadge status={org.status} />
         <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-faint">{org.org_type}</span>
       </div>
       <p className="mt-1.5 text-sm text-muted">{org.note}</p>

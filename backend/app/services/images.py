@@ -95,6 +95,11 @@ def _wikimedia(http: httpx.Client, q: str) -> list[dict]:
     return out
 
 
+def any_provider() -> bool:
+    s = get_settings()
+    return bool(s.pexels_api_key or s.unsplash_access_key or s.bot_contact)
+
+
 def find_candidates(queries: list[str], reference_images: list[str]) -> list[dict]:
     s = get_settings()
     found: list[dict] = []

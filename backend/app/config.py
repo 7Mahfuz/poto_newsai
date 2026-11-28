@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     # Images (optional free APIs)
     pexels_api_key: str = ""
     unsplash_access_key: str = ""
+    # YouTube Data API v3 key (free quota): lets "youtube" sources read a channel's latest uploads.
+    youtube_api_key: str = ""
     # Operator contact (website or email) sent in the API User-Agent. Wikimedia Commons requires it
     # (https://w.wiki/4wJS), so Wikimedia image search is enabled only when this is set.
     bot_contact: str = ""

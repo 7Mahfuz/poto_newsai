@@ -1,12 +1,12 @@
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth import require_admin
 from app.db import get_db
-from app.models import DraftJob, RawArticle, StoryCluster
+from app.models import DraftJob, GeneratedArticle, RawArticle, StoryCluster, as_utc
 from app.schemas import (
     ArticleDetail,
     ClusterOut,
@@ -24,6 +24,10 @@ from app.services.writer import MAX_COMPOSE_SOURCES, generate_for_cluster, gener
 router = APIRouter(prefix="/api", tags=["stories"], dependencies=[Depends(require_admin)])
 
 
+def plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
 def _cluster_out(c: StoryCluster) -> ClusterOut:
     out = ClusterOut.model_validate(c, from_attributes=True)
     arts = sorted(c.articles, key=lambda a: a.fetched_at, reverse=True)
@@ -31,7 +35,19 @@ def _cluster_out(c: StoryCluster) -> ClusterOut:
     out.article_count = len(arts)
     out.outlets = sorted({a.source.name for a in arts})
     out.generated_id = c.generated[0].id if c.generated else None
+    published = _published(c)
+    if published is not None:
+        since = as_utc(published.reviewed_at)
+        out.published_id, out.published_at = published.id, since
+        out.new_since_published = sum(1 for a in arts if as_utc(a.fetched_at) > since)
+        update = next((g for g in c.generated if g.status == "draft" and as_utc(g.created_at) > since), None)
+        out.update_draft_id = update.id if update else None
     return out
+
+
+def _published(c: StoryCluster) -> GeneratedArticle | None:
+    pub = [g for g in c.generated if g.status == "published" and g.reviewed_at]
+    return max(pub, key=lambda g: as_utc(g.reviewed_at)) if pub else None
 
 
 @router.get("/stories", response_model=list[ClusterOut])
@@ -44,7 +60,7 @@ def list_stories(
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
     stmt = (
         select(StoryCluster)
-        .where(StoryCluster.first_seen >= since)
+        .where(or_(StoryCluster.first_seen >= since, StoryCluster.updated_at >= since))
         .options(
             selectinload(StoryCluster.articles).selectinload(RawArticle.source),
             selectinload(StoryCluster.generated),
@@ -76,6 +92,54 @@ def generate_story(cluster_id: int, db: Session = Depends(get_db)):
         db.commit()
         raise HTTPException(503, str(e)) from e
     c.last_error = None
+    db.commit()
+    return gen
+
+
+@router.post("/stories/{cluster_id}/update", response_model=ArticleDetail, status_code=201)
+def write_story_update(cluster_id: int, db: Session = Depends(get_db)):
+    """Write an updated version of a published story from the articles that arrived after it was published.
+
+    The result is a new draft for review; the published article is left untouched."""
+    c = db.get(StoryCluster, cluster_id)
+    if not c:
+        raise HTTPException(404, "Story not found")
+    published = _published(c)
+    if published is None:
+        raise HTTPException(409, "This story has no published article to update yet.")
+    since = as_utc(published.reviewed_at)
+    fresh = sorted(
+        (a for a in c.articles if as_utc(a.fetched_at) > since and a.text),
+        key=lambda a: a.fetched_at, reverse=True,
+    )
+    if not fresh:
+        raise HTTPException(
+            409, "No new article with readable text has arrived since it was published, so there is nothing to add yet."
+        )
+    # Newest reporting first (one per outlet), then the sources the published version was built from.
+    sources, outlets = [], set()
+    for a in fresh:
+        if a.source_id not in outlets:
+            sources.append(a)
+            outlets.add(a.source_id)
+    sources += [a for a in published.sources if a.text and a not in sources]
+    sources = sources[:MAX_COMPOSE_SOURCES]
+    photo = (
+        [{"url": published.image_url, "thumb": published.image_url, "credit": published.image_credit or "",
+          "link": published.image_url, "provider": "published", "license": "Used in the published version", "safe": True}]
+        if published.image_url else None
+    )
+    try:
+        gen = generate_from_sources(
+            db, sources, cluster=c, previous=published, writer_prompt="update_writer", provided_images=photo
+        )
+    except LLMError as e:
+        db.rollback()
+        raise HTTPException(503, str(e)) from e
+    gen.reviewer_notes = (
+        f"Update of published article #{published.id} (\"{published.headline[:120]}\"), "
+        f"adding {plural(len(fresh), 'new article')}. When approved, replace the published version with this one."
+    )
     db.commit()
     return gen
 

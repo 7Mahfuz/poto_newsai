@@ -1,4 +1,4 @@
-export type SourceType = 'rss' | 'website' | 'sitemap' | 'wordpress' | 'events'
+export type SourceType = 'rss' | 'website' | 'sitemap' | 'wordpress' | 'events' | 'youtube'
 export type Health = 'ok' | 'warning' | 'error' | 'unknown'
 export type ArticleStatus = 'draft' | 'approved' | 'rejected' | 'published'
 
@@ -197,6 +197,12 @@ export interface Cluster {
   article_count: number
   outlets: string[]
   generated_id: number | null
+  /** Living stories: the published article and what arrived after it was published. */
+  published_id: number | null
+  published_at: string | null
+  new_since_published: number
+  /** An update draft already written for the new articles. */
+  update_draft_id: number | null
   /** Automatic draft attempts by the pipeline (it stops after 3). */
   generation_attempts: number
   last_error: string | null
@@ -269,6 +275,19 @@ export interface OrgFeed {
   note?: string
   /** True when this feed is already a source. */
   added: boolean
+  /** What the feed returned the last time it was scanned or re-checked (null: never scanned). */
+  health: FeedHealth | null
+}
+
+export interface FeedHealth {
+  ok: boolean
+  count: number
+  error: string | null
+  method: string | null
+  checked_at: string
+  /** Failed scans in a row. */
+  fail_streak: number
+  last_ok_at: string | null
 }
 
 export interface SourceListOrg {
@@ -290,6 +309,31 @@ export interface SourceList {
   status_legend: Record<OrgStatus, string>
   channel_legend: Record<Channel, string>
   organizations: SourceListOrg[]
+  /** True once the list was edited or imported in the app (it then lives in the database). */
+  edited: boolean
+  youtube_enabled: boolean
+}
+
+export interface OrgInput {
+  name: string
+  org_type: string
+  links: Partial<Record<OrgLinkKind, string>>
+  note?: string | null
+  status?: OrgStatus
+}
+
+export interface RecheckResult {
+  checked_on: string
+  feeds_ok: number
+  feeds_failed: number
+  changes: { org_id: string; name: string; from: OrgStatus; to: OrgStatus }[]
+}
+
+export interface SheetImportResult {
+  rows: number
+  added: string[]
+  updated: string[]
+  unchanged: number
 }
 
 /** One item found by a Potomac24 scan (nothing is saved). */
@@ -400,4 +444,12 @@ export interface TranscriptDraftInput {
   instructions?: string | null
   tone: Tone
   photos: { upload_id: string; caption?: string | null; credit?: string | null }[]
+}
+
+export type PolishAction = 'shorter' | 'longer' | 'simpler' | 'formal' | 'tighten'
+
+export interface HeadlineIdea {
+  headline: string
+  dek: string | null
+  angle: string | null
 }

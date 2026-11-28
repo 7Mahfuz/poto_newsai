@@ -1,0 +1,35 @@
+# Weekly re-check of the Potomac24 source list: tests every feed, records its health and updates each
+# organization's status. Also runnable by hand (Actions > recheck-sources > Run workflow) or from the
+# "Re-check now" button in the app.
+name: recheck-sources
+
+on:
+  schedule:
+    - cron: "30 6 * * 1" # Mondays 06:30 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: newsai-recheck-sources
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Re-check sources
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BOT_CONTACT: ${{ secrets.BOT_CONTACT }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: python -m app.worker.recheck_sources

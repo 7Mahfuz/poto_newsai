@@ -8,11 +8,29 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth import require_admin
 from app.db import get_db
 from app.models import GeneratedArticle, RawArticle, StoryCluster
-from app.schemas import ArticleCard, ArticleDetail, ArticlePatch, RegenerateIn, ReviewIn
+from app.schemas import (
+    ArticleCard,
+    ArticleDetail,
+    ArticlePatch,
+    HeadlineIdeasOut,
+    ImageSearchIn,
+    PolishIn,
+    PolishOut,
+    RegenerateIn,
+    ReviewIn,
+)
 from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
-from app.services import editorial
-from app.services.writer import fact_check, generate_for_cluster, generate_from_sources, slugify, style_note_for
+from app.services import editorial, images
+from app.services.writer import (
+    fact_check,
+    generate_for_cluster,
+    generate_from_sources,
+    headline_options,
+    polish_body,
+    slugify,
+    style_note_for,
+)
 
 router = APIRouter(prefix="/api/articles", tags=["articles"], dependencies=[Depends(require_admin)])
 
@@ -161,6 +179,47 @@ def recheck_article(article_id: int, db: Session = Depends(get_db)):
     a = _get(db, article_id)
     editorial.recheck_originality(a)
     a.fact_check = {**fact_check(db, a.body_md, list(a.sources)), "overrides": (a.fact_check or {}).get("overrides") or []}
+    db.commit()
+    return _get(db, article_id)
+
+
+@router.post("/{article_id}/headlines", response_model=HeadlineIdeasOut)
+def suggest_headlines(article_id: int, db: Session = Depends(get_db)):
+    """Five alternative headlines for the current text. Nothing is saved until the editor picks one."""
+    a = _get(db, article_id)
+    try:
+        return {"options": headline_options(db, a)}
+    except LLMError as e:
+        raise HTTPException(503, str(e)) from e
+
+
+@router.post("/{article_id}/polish", response_model=PolishOut)
+def polish_article(article_id: int, body: PolishIn, db: Session = Depends(get_db)):
+    """A suggested edit of the body (shorter, simpler, …). Returned for preview; saving is a normal PATCH."""
+    a = _get(db, article_id)
+    if a.status in ("approved", "published"):
+        raise HTTPException(409, f"This article is {a.status}. Move it back to review before editing it.")
+    try:
+        return polish_body(db, body.body_md or a.body_md, body.action, body.note)
+    except LLMError as e:
+        raise HTTPException(503, str(e)) from e
+
+
+@router.post("/{article_id}/images/search", response_model=ArticleDetail)
+def search_images(article_id: int, body: ImageSearchIn, db: Session = Depends(get_db)):
+    """Search the free image libraries with the editor's own words and add the results to the picker."""
+    a = _get(db, article_id)
+    found = images.find_candidates([body.query], [])
+    if not found:
+        raise HTTPException(
+            404,
+            f'No free images found for "{body.query}". Try simpler words (a place, an object or a setting).'
+            if images.any_provider() else
+            "No image library is connected. Set PEXELS_API_KEY, UNSPLASH_ACCESS_KEY or BOT_CONTACT on the server.",
+        )
+    existing = a.image_candidates or []
+    known = {c["url"] for c in existing}
+    a.image_candidates = [c for c in found if c["url"] not in known] + existing
     db.commit()
     return _get(db, article_id)
 
