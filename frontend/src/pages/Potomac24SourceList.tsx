@@ -6,6 +6,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { toast } from 'sonner'
+import { Tip } from '../components/Tooltip'
 import { Button, Field, Input, Select, Textarea } from '../components/ui'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
@@ -231,20 +232,34 @@ export function SourceListDialog({
                   {plural(orgs.length, 'organization')} we watch for news, with their links, what we can read from each and how their feeds did last time.
                 </p>
               </div>
-              <button aria-label="Close" onClick={close} className="rounded-lg p-1.5 text-faint hover:bg-panel-2 hover:text-ink">
-                <X className="size-5" />
-              </button>
+              <Tip tip={{ title: 'Close list', description: 'Return to the Potomac24 news scan page.', shortcut: 'Esc' }}>
+                <button aria-label="Close" onClick={close} className="rounded-lg p-1.5 text-faint hover:bg-panel-2 hover:text-ink">
+                  <X className="size-5" />
+                </button>
+              </Tip>
             </div>
 
             <div className="mt-4 flex flex-wrap gap-2">
-              <Button size="sm" variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>Add organization</Button>
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Plus className="size-4" />}
+                tip={{ title: 'Add organization', description: 'Add a new organization and generate starter feeds for it.' }}
+                onClick={() => setEditing('new')}
+              >
+                Add organization
+              </Button>
               <Button
                 size="sm"
                 icon={<FileSpreadsheet className="size-4" />}
                 loading={importSheet.isPending}
                 disabled={busy}
                 onClick={() => fileRef.current?.click()}
-                title="Add organizations from the Potomac24 list or the covered-companies Excel sheet. Missing links are filled in; nothing is overwritten or deleted."
+                tip={{
+                  title: 'Import spreadsheet',
+                  description: 'Add organizations from the Potomac24 list or the covered-companies Excel sheet. Missing links are filled in; nothing is overwritten or deleted.',
+                }}
+                disabledReason={busy ? 'Wait for the current action to finish.' : undefined}
               >
                 Import spreadsheet
               </Button>
@@ -265,7 +280,11 @@ export function SourceListDialog({
                 loading={recheck.isPending}
                 disabled={busy}
                 onClick={() => recheck.mutate()}
-                title="Test every feed now and update each organization's status. Takes up to a minute. Also runs every Monday."
+                tip={{
+                  title: 'Re-check every feed now',
+                  description: "Test every feed now and update each organization's status. Takes up to a minute. Also runs every Monday.",
+                }}
+                disabledReason={busy ? 'Wait for the current action to finish.' : undefined}
               >
                 {recheck.isPending ? 'Checking every feed…' : 'Re-check now'}
               </Button>
@@ -274,12 +293,26 @@ export function SourceListDialog({
                 icon={<Download className="size-4" />}
                 disabled={!shown.length}
                 onClick={() => downloadCsv(orgs, shown, `potomac24-sources-${new Date().toISOString().slice(0, 10)}.csv`)}
-                title={shown.length === orgs.length ? 'Download the whole list (opens in Excel)' : `Download the ${shown.length} organizations shown (opens in Excel)`}
+                tip={{
+                  title: 'Download CSV',
+                  description: shown.length === orgs.length ? 'Download the whole list (opens in Excel).' : `Download the ${shown.length} organizations shown (opens in Excel).`,
+                }}
+                disabledReason={!shown.length ? 'No organizations match the current filter.' : undefined}
               >
                 Download CSV
               </Button>
               {data.edited && (
-                <Button size="sm" variant="ghost" icon={<RotateCcw className="size-4" />} loading={reset.isPending} disabled={busy} onClick={askReset} className="sm:ml-auto">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<RotateCcw className="size-4" />}
+                  loading={reset.isPending}
+                  disabled={busy}
+                  onClick={askReset}
+                  tip={{ title: 'Reset to original list', description: 'Discard edits and imports and restore the original Potomac24 list.' }}
+                  disabledReason={busy ? 'Wait for the current action to finish.' : undefined}
+                  className="sm:ml-auto"
+                >
                   Reset to original
                 </Button>
               )}
@@ -297,18 +330,18 @@ export function SourceListDialog({
                 />
               </div>
               <div className="flex flex-wrap gap-1.5">
-                <Chip active={status === 'all'} onClick={() => setStatus('all')} label="All" count={inGroup.length} />
+                <Chip active={status === 'all'} onClick={() => setStatus('all')} label="All" count={inGroup.length} tip="Show organizations of every readiness status." />
                 {STATUS_ORDER.filter((s) => count(s)).map((s) => (
-                  <Chip key={s} active={status === s} onClick={() => setStatus(s)} label={STATUS[s].label} count={count(s)} title={data.status_legend[s]} />
+                  <Chip key={s} active={status === s} onClick={() => setStatus(s)} label={STATUS[s].label} count={count(s)} tip={data.status_legend[s]} />
                 ))}
               </div>
             </div>
             {companyCount > 0 && (
               <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-line-soft pt-3" role="group" aria-label="Which list">
                 <span className="mr-1 text-xs text-faint">List:</span>
-                <Chip active={group === 'all'} onClick={() => setGroup('all')} label="Both" count={orgs.length} />
-                <Chip active={group === 'core'} onClick={() => setGroup('core')} label="Potomac24 list" count={orgs.length - companyCount} title="The organizations Potomac24 watches for news" />
-                <Chip active={group === 'companies'} onClick={() => setGroup('companies')} label="Covered companies" count={companyCount} title="Companies Potomac24 has written about (second spreadsheet)" />
+                <Chip active={group === 'all'} onClick={() => setGroup('all')} label="Both" count={orgs.length} tip="Show both Potomac24 watchlist and covered companies." />
+                <Chip active={group === 'core'} onClick={() => setGroup('core')} label="Potomac24 list" count={orgs.length - companyCount} tip="The organizations Potomac24 watches for news." />
+                <Chip active={group === 'companies'} onClick={() => setGroup('companies')} label="Covered companies" count={companyCount} tip="Companies Potomac24 has written about (second spreadsheet)." />
               </div>
             )}
             {status !== 'all' && <p className="mt-2 text-xs text-muted">{data.status_legend[status]}</p>}
@@ -332,21 +365,35 @@ export function SourceListDialog({
             ) : (
               <div className="px-6 py-16 text-center text-sm text-muted">
                 No organization matches{q ? ` "${query.trim()}"` : ''}.{' '}
-                <button onClick={() => { setQuery(''); setStatus('all'); setGroup('all') }} className="text-accent hover:underline">Clear filters</button>
+                <Tip tip={{ title: 'Clear filters', description: 'Reset the search box, status filter, and list selection.' }}>
+                  <button onClick={() => { setQuery(''); setStatus('all'); setGroup('all') }} className="text-accent hover:underline">Clear filters</button>
+                </Tip>
               </div>
             )}
           </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line-soft px-4 py-3 font-mono text-[11px] text-faint sm:px-6">
             <span className="flex items-center gap-1.5"><MapPin className="size-3.5" /> {data.region}</span>
-            <span title="Statuses are re-checked every Monday, or when you press Re-check now">Checked {data.checked_on}</span>
-            <span className="truncate" title={data.origin}>{data.edited ? 'Edited in NewsAI' : `From ${data.origin.split('/').pop()}`}</span>
+            <Tip tip={{ title: 'Schedule', description: 'Statuses are re-checked every Monday, or when you press Re-check now.' }}>
+              <span>Checked {data.checked_on}</span>
+            </Tip>
+            <Tip tip={{ title: 'Source list origin', description: data.origin }}>
+              <span className="truncate">{data.edited ? 'Edited in NewsAI' : `From ${data.origin.split('/').pop()}`}</span>
+            </Tip>
             <span className="hidden items-center gap-2 md:flex">
               {(Object.keys(LEVEL) as CapabilityLevel[]).map((l) => (
                 <span key={l} className="flex items-center gap-1"><LevelIcon level={l} small /> {LEVEL[l].label}</span>
               ))}
             </span>
-            <Button size="sm" variant="ghost" className="ml-auto" onClick={close}>Close</Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="ml-auto"
+              tip={{ title: 'Close dialog', description: 'Return to Potomac24 news.' }}
+              onClick={close}
+            >
+              Close
+            </Button>
           </div>
         </div>
       ) : null}
@@ -373,27 +420,28 @@ function OrgRow({
         <p className="mt-1 text-sm text-muted">{org.note}</p>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {LINK_ORDER.filter((k) => org.links[k]).map((k) => (
-            <a
-              key={k}
-              href={org.links[k]}
-              target="_blank"
-              rel="noreferrer"
-              title={org.links[k]}
-              className="inline-flex items-center gap-1 rounded-md border border-line-soft px-2 py-1 text-xs text-muted transition-colors hover:border-accent/40 hover:text-accent"
-            >
-              {LINK_LABEL[k]} <ExternalLink className="size-3" />
-            </a>
+            <Tip key={k} tip={{ title: `${org.name} · ${LINK_LABEL[k]}`, description: org.links[k] }}>
+              <a
+                href={org.links[k]}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-md border border-line-soft px-2 py-1 text-xs text-muted transition-colors hover:border-accent/40 hover:text-accent"
+              >
+                {LINK_LABEL[k]} <ExternalLink className="size-3" />
+              </a>
+            </Tip>
           ))}
           {org.coverage_url && (
-            <a
-              href={org.coverage_url}
-              target="_blank"
-              rel="noreferrer"
-              title={org.coverage_url}
-              className="inline-flex items-center gap-1 rounded-md border border-accent/30 px-2 py-1 text-xs text-accent transition-colors hover:bg-accent/10"
-            >
-              <Newspaper className="size-3" /> Our story
-            </a>
+            <Tip tip={{ title: 'Potomac24 coverage', description: org.coverage_url }}>
+              <a
+                href={org.coverage_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-md border border-accent/30 px-2 py-1 text-xs text-accent transition-colors hover:bg-accent/10"
+              >
+                <Newspaper className="size-3" /> Our story
+              </a>
+            </Tip>
           )}
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-1" aria-label="What we can read from each channel">
@@ -401,39 +449,63 @@ function OrgRow({
             const cap = org.capabilities[c.key]
             if (!cap) return null
             return (
-              <span key={c.key} title={`${c.label}: ${LEVEL[cap.level].label}. ${cap.note}`} className="flex items-center gap-1 pr-1.5 text-[11px] text-faint">
-                <LevelIcon level={cap.level} small />
-                <span className="hidden lg:inline">{c.label}</span>
-              </span>
+              <Tip key={c.key} tip={{ title: `${c.label}: ${LEVEL[cap.level].label}`, description: cap.note }}>
+                <span className="flex items-center gap-1 pr-1.5 text-[11px] text-faint">
+                  <LevelIcon level={cap.level} small />
+                  <span className="hidden lg:inline">{c.label}</span>
+                </span>
+              </Tip>
             )
           })}
         </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 sm:w-48 sm:flex-col sm:items-end sm:gap-1.5">
-        <span className={clsx('text-sm', h.tone)} title={h.title}>{h.text}</span>
-        {h.when && <span className="text-[11px] text-faint" title={new Date(h.when).toLocaleString()}>scanned {ago(h.when)}</span>}
+        {h.title ? (
+          <Tip tip={{ title: h.text, description: h.title }}>
+            <span className={clsx('text-sm', h.tone)}>{h.text}</span>
+          </Tip>
+        ) : (
+          <span className={clsx('text-sm', h.tone)}>{h.text}</span>
+        )}
+        {h.when && (
+          <Tip tip={{ title: 'Last scanned', description: new Date(h.when).toLocaleString() }}>
+            <span className="text-[11px] text-faint">scanned {ago(h.when)}</span>
+          </Tip>
+        )}
         <span className="text-xs text-muted">{org.feeds.length ? plural(org.feeds.length, 'readable feed') : ''}</span>
         {following > 0 && (
           <span className="inline-flex items-center gap-1 text-xs text-success"><CircleCheck className="size-3.5" /> Following {following}</span>
         )}
         {org.feeds.length > 0 && (
-          <button onClick={() => onShowFeeds(org.id)} className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
-            Test or follow <ArrowRight className="size-3" />
-          </button>
+          <Tip tip={{ title: 'Test or follow feeds', description: 'Jump to this organization’s feed cards to preview or follow them.' }}>
+            <button onClick={() => onShowFeeds(org.id)} className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
+              Test or follow <ArrowRight className="size-3" />
+            </button>
+          </Tip>
         )}
         <div className="flex gap-1">
-          <button onClick={onEdit} aria-label={`Edit ${org.name}`} title="Edit" className="rounded-md p-1.5 text-faint hover:bg-panel-2 hover:text-ink">
-            <Pencil className="size-3.5" />
-          </button>
-          <button
-            onClick={onRemove}
+          <Tip tip={{ title: `Edit ${org.name}`, description: 'Update organization links, newsletter sender, status, or notes.' }}>
+            <button onClick={onEdit} aria-label={`Edit ${org.name}`} className="rounded-md p-1.5 text-faint hover:bg-panel-2 hover:text-ink">
+              <Pencil className="size-3.5" />
+            </button>
+          </Tip>
+          <Tip
             disabled={removing}
-            aria-label={`Remove ${org.name}`}
-            title="Remove from the list"
-            className="rounded-md p-1.5 text-faint hover:bg-danger/10 hover:text-danger disabled:opacity-50"
+            tip={{
+              title: `Remove ${org.name}`,
+              description: 'Remove this organization from the Potomac24 scan list.',
+              disabledReason: 'Removing…',
+            }}
           >
-            <Trash2 className="size-3.5" />
-          </button>
+            <button
+              onClick={onRemove}
+              disabled={removing}
+              aria-label={`Remove ${org.name}`}
+              className="rounded-md p-1.5 text-faint hover:bg-danger/10 hover:text-danger disabled:opacity-50"
+            >
+              <Trash2 className="size-3.5" />
+            </button>
+          </Tip>
         </div>
       </div>
     </li>
@@ -504,9 +576,11 @@ function OrgForm({
   return (
     <form onSubmit={submit} className="flex h-full flex-col">
       <div className="flex items-center gap-3 border-b border-line-soft px-4 py-4 sm:px-6">
-        <button type="button" onClick={onCancel} aria-label="Back to the list" className="rounded-lg p-1.5 text-faint hover:bg-panel-2 hover:text-ink">
-          <ArrowLeft className="size-5" />
-        </button>
+        <Tip tip={{ title: 'Back to list', description: 'Return to the source list without saving changes.', shortcut: 'Esc' }}>
+          <button type="button" onClick={onCancel} aria-label="Back to the list" className="rounded-lg p-1.5 text-faint hover:bg-panel-2 hover:text-ink">
+            <ArrowLeft className="size-5" />
+          </button>
+        </Tip>
         <h2 id="source-list-title" className="display text-xl font-semibold leading-tight">{org ? `Edit ${org.name}` : 'Add an organization'}</h2>
       </div>
       <div className="flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-6">
@@ -553,14 +627,24 @@ function OrgForm({
           <Textarea rows={3} value={form.note ?? ''} onChange={(e) => setForm({ ...form, note: e.target.value })} />
         </Field>
         <Field label="List" hint="The Potomac24 list is scanned on every visit; covered companies only when you open their tab.">
-          <Select value={form.group} onChange={(e) => setForm({ ...form, group: e.target.value as OrgGroup })} className="sm:max-w-xs">
+          <Select
+            value={form.group}
+            onChange={(e) => setForm({ ...form, group: e.target.value as OrgGroup })}
+            className="sm:max-w-xs"
+            tip={{ title: 'Source list group', description: 'Choose whether this organization appears in the main Potomac24 list or Covered companies.' }}
+          >
             <option value="core">Potomac24 list</option>
             <option value="companies">Covered companies</option>
           </Select>
         </Field>
         {org && (
           <Field label="Status" hint="Normally set by the weekly re-check. Change it by hand if you know better.">
-            <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as OrgStatus })} className="sm:max-w-xs">
+            <Select
+              value={form.status}
+              onChange={(e) => setForm({ ...form, status: e.target.value as OrgStatus })}
+              className="sm:max-w-xs"
+              tip={{ title: 'Organization status', description: 'Override the automated readiness status.' }}
+            >
               {STATUS_ORDER.map((s) => <option key={s} value={s}>{STATUS[s].label}</option>)}
             </Select>
           </Field>
@@ -573,25 +657,33 @@ function OrgForm({
         )}
       </div>
       <div className="flex flex-col-reverse gap-2 border-t border-line-soft px-4 py-3 sm:flex-row sm:justify-end sm:px-6">
-        <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="primary" loading={save.isPending}>{org ? 'Save changes' : 'Add organization'}</Button>
+        <Button type="button" variant="ghost" tip={{ title: 'Cancel', description: 'Discard unsaved edits and return to the list.' }} onClick={onCancel}>Cancel</Button>
+        <Button
+          type="submit"
+          variant="primary"
+          loading={save.isPending}
+          tip={{ title: org ? 'Save changes' : 'Add organization', description: org ? 'Save edits to this organization.' : 'Add this organization and generate starter feeds.' }}
+        >
+          {org ? 'Save changes' : 'Add organization'}
+        </Button>
       </div>
     </form>
   )
 }
 
-function Chip({ active, onClick, label, count, title }: { active: boolean; onClick: () => void; label: string; count: number; title?: string }) {
+function Chip({ active, onClick, label, count, tip }: { active: boolean; onClick: () => void; label: string; count: number; tip?: string }) {
   return (
-    <button
-      onClick={onClick}
-      title={title}
-      aria-pressed={active}
-      className={clsx(
-        'rounded-lg border px-2.5 py-1 text-[13px] transition-colors',
-        active ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line-soft text-muted hover:border-line hover:text-ink',
-      )}
-    >
-      {label} <span className="ml-0.5 font-mono text-[11px] text-faint">{count}</span>
-    </button>
+    <Tip tip={tip ? { title: label, description: tip } : { title: label, description: `Show ${count} matching organization${count === 1 ? '' : 's'}.` }}>
+      <button
+        onClick={onClick}
+        aria-pressed={active}
+        className={clsx(
+          'rounded-lg border px-2.5 py-1 text-[13px] transition-colors',
+          active ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line-soft text-muted hover:border-line hover:text-ink',
+        )}
+      >
+        {label} <span className="ml-0.5 font-mono text-[11px] text-faint">{count}</span>
+      </button>
+    </Tip>
   )
 }

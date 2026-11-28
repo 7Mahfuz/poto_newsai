@@ -4,6 +4,7 @@ import { ArrowUpRight, ChevronDown, EyeOff, Layers, PenLine, RefreshCcw, Sparkle
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
+import { Tip } from '../components/Tooltip'
 import { Button, Card, Empty, Eyebrow, Field, PageHeader, Select, Skeleton, Textarea } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, friendlyAiError } from '../lib/format'
@@ -65,14 +66,24 @@ export function Stories() {
       </PageHeader>
       <div className="mb-6 flex flex-wrap gap-3">
         <div className="w-44">
-          <Select value={hours} onChange={(e) => setHours(Number(e.target.value))} aria-label="Time window">
+          <Select
+            value={hours}
+            onChange={(e) => setHours(Number(e.target.value))}
+            aria-label="Time window"
+            tip={{ title: 'Time window', description: 'Show story clusters collected within this lookback period.' }}
+          >
             <option value={24}>Last 24 hours</option>
             <option value={48}>Last 48 hours</option>
             <option value={168}>Last 7 days</option>
           </Select>
         </div>
         <div className="w-52">
-          <Select value={minOutlets} onChange={(e) => setMinOutlets(Number(e.target.value))} aria-label="Minimum outlets">
+          <Select
+            value={minOutlets}
+            onChange={(e) => setMinOutlets(Number(e.target.value))}
+            aria-label="Minimum outlets"
+            tip={{ title: 'Outlet threshold', description: 'Filter to stories confirmed by at least this many distinct outlets.' }}
+          >
             <option value={1}>All stories</option>
             <option value={2}>Covered by 2+ outlets</option>
             <option value={3}>Covered by 3+ outlets</option>
@@ -164,24 +175,38 @@ function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
           <span className="font-mono text-[10px] uppercase tracking-wider text-faint">{c.outlets.length === 1 ? 'outlet' : 'outlets'}</span>
         </div>
         <div className="min-w-0 flex-1">
-          <button onClick={() => setOpen(!open)} className="text-left" aria-expanded={open}>
-            <h3 className="display text-lg font-semibold leading-snug hover:text-accent">{c.title}</h3>
-          </button>
+          <Tip
+            tip={{
+              title: open ? 'Hide articles' : 'Show articles',
+              description: `Expand or collapse the ${c.article_count} source article${c.article_count === 1 ? '' : 's'} in this story cluster.`,
+            }}
+          >
+            <button onClick={() => setOpen(!open)} className="text-left" aria-expanded={open}>
+              <h3 className="display text-lg font-semibold leading-snug hover:text-accent">{c.title}</h3>
+            </button>
+          </Tip>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">
             {c.outlets.map((o) => (
               <span key={o} className="flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ background: inkForName(o) }} />{o}</span>
             ))}
             <span className="font-mono text-faint">· first seen {ago(c.first_seen)}</span>
           </div>
-          <button
-            onClick={() => setOpen(!open)}
-            aria-expanded={open}
-            className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-accent"
+          <Tip
+            tip={{
+              title: open ? 'Hide articles' : 'Inspect grouped articles',
+              description: 'Pick individual source articles from this cluster to combine into a custom story.',
+            }}
           >
-            <ChevronDown className={clsx('size-3.5 transition-transform', open && 'rotate-180')} />
-            {open ? 'Hide articles' : `Show ${c.article_count} ${c.article_count === 1 ? 'article' : 'articles'} to pick from`}
-            {pickedHere > 0 && <span className="ml-1 rounded-full bg-accent/12 px-1.5 py-0.5 text-[10px] text-accent">{pickedHere} picked</span>}
-          </button>
+            <button
+              onClick={() => setOpen(!open)}
+              aria-expanded={open}
+              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-accent"
+            >
+              <ChevronDown className={clsx('size-3.5 transition-transform', open && 'rotate-180')} />
+              {open ? 'Hide articles' : `Show ${c.article_count} ${c.article_count === 1 ? 'article' : 'articles'} to pick from`}
+              {pickedHere > 0 && <span className="ml-1 rounded-full bg-accent/12 px-1.5 py-0.5 text-[10px] text-accent">{pickedHere} picked</span>}
+            </button>
+          </Tip>
           {c.published_id && c.new_since_published > 0 && (
             <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-info/25 bg-info/8 px-3 py-2 text-xs">
               <RefreshCcw className="size-3.5 shrink-0 text-info" />
@@ -192,9 +217,11 @@ function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
                 <span className="text-muted"> {ago(c.published_at)}. Write an update instead of a separate story.</span>
               </span>
               {c.update_draft_id ? (
-                <Link to={`/review/${c.update_draft_id}`} className="inline-flex items-center gap-1 font-medium text-info hover:underline">
-                  Open update draft <ArrowUpRight className="size-3.5" />
-                </Link>
+                <Tip tip={{ title: 'Open update draft', description: 'Review the updated draft prepared for this published story.' }}>
+                  <Link to={`/review/${c.update_draft_id}`} className="inline-flex items-center gap-1 font-medium text-info hover:underline">
+                    Open update draft <ArrowUpRight className="size-3.5" />
+                  </Link>
+                </Tip>
               ) : (
                 <Button
                   size="sm"
@@ -202,7 +229,11 @@ function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
                   loading={update.isPending}
                   icon={<PenLine className="size-3.5" />}
                   onClick={() => update.mutate()}
-                  title="The AI rewrites the published story with the new facts. You review it like any draft; the published article is not changed."
+                  tip={{
+                    title: 'Write an update',
+                    description: 'The AI rewrites the published story with the new facts. You review it like any draft; the published article is not changed.',
+                    effect: 'ai',
+                  }}
                 >
                   {update.isPending ? 'Writing update… (up to a minute)' : 'Write an update'}
                 </Button>
@@ -210,28 +241,49 @@ function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
             </div>
           )}
           {c.status === 'failed' && c.last_error && (
-            <p className="mt-2 rounded-lg bg-danger/8 px-3 py-2 text-xs leading-relaxed text-danger" title={c.last_error}>
-              <span className="font-medium">Couldn't write a draft</span>
-              {c.generation_attempts > 0 && ` (automatic try ${Math.min(c.generation_attempts, MAX_AUTO_TRIES)} of ${MAX_AUTO_TRIES})`}: {friendlyAiError(c.last_error)}
-              {c.generation_attempts >= MAX_AUTO_TRIES && ' Automatic retries have stopped; use Write draft to try again.'}
-            </p>
+            <Tip tip={{ title: 'Raw error message', description: c.last_error }}>
+              <p className="mt-2 rounded-lg bg-danger/8 px-3 py-2 text-xs leading-relaxed text-danger">
+                <span className="font-medium">Couldn't write a draft</span>
+                {c.generation_attempts > 0 && ` (automatic try ${Math.min(c.generation_attempts, MAX_AUTO_TRIES)} of ${MAX_AUTO_TRIES})`}: {friendlyAiError(c.last_error)}
+                {c.generation_attempts >= MAX_AUTO_TRIES && ' Automatic retries have stopped; use Write draft to try again.'}
+              </p>
+            </Tip>
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Eyebrow className={clsx(c.status === 'ready' && 'text-success', c.status === 'failed' && 'text-danger')}>{statusLabel}</Eyebrow>
           {c.generated_id ? (
-            <Link to={`/review/${c.generated_id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] hover:border-faint">
-              Open draft <ArrowUpRight className="size-3.5" />
-            </Link>
+            <Tip tip={{ title: 'Open draft', description: 'Inspect and edit the generated draft in the Review desk.' }}>
+              <Link to={`/review/${c.generated_id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] hover:border-faint">
+                Open draft <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Tip>
           ) : (
             c.status !== 'ignored' && (
-              <Button size="sm" variant="outline" loading={generate.isPending} icon={<PenLine className="size-3.5" />} onClick={() => generate.mutate()}>
+              <Button
+                size="sm"
+                variant="outline"
+                loading={generate.isPending}
+                icon={<PenLine className="size-3.5" />}
+                tip={{ title: 'Write draft', description: 'Have the AI synthesize all articles in this cluster into an original story.', effect: 'ai' }}
+                onClick={() => generate.mutate()}
+              >
                 Write draft
               </Button>
             )
           )}
           {!c.generated_id && (
-            <Button size="sm" variant="ghost" aria-label={c.status === 'ignored' ? 'Restore story' : 'Ignore story'} onClick={() => ignore.mutate()} icon={<EyeOff className="size-3.5" />} />
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={c.status === 'ignored' ? 'Restore story' : 'Ignore story'}
+              tip={{
+                title: c.status === 'ignored' ? 'Restore story' : 'Ignore story',
+                description: c.status === 'ignored' ? 'Bring this story back into active consideration.' : 'Dim this cluster and prevent automatic draft generation.',
+              }}
+              onClick={() => ignore.mutate()}
+              icon={<EyeOff className="size-3.5" />}
+            />
           )}
         </div>
       </div>
@@ -240,14 +292,22 @@ function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
           <div className="flex flex-wrap items-center justify-between gap-2 bg-panel-2/40 px-5 py-2 text-xs text-muted">
             <span>Tick the articles the AI should build a new article from.</span>
             {usable.length > 0 && (
-              <button
-                className="font-medium text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
+              <Tip
                 disabled={!allPicked && full}
-                title={!allPicked && full ? `You can combine up to ${MAX_PICK} articles` : undefined}
-                onClick={() => setMany(usable, c.id, !allPicked)}
+                tip={{
+                  title: allPicked ? 'Untick all in this story' : 'Tick all in this story',
+                  description: allPicked ? 'Remove every article from this story from your selection.' : `Select all ${usable.length} readable articles in this cluster.`,
+                  disabledReason: `You can combine up to ${MAX_PICK} articles.`,
+                }}
               >
-                {allPicked ? 'Untick all in this story' : 'Tick all in this story'}
-              </button>
+                <button
+                  className="font-medium text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
+                  disabled={!allPicked && full}
+                  onClick={() => setMany(usable, c.id, !allPicked)}
+                >
+                  {allPicked ? 'Untick all in this story' : 'Tick all in this story'}
+                </button>
+              </Tip>
             )}
           </div>
           <ul className="divide-y divide-line-soft">
@@ -260,19 +320,31 @@ function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
                   : undefined
               return (
                 <li key={a.id} className={clsx('flex items-center gap-3 px-5 py-2.5 text-sm', checked && 'bg-accent/5')}>
-                  <input
-                    type="checkbox"
-                    className="size-4 shrink-0 cursor-pointer accent-accent disabled:cursor-not-allowed"
-                    checked={checked}
+                  <Tip
                     disabled={!!reason}
-                    title={reason}
-                    aria-label={`Use "${a.title}" from ${a.source.name}`}
-                    onChange={() => toggle(a, c.id)}
-                  />
+                    tip={{
+                      title: checked ? 'Remove from selection' : 'Pick for custom story',
+                      description: `Include "${a.source.name}" in your combined article.`,
+                      disabledReason: reason,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      className="size-4 shrink-0 cursor-pointer accent-accent disabled:cursor-not-allowed"
+                      checked={checked}
+                      disabled={!!reason}
+                      aria-label={`Use "${a.title}" from ${a.source.name}`}
+                      onChange={() => toggle(a, c.id)}
+                    />
+                  </Tip>
                   <span className="size-2 shrink-0 rounded-full" style={{ background: inkForName(a.source.name) }} />
                   <span className="w-32 shrink-0 truncate text-xs text-muted">{a.source.name}</span>
                   <a href={a.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate hover:text-accent">{a.title}</a>
-                  {!a.has_text && <span className="shrink-0 font-mono text-[10px] text-faint" title={reason}>no text yet</span>}
+                  {!a.has_text && (
+                    <Tip tip={{ title: 'Full text missing', description: reason }}>
+                      <span className="shrink-0 font-mono text-[10px] text-faint">no text yet</span>
+                    </Tip>
+                  )}
                   <span className="shrink-0 font-mono text-[10px] text-faint">{ago(a.published_at ?? a.fetched_at)}</span>
                 </li>
               )
@@ -300,8 +372,14 @@ function SelectionBar({ picked, onClear, onCompose }: { picked: Map<number, Pick
             {outlets < 2 ? 'Tip: pick articles from 2+ outlets so the AI can cross-check facts.' : `Up to ${MAX_PICK} articles.`}
           </p>
         </div>
-        <Button size="sm" variant="ghost" onClick={onClear}>Clear</Button>
-        <Button size="sm" variant="primary" icon={<Sparkles className="size-3.5" />} onClick={onCompose}>
+        <Button size="sm" variant="ghost" tip={{ title: 'Clear selection', description: 'Untick all selected articles.' }} onClick={onClear}>Clear</Button>
+        <Button
+          size="sm"
+          variant="primary"
+          icon={<Sparkles className="size-3.5" />}
+          tip={{ title: 'Build article with AI', description: 'Open the writer dialog to choose tone and instructions for these articles.', effect: 'ai' }}
+          onClick={onCompose}
+        >
           Build article with AI
         </Button>
       </div>
@@ -374,7 +452,16 @@ function ComposeDialog({
               draft from them. It goes to Review like any other draft, with the usual wording and fact checks.
             </p>
           </div>
-          <Button size="sm" variant="ghost" aria-label="Close" onClick={close} disabled={compose.isPending} icon={<X className="size-4" />} />
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label="Close"
+            onClick={close}
+            disabled={compose.isPending}
+            tip={{ title: 'Close dialog', description: 'Return to Stories without starting generation.', shortcut: 'Esc' }}
+            disabledReason="Wait for writing to finish."
+            icon={<X className="size-4" />}
+          />
         </div>
 
         <ul className="mt-4 max-h-56 divide-y divide-line-soft overflow-y-auto rounded-xl border border-line-soft">
@@ -382,22 +469,38 @@ function ComposeDialog({
             <li key={a.id} className="flex items-center gap-3 px-3 py-2 text-sm">
               <span className="size-2 shrink-0 rounded-full" style={{ background: inkForName(a.source.name) }} />
               <span className="w-28 shrink-0 truncate text-xs text-muted">{a.source.name}</span>
-              <span className="min-w-0 flex-1 truncate" title={a.title}>{a.title}</span>
-              <button
-                className="shrink-0 rounded p-1 text-faint hover:bg-panel-2 hover:text-ink disabled:opacity-50"
-                aria-label={`Remove "${a.title}"`}
+              <Tip tip={{ title: a.title, description: a.source.name }}>
+                <span className="min-w-0 flex-1 truncate">{a.title}</span>
+              </Tip>
+              <Tip
                 disabled={compose.isPending}
-                onClick={() => onRemove(a)}
+                tip={{
+                  title: 'Remove article',
+                  description: `Exclude "${a.title}" from this story.`,
+                  disabledReason: 'Writing is currently in progress.',
+                }}
               >
-                <X className="size-3.5" />
-              </button>
+                <button
+                  className="shrink-0 rounded p-1 text-faint hover:bg-panel-2 hover:text-ink disabled:opacity-50"
+                  aria-label={`Remove "${a.title}"`}
+                  disabled={compose.isPending}
+                  onClick={() => onRemove(a)}
+                >
+                  <X className="size-3.5" />
+                </button>
+              </Tip>
             </li>
           ))}
         </ul>
 
         <div className="mt-4 space-y-3">
           <Field label="Style">
-            <Select value={tone} onChange={(e) => setTone(e.target.value as Tone)} disabled={compose.isPending}>
+            <Select
+              value={tone}
+              onChange={(e) => setTone(e.target.value as Tone)}
+              disabled={compose.isPending}
+              tip={{ title: 'Story style', description: 'Select the length and editorial tone for the AI writer.' }}
+            >
               <option value="neutral">Neutral news story</option>
               <option value="explanatory">Explainer (why it matters)</option>
               <option value="brief">Brief (250–350 words)</option>
@@ -417,8 +520,21 @@ function ComposeDialog({
         </div>
 
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
-          <Button variant="ghost" onClick={close} disabled={compose.isPending}>Cancel</Button>
-          <Button variant="primary" loading={compose.isPending} icon={<Sparkles className="size-4" />} onClick={() => compose.mutate()}>
+          <Button
+            variant="ghost"
+            onClick={close}
+            disabled={compose.isPending}
+            tip={{ title: 'Cancel', description: 'Close this dialog without writing a draft.' }}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            loading={compose.isPending}
+            icon={<Sparkles className="size-4" />}
+            tip={{ title: 'Write article', description: 'Extract facts from the picked sources and draft an original story for Review.', effect: 'ai' }}
+            onClick={() => compose.mutate()}
+          >
             {compose.isPending ? 'Writing… (up to a minute)' : 'Write article'}
           </Button>
         </div>

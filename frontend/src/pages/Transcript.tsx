@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { DragEvent, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
+import { Tip } from '../components/Tooltip'
 import { Button, Card, Eyebrow, Field, Input, PageHeader, Select, Textarea } from '../components/ui'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
@@ -268,7 +269,18 @@ export function Transcript() {
       <PageHeader
         eyebrow="From transcript"
         title="Turn a meeting into a story"
-        actions={(chars > 0 || photos.length > 0) && !busy ? <Button variant="ghost" icon={<Trash2 className="size-4" />} onClick={startOver}>Start over</Button> : undefined}
+        actions={
+          (chars > 0 || photos.length > 0) && !busy ? (
+            <Button
+              variant="ghost"
+              icon={<Trash2 className="size-4" />}
+              tip={{ title: 'Start over', description: 'Clear the transcript, event details, instructions, and attached photos.' }}
+              onClick={startOver}
+            >
+              Start over
+            </Button>
+          ) : undefined
+        }
       >
         Paste the transcript of a meeting, briefing, panel or program. Add photos and instructions if you like. The AI
         writes an original, ready-to-review news story from what was actually said.
@@ -293,7 +305,15 @@ export function Transcript() {
                     e.target.value = ''
                   }}
                 />
-                <Button size="sm" icon={<FileUp className="size-4" />} loading={reading} disabled={busy} onClick={() => fileInput.current?.click()}>
+                <Button
+                  size="sm"
+                  icon={<FileUp className="size-4" />}
+                  loading={reading}
+                  disabled={busy}
+                  tip={{ title: 'Open transcript file', description: 'Load text from a .txt, .md, .vtt, .srt, or Word .docx file.' }}
+                  disabledReason={busy ? 'Wait for the current draft to finish.' : undefined}
+                  onClick={() => fileInput.current?.click()}
+                >
                   Open file
                 </Button>
               </div>
@@ -346,7 +366,12 @@ export function Transcript() {
             <h2 className="text-base font-semibold">Instructions <span className="text-xs font-normal text-faint">optional</span></h2>
             <div className="mt-3 space-y-4">
               <Field label="Style">
-                <Select value={f.tone} onChange={(e) => set('tone', e.target.value as Tone)} disabled={busy}>
+                <Select
+                  value={f.tone}
+                  onChange={(e) => set('tone', e.target.value as Tone)}
+                  disabled={busy}
+                  tip={{ title: 'Story style', description: 'Select the format and length for the AI draft.' }}
+                >
                   <option value="neutral">Neutral news story</option>
                   <option value="explanatory">Explainer (why it matters)</option>
                   <option value="brief">Brief (250–350 words)</option>
@@ -364,16 +389,28 @@ export function Transcript() {
                 />
               </Field>
               <div className="flex flex-wrap gap-1.5">
-                {SUGGESTIONS.map((s) => (
-                  <button
-                    key={s}
-                    disabled={busy || f.instructions.includes(s)}
-                    onClick={() => set('instructions', [f.instructions.trim(), s].filter(Boolean).join(' '))}
-                    className="rounded-md border border-line-soft px-2 py-1 text-left text-xs text-muted transition-colors hover:border-accent/40 hover:text-accent disabled:cursor-default disabled:opacity-40"
-                  >
-                    + {s}
-                  </button>
-                ))}
+                {SUGGESTIONS.map((s) => {
+                  const alreadyAdded = f.instructions.includes(s)
+                  return (
+                    <Tip
+                      key={s}
+                      disabled={busy || alreadyAdded}
+                      tip={{
+                        title: 'Add instruction',
+                        description: `Append "${s}" to your note to the writer.`,
+                        disabledReason: alreadyAdded ? 'Already included in your note.' : 'Wait for the current draft to finish.',
+                      }}
+                    >
+                      <button
+                        disabled={busy || alreadyAdded}
+                        onClick={() => set('instructions', [f.instructions.trim(), s].filter(Boolean).join(' '))}
+                        className="rounded-md border border-line-soft px-2 py-1 text-left text-xs text-muted transition-colors hover:border-accent/40 hover:text-accent disabled:cursor-default disabled:opacity-40"
+                      >
+                        + {s}
+                      </button>
+                    </Tip>
+                  )
+                })}
               </div>
             </div>
           </Card>
@@ -409,17 +446,27 @@ export function Transcript() {
               ))}
             </ul>
             {photos.length < MAX_PHOTOS && (
-              <button
-                onClick={() => photoInput.current?.click()}
+              <Tip
                 disabled={busy}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => { e.preventDefault(); addPhotos(e.dataTransfer.files) }}
-                className="mt-3 flex w-full flex-col items-center gap-1 rounded-xl border border-dashed border-line px-4 py-5 text-sm text-muted transition-colors hover:border-accent/50 hover:text-accent disabled:opacity-50"
+                block
+                tip={{
+                  title: 'Add photos',
+                  description: `Choose or drop up to ${MAX_PHOTOS - photos.length} more photo${MAX_PHOTOS - photos.length === 1 ? '' : 's'} to include with the story.`,
+                  disabledReason: 'Wait for the current draft to finish.',
+                }}
               >
-                <ImagePlus className="size-5" />
-                Add photos
-                <span className="text-xs text-faint">JPEG, PNG, WebP or GIF. Large photos are resized.</span>
-              </button>
+                <button
+                  onClick={() => photoInput.current?.click()}
+                  disabled={busy}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => { e.preventDefault(); addPhotos(e.dataTransfer.files) }}
+                  className="mt-3 flex w-full flex-col items-center gap-1 rounded-xl border border-dashed border-line px-4 py-5 text-sm text-muted transition-colors hover:border-accent/50 hover:text-accent disabled:opacity-50"
+                >
+                  <ImagePlus className="size-5" />
+                  Add photos
+                  <span className="text-xs text-faint">JPEG, PNG, WebP or GIF. Large photos are resized.</span>
+                </button>
+              </Tip>
             )}
           </Card>
 
@@ -428,7 +475,19 @@ export function Transcript() {
               <Progress step={step} elapsed={elapsed} />
             ) : (
               <>
-                <Button variant="primary" className="w-full" icon={<WandSparkles className="size-4" />} disabled={!!blocker} onClick={() => generate.mutate()}>
+                <Button
+                  variant="primary"
+                  className="w-full"
+                  icon={<WandSparkles className="size-4" />}
+                  disabled={!!blocker}
+                  tip={{
+                    title: 'Write the story',
+                    description: 'Extract speakers, facts, and quotes from the transcript and write an original news draft.',
+                    effect: 'hero',
+                  }}
+                  disabledReason={blocker ?? undefined}
+                  onClick={() => generate.mutate()}
+                >
                   Write the story
                 </Button>
                 <p className={clsx('mt-2 text-center text-xs', blocker ? 'text-faint' : 'text-muted')}>
@@ -488,17 +547,22 @@ function PhotoRow({
         </div>
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex items-center gap-1">
-            <span className="truncate text-xs text-muted" title={photo.name}>{photo.name}</span>
+            <Tip tip={{ title: photo.name, description: 'Attached story photo.' }}>
+              <span className="truncate text-xs text-muted">{photo.name}</span>
+            </Tip>
             <div className="ml-auto flex shrink-0">
               {!lead && (
-                <IconBtn label="Make this the lead photo" onClick={onLead} disabled={disabled}><Star className="size-3.5" /></IconBtn>
+                <IconBtn label="Make this the lead photo" desc="Promote this photo to lead image position." onClick={onLead} disabled={disabled}><Star className="size-3.5" /></IconBtn>
               )}
-              <IconBtn label="Remove photo" onClick={onRemove} disabled={disabled}><X className="size-3.5" /></IconBtn>
+              <IconBtn label="Remove photo" desc="Detach this photo from the transcript draft." onClick={onRemove} disabled={disabled}><X className="size-3.5" /></IconBtn>
             </div>
           </div>
           {photo.status === 'error' ? (
             <p className="text-xs text-danger">
-              {photo.error} <button onClick={onRetry} className="underline hover:text-ink">Try again</button>
+              {photo.error}{' '}
+              <Tip tip={{ title: 'Retry photo upload', description: 'Attempt to resize and upload this photo again.' }}>
+                <button onClick={onRetry} className="underline hover:text-ink">Try again</button>
+              </Tip>
             </p>
           ) : (
             <>
@@ -512,11 +576,13 @@ function PhotoRow({
   )
 }
 
-function IconBtn({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+function IconBtn({ label, desc, onClick, disabled, children }: { label: string; desc: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
-    <button aria-label={label} title={label} onClick={onClick} disabled={disabled} className="rounded-md p-1.5 text-faint hover:bg-panel-2 hover:text-ink disabled:opacity-40">
-      {children}
-    </button>
+    <Tip disabled={disabled} tip={{ title: label, description: desc, disabledReason: 'Wait for the story generation to finish.' }}>
+      <button aria-label={label} onClick={onClick} disabled={disabled} className="rounded-md p-1.5 text-faint hover:bg-panel-2 hover:text-ink disabled:opacity-40">
+        {children}
+      </button>
+    </Tip>
   )
 }
 

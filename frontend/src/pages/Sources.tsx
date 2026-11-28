@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { NewsScan } from '../components/NewsScan'
+import { Tip } from '../components/Tooltip'
 import { Button, Card, Empty, Eyebrow, Field, HealthDot, Input, PageHeader, SafeImg, Select, Skeleton, Toggle } from '../components/ui'
 import { api } from '../lib/api'
 import { CATEGORY_NAMES } from '../lib/categories'
@@ -43,7 +44,16 @@ export function Sources() {
       <PageHeader
         eyebrow="Sources"
         title="Where the news comes from"
-        actions={<Button variant="primary" icon={<Plus className="size-4" />} onClick={() => { setPrefill(null); setEditing('new') }}>Add source</Button>}
+        actions={
+          <Button
+            variant="primary"
+            icon={<Plus className="size-4" />}
+            tip={{ title: 'Add source', description: 'Follow a new RSS feed, news website, sitemap, calendar, or newsletter.' }}
+            onClick={() => { setPrefill(null); setEditing('new') }}
+          >
+            Add source
+          </Button>
+        }
       >
         Scan public news feeds and tick headlines to write a story from them, or follow feeds so NewsAI checks them every hour by itself.
       </PageHeader>
@@ -84,7 +94,19 @@ export function Sources() {
       {sources.isLoading ? (
         <div className="space-y-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-20" />)}</div>
       ) : !sources.data?.length ? (
-        <Empty icon={<Rss className="size-6" />} title="Add your first source" action={<Button variant="primary" onClick={() => setEditing('new')}>Add source</Button>}>
+        <Empty
+          icon={<Rss className="size-6" />}
+          title="Add your first source"
+          action={
+            <Button
+              variant="primary"
+              tip={{ title: 'Add source', description: 'Follow your first RSS feed or news website.' }}
+              onClick={() => setEditing('new')}
+            >
+              Add source
+            </Button>
+          }
+        >
           Start with a few free US feeds from the suggestions below. Or scan the free public feeds above and write a story right away.
         </Empty>
       ) : (
@@ -94,13 +116,15 @@ export function Sources() {
               <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-panel-2 text-muted">
                 {s.type === 'rss' ? <Rss className="size-4" /> : <Globe className="size-4" />}
               </div>
-              <button className="min-w-0 flex-1 text-left" onClick={() => { setPrefill(null); setEditing(s) }}>
-                <div className="flex items-center gap-2">
-                  <span className="font-medium hover:text-accent">{s.name}</span>
-                  <span className="rounded bg-panel-2 px-1.5 py-0.5 text-[11px] text-muted">{s.category}</span>
-                </div>
-                <div className="mt-0.5 truncate font-mono text-[11px] text-faint">{host(s.url)} · every {s.fetch_interval_min} min · {s.articles_count} articles read</div>
-              </button>
+              <Tip tip={{ title: `Edit ${s.name}`, description: 'Inspect feed configuration, test live extraction, or delete this source.' }}>
+                <button className="min-w-0 flex-1 text-left" onClick={() => { setPrefill(null); setEditing(s) }}>
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium hover:text-accent">{s.name}</span>
+                    <span className="rounded bg-panel-2 px-1.5 py-0.5 text-[11px] text-muted">{s.category}</span>
+                  </div>
+                  <div className="mt-0.5 truncate font-mono text-[11px] text-faint">{host(s.url)} · every {s.fetch_interval_min} min · {s.articles_count} articles read</div>
+                </button>
+              </Tip>
               <div className="flex w-full items-center gap-4 sm:w-auto">
                 <div className="min-w-0 flex-1 text-right sm:w-64 sm:flex-none">
                   <div className="flex items-center justify-end gap-2 text-xs text-muted">
@@ -108,9 +132,21 @@ export function Sources() {
                     {s.health === 'ok' ? 'Healthy' : s.health === 'unknown' ? 'Not fetched yet' : s.health === 'warning' ? 'Temporary problem' : 'Failing'}
                     <span className="text-faint">· {ago(s.last_fetched_at)}</span>
                   </div>
-                  {s.last_error && <p className="mt-0.5 truncate text-[11px] text-danger/80" title={s.last_error}>{s.last_error}</p>}
+                  {s.last_error && (
+                    <Tip tip={{ title: 'Last fetch error', description: s.last_error }}>
+                      <p className="mt-0.5 truncate text-[11px] text-danger/80">{s.last_error}</p>
+                    </Tip>
+                  )}
                 </div>
-                <Toggle checked={s.active} label={`${s.active ? 'Pause' : 'Resume'} ${s.name}`} onChange={(v) => update.mutate({ id: s.id, body: { active: v } })} />
+                <Toggle
+                  checked={s.active}
+                  label={`${s.active ? 'Pause' : 'Resume'} ${s.name}`}
+                  tip={{
+                    title: s.active ? `Pause ${s.name}` : `Resume ${s.name}`,
+                    description: s.active ? 'Stop automatic hourly pulls from this source.' : 'Resume automatic hourly pulls from this source.',
+                  }}
+                  onChange={(v) => update.mutate({ id: s.id, body: { active: v } })}
+                />
               </div>
             </div>
           ))}
@@ -203,7 +239,9 @@ function SourceForm({ source, prefill, onClose }: { source: Source | null; prefi
       <Card className="border-line p-6">
         <div className="flex items-center justify-between">
           <h2 className="display text-2xl font-semibold">{source ? `Edit ${source.name}` : 'Add a source'}</h2>
-          <button aria-label="Close" onClick={onClose} className="rounded-lg p-1.5 text-muted hover:bg-panel-2 hover:text-ink"><X className="size-5" /></button>
+          <Tip tip={{ title: 'Close editor', description: 'Dismiss the source editor without saving.' }}>
+            <button aria-label="Close" onClick={onClose} className="rounded-lg p-1.5 text-muted hover:bg-panel-2 hover:text-ink"><X className="size-5" /></button>
+          </Tip>
         </div>
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
           <div className="space-y-4">
@@ -212,12 +250,20 @@ function SourceForm({ source, prefill, onClose }: { source: Source | null; prefi
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Type">
-                <Select value={form.type} onChange={(e) => set('type', e.target.value as SourceType)}>
+                <Select
+                  value={form.type}
+                  onChange={(e) => set('type', e.target.value as SourceType)}
+                  tip={{ title: 'Source type', description: 'How NewsAI discovers and reads articles from this URL.' }}
+                >
                   {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </Select>
               </Field>
               <Field label="Category">
-                <Select value={form.category} onChange={(e) => set('category', e.target.value)}>
+                <Select
+                  value={form.category}
+                  onChange={(e) => set('category', e.target.value)}
+                  tip={{ title: 'Default topic', description: 'Assigned topic category for articles collected from this source.' }}
+                >
                   {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
                 </Select>
               </Field>
@@ -227,7 +273,11 @@ function SourceForm({ source, prefill, onClose }: { source: Source | null; prefi
                 <Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="Filled in by the test" />
               </Field>
               <Field label="Check every">
-                <Select value={form.fetch_interval_min} onChange={(e) => set('fetch_interval_min', Number(e.target.value))}>
+                <Select
+                  value={form.fetch_interval_min}
+                  onChange={(e) => set('fetch_interval_min', Number(e.target.value))}
+                  tip={{ title: 'Polling interval', description: 'How often automatic collection checks this source for new items.' }}
+                >
                   {[30, 60, 120, 240, 720, 1440].map((m) => <option key={m} value={m}>{m < 60 ? `${m} minutes` : `${m / 60} hour${m > 60 ? 's' : ''}`}</option>)}
                 </Select>
               </Field>
@@ -243,14 +293,35 @@ function SourceForm({ source, prefill, onClose }: { source: Source | null; prefi
               </Field>
             )}
             <div className="flex flex-wrap items-center gap-2 pt-2">
-              <Button icon={<FlaskConical className="size-4" />} loading={runTest.isPending} disabled={!form.url} onClick={() => runTest.mutate()}>
+              <Button
+                icon={<FlaskConical className="size-4" />}
+                loading={runTest.isPending}
+                disabled={!form.url}
+                tip={{ title: 'Test source', description: 'Fetch a live preview of headlines from this URL and auto-fill the feed name.' }}
+                disabledReason={!form.url ? 'Enter a feed or website URL first.' : undefined}
+                onClick={() => runTest.mutate()}
+              >
                 Test source
               </Button>
-              <Button variant="primary" loading={saveM.isPending} disabled={!form.url || !form.name} onClick={() => saveM.mutate()}>
+              <Button
+                variant="primary"
+                loading={saveM.isPending}
+                disabled={!form.url || !form.name}
+                tip={{ title: source ? 'Save changes' : 'Add source', description: source ? 'Update this source configuration.' : 'Save this source and include it in hourly collection.' }}
+                disabledReason={!form.url || !form.name ? 'Enter both a URL and a source name.' : undefined}
+                onClick={() => saveM.mutate()}
+              >
                 {source ? 'Save changes' : 'Add source'}
               </Button>
               {source && (
-                <Button variant="ghost" className="ml-auto text-danger" icon={<Trash2 className="size-4" />} loading={del.isPending || pause.isPending} onClick={askDelete}>
+                <Button
+                  variant="ghost"
+                  className="ml-auto text-danger"
+                  icon={<Trash2 className="size-4" />}
+                  loading={del.isPending || pause.isPending}
+                  tip={{ title: 'Delete source', description: 'Remove this source and its collected raw articles (written drafts stay in the queue).' }}
+                  onClick={askDelete}
+                >
                   Delete
                 </Button>
               )}
@@ -310,13 +381,15 @@ function Suggestions({ existing, onPick }: { existing: Source[]; onPick: (s: Sou
       <p className="mt-1 text-sm text-faint">Includes US government public-domain feeds and Creative Commons / WordPress outlets. Photos grabbed from source feeds stay marked reference until you verify their credits. Feed URLs change, so test before adding.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {items.map((s) => (
-          <button key={s.url} onClick={() => onPick(s)} className="group rounded-xl border border-line-soft bg-panel/60 p-4 text-left transition-colors hover:border-accent/40">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium group-hover:text-accent">{s.name}</span>
-              <Plus className="size-4 text-faint group-hover:text-accent" />
-            </div>
-            <span className="mt-1 block truncate font-mono text-[11px] text-faint">{s.category} · {host(s.url)}</span>
-          </button>
+          <Tip key={s.url} tip={{ title: `Prefill ${s.name}`, description: 'Load this feed into the form above to test and follow it.' }}>
+            <button onClick={() => onPick(s)} className="group rounded-xl border border-line-soft bg-panel/60 p-4 text-left transition-colors hover:border-accent/40">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium group-hover:text-accent">{s.name}</span>
+                <Plus className="size-4 text-faint group-hover:text-accent" />
+              </div>
+              <span className="mt-1 block truncate font-mono text-[11px] text-faint">{s.category} · {host(s.url)}</span>
+            </button>
+          </Tip>
         ))}
       </div>
     </section>

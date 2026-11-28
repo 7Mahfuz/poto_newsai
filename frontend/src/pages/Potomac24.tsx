@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { RunButton } from '../components/RunButton'
+import { Tip } from '../components/Tooltip'
 import { Button, Card, Empty, PageHeader, Skeleton } from '../components/ui'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
@@ -22,20 +23,21 @@ const GAPS_REPORT = '/docs/Potomac24-Source-Gaps.docx'
 
 function GapsReportLink({ compact }: { compact?: boolean }) {
   return (
-    <a
-      href={GAPS_REPORT}
-      download
-      title="Word document: what each missing channel needs (API key, paid service or permission) and what it costs"
-      className={clsx(
-        'inline-flex items-center gap-2 rounded-lg font-medium whitespace-nowrap transition-colors',
-        compact
-          ? 'text-xs text-accent hover:underline'
-          : 'h-10 border border-line bg-panel px-4 text-sm text-ink hover:border-faint hover:bg-panel-2',
-      )}
-    >
-      <FileText className={compact ? 'size-3.5' : 'size-4'} />
-      {compact ? "What it takes to fill the gaps (Word)" : "Gaps & costs report (.docx)"}
-    </a>
+    <Tip tip={{ title: 'Download gaps & costs report', description: 'Word document detailing what each missing channel needs (API key, paid service, or permission) and estimated costs.' }}>
+      <a
+        href={GAPS_REPORT}
+        download
+        className={clsx(
+          'inline-flex items-center gap-2 rounded-lg font-medium whitespace-nowrap transition-colors',
+          compact
+            ? 'text-xs text-accent hover:underline'
+            : 'h-10 border border-line bg-panel px-4 text-sm text-ink hover:border-faint hover:bg-panel-2',
+        )}
+      >
+        <FileText className={compact ? 'size-3.5' : 'size-4'} />
+        {compact ? "What it takes to fill the gaps (Word)" : "Gaps & costs report (.docx)"}
+      </a>
+    </Tip>
   )
 }
 
@@ -122,7 +124,8 @@ export function Potomac24() {
             icon={<ListChecks className="size-4" />}
             onClick={() => setListOpen(true)}
             disabled={!list.data}
-            title={list.data ? 'See every organization on the Potomac24 list, with links and status' : 'The list is still loading'}
+            tip={{ title: 'Potomac24 source list', description: 'See every organization on the Potomac24 list, with links, status, and edit/import tools.' }}
+            disabledReason={!list.data ? 'The list is still loading.' : undefined}
           >
             Source list{list.data ? ` (${allOrgs.length})` : ''}
           </Button>
@@ -135,7 +138,11 @@ export function Potomac24() {
       {list.isLoading ? (
         <div className="space-y-2">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-28" />)}</div>
       ) : list.isError ? (
-        <Empty icon={<X className="size-6" />} title="Couldn't load the Potomac24 list" action={<Button onClick={() => list.refetch()}>Try again</Button>}>
+        <Empty
+          icon={<X className="size-6" />}
+          title="Couldn't load the Potomac24 list"
+          action={<Button tip={{ title: 'Retry loading', description: 'Fetch the Potomac24 watchlist from the server again.' }} onClick={() => list.refetch()}>Try again</Button>}
+        >
           {(list.error as Error).message}
         </Empty>
       ) : (
@@ -144,28 +151,36 @@ export function Potomac24() {
           <SourceListDialog open={listOpen} onClose={() => setListOpen(false)} data={list.data!} onChanged={refresh} onShowFeeds={showFeeds} />
 
           <section className="mt-12">
-            <button
-              onClick={() => setSetupOpen((o) => !o)}
-              aria-expanded={setupOpen}
-              className="flex w-full items-start gap-3 rounded-2xl border border-dashed border-line px-4 py-4 text-left transition-colors hover:border-faint hover:bg-panel/40 sm:px-5"
+            <Tip
+              block
+              tip={{
+                title: setupOpen ? 'Hide feed details' : 'Show feed coverage & setup',
+                description: 'Inspect channel compatibility across organizations or turn on hourly automatic following.',
+              }}
             >
-              <Settings2 className="mt-0.5 size-5 shrink-0 text-faint" />
-              <div className="min-w-0 flex-1">
-                <p className="font-medium">Behind the scenes: where this news comes from</p>
-                <p className="mt-0.5 text-sm text-muted">
-                  Not needed for writing stories. Open it to see which of each organization's channels we can read
-                  ({orgsWithNews} of {orgs.length} have at least one), or to have NewsAI follow them every hour by itself.
-                </p>
-              </div>
-              <ChevronDown className={clsx('mt-1 size-5 shrink-0 text-faint transition-transform', setupOpen && 'rotate-180')} />
-            </button>
+              <button
+                onClick={() => setSetupOpen((o) => !o)}
+                aria-expanded={setupOpen}
+                className="flex w-full items-start gap-3 rounded-2xl border border-dashed border-line px-4 py-4 text-left transition-colors hover:border-faint hover:bg-panel/40 sm:px-5"
+              >
+                <Settings2 className="mt-0.5 size-5 shrink-0 text-faint" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">Behind the scenes: where this news comes from</p>
+                  <p className="mt-0.5 text-sm text-muted">
+                    Not needed for writing stories. Open it to see which of each organization's channels we can read
+                    ({orgsWithNews} of {orgs.length} have at least one), or to have NewsAI follow them every hour by itself.
+                  </p>
+                </div>
+                <ChevronDown className={clsx('mt-1 size-5 shrink-0 text-faint transition-transform', setupOpen && 'rotate-180')} />
+              </button>
+            </Tip>
 
             {setupOpen && (
               <div className="mt-4 space-y-8">
                 {companyCount > 0 && (
                   <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Which list">
-                    <FilterChip active={group === 'core'} onClick={() => setGroup('core')} label="Potomac24 list" count={coreCount} />
-                    <FilterChip active={group === 'companies'} onClick={() => setGroup('companies')} label="Covered companies" count={companyCount} />
+                    <FilterChip active={group === 'core'} onClick={() => setGroup('core')} label="Potomac24 list" count={coreCount} tip="Organizations Potomac24 monitors directly." />
+                    <FilterChip active={group === 'companies'} onClick={() => setGroup('companies')} label="Covered companies" count={companyCount} tip="Additional covered companies imported from the spreadsheet." />
                   </div>
                 )}
                 <Card className="flex flex-wrap items-center gap-3 p-4 sm:p-5">
@@ -179,7 +194,12 @@ export function Potomac24() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {pendingReady.length ? (
-                      <Button icon={<Plus className="size-4" />} loading={addAll.isPending} onClick={askAddAll}>
+                      <Button
+                        icon={<Plus className="size-4" />}
+                        loading={addAll.isPending}
+                        tip={{ title: 'Follow all working feeds', description: 'Subscribe to every ready feed in this list for hourly automatic checks.' }}
+                        onClick={askAddAll}
+                      >
                         Follow {plural(pendingReady.length, 'working feed')}
                       </Button>
                     ) : (
@@ -201,9 +221,9 @@ export function Potomac24() {
                   <h2 className="text-base font-semibold">Each organization's feeds</h2>
                   <p className="mt-1 text-sm text-muted">Test a feed to preview what it returns, or follow it so NewsAI checks it every hour.</p>
                   <div className="mb-5 mt-4 flex flex-wrap items-center gap-2">
-                    <FilterChip active={filter === 'all'} onClick={() => setFilter('all')} label="All" count={orgs.length} />
+                    <FilterChip active={filter === 'all'} onClick={() => setFilter('all')} label="All" count={orgs.length} tip="Show every organization regardless of feed readiness." />
                     {STATUS_ORDER.map((s) => (
-                      <FilterChip key={s} active={filter === s} onClick={() => setFilter(s)} label={STATUS[s].label} count={counts[s]} title={list.data!.status_legend[s]} />
+                      <FilterChip key={s} active={filter === s} onClick={() => setFilter(s)} label={STATUS[s].label} count={counts[s]} tip={list.data!.status_legend[s]} />
                     ))}
                     <span className="ml-auto flex items-center gap-1.5 font-mono text-[11px] text-faint">
                       <MapPin className="size-3.5" /> {list.data!.region} · checked {list.data!.checked_on}
@@ -250,7 +270,9 @@ function CapabilityMatrix({ data, orgs }: { data: SourceList; orgs: SourceListOr
             <span className="font-medium">{picked.org.name} · {CHANNELS.find((c) => c.key === picked.channel)!.label}:</span>{' '}
             <span className="text-muted">{pickedCap.note}</span>
           </p>
-          <button aria-label="Close" onClick={() => setPicked(null)} className="text-faint hover:text-ink"><X className="size-4" /></button>
+          <Tip tip={{ title: 'Close details', description: 'Hide the selected channel explanation.' }}>
+            <button aria-label="Close" onClick={() => setPicked(null)} className="text-faint hover:text-ink"><X className="size-4" /></button>
+          </Tip>
         </div>
       )}
       <div className="overflow-x-auto">
@@ -259,9 +281,11 @@ function CapabilityMatrix({ data, orgs }: { data: SourceList; orgs: SourceListOr
             <tr className="border-b border-line-soft text-left">
               <th className="sticky left-0 z-10 bg-panel px-4 py-2.5 font-mono text-[10px] font-normal uppercase tracking-[0.14em] text-faint sm:px-5">Organization</th>
               {CHANNELS.map((c) => (
-                <th key={c.key} title={data.channel_legend[c.key]} className="px-2 py-2.5 text-center font-mono text-[10px] font-normal uppercase tracking-[0.14em] text-faint">
-                  {c.label}
-                </th>
+                <Tip key={c.key} tip={{ title: c.label, description: data.channel_legend[c.key] }}>
+                  <th className="px-2 py-2.5 text-center font-mono text-[10px] font-normal uppercase tracking-[0.14em] text-faint">
+                    {c.label}
+                  </th>
+                </Tip>
               ))}
             </tr>
           </thead>
@@ -269,25 +293,28 @@ function CapabilityMatrix({ data, orgs }: { data: SourceList; orgs: SourceListOr
             {orgs.map((o) => (
               <tr key={o.id} className="hover:bg-panel-2/40">
                 <td className="sticky left-0 z-10 max-w-36 bg-panel px-4 py-2 sm:max-w-none sm:px-5">
-                  <a href={`#org-${o.id}`} title={o.name} className="flex items-center gap-2 hover:text-accent">
-                    <span className={clsx('size-2 shrink-0 rounded-full', o.status === 'ready' ? 'bg-success' : o.status === 'partial' ? 'bg-accent' : o.status === 'manual' ? 'bg-info' : 'bg-danger/70')} />
-                    <span className="truncate">{o.name}</span>
-                  </a>
+                  <Tip tip={{ title: o.name, description: 'Scroll to this organization’s feeds below.' }}>
+                    <a href={`#org-${o.id}`} className="flex items-center gap-2 hover:text-accent">
+                      <span className={clsx('size-2 shrink-0 rounded-full', o.status === 'ready' ? 'bg-success' : o.status === 'partial' ? 'bg-accent' : o.status === 'manual' ? 'bg-info' : 'bg-danger/70')} />
+                      <span className="truncate">{o.name}</span>
+                    </a>
+                  </Tip>
                 </td>
                 {CHANNELS.map((c) => {
                   const cap = o.capabilities[c.key]
                   const active = picked?.org.id === o.id && picked.channel === c.key
                   return (
                     <td key={c.key} className="px-2 py-1.5 text-center">
-                      <button
-                        onClick={() => setPicked(active ? null : { org: o, channel: c.key })}
-                        title={cap.note}
-                        aria-label={`${o.name}, ${c.label}: ${LEVEL[cap.level].label}. ${cap.note}`}
-                        aria-pressed={active}
-                        className={clsx('rounded-md p-1 transition-shadow', active && 'ring-2 ring-accent')}
-                      >
-                        <LevelIcon level={cap.level} />
-                      </button>
+                      <Tip tip={{ title: `${o.name} · ${c.label}: ${LEVEL[cap.level].label}`, description: cap.note }}>
+                        <button
+                          onClick={() => setPicked(active ? null : { org: o, channel: c.key })}
+                          aria-label={`${o.name}, ${c.label}: ${LEVEL[cap.level].label}. ${cap.note}`}
+                          aria-pressed={active}
+                          className={clsx('rounded-md p-1 transition-shadow', active && 'ring-2 ring-accent')}
+                        >
+                          <LevelIcon level={cap.level} />
+                        </button>
+                      </Tip>
                     </td>
                   )
                 })}
@@ -310,19 +337,20 @@ function CapabilityMatrix({ data, orgs }: { data: SourceList; orgs: SourceListOr
   )
 }
 
-function FilterChip({ active, onClick, label, count, title }: { active: boolean; onClick: () => void; label: string; count: number; title?: string }) {
+function FilterChip({ active, onClick, label, count, tip }: { active: boolean; onClick: () => void; label: string; count: number; tip?: string }) {
   return (
-    <button
-      onClick={onClick}
-      title={title}
-      aria-pressed={active}
-      className={clsx(
-        'rounded-lg border px-3 py-1.5 text-sm transition-colors',
-        active ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line-soft text-muted hover:border-line hover:text-ink',
-      )}
-    >
-      {label} <span className="ml-1 font-mono text-[11px] text-faint">{count}</span>
-    </button>
+    <Tip tip={tip ? { title: label, description: tip } : { title: label, description: `Show ${count} matching organization${count === 1 ? '' : 's'}.` }}>
+      <button
+        onClick={onClick}
+        aria-pressed={active}
+        className={clsx(
+          'rounded-lg border px-3 py-1.5 text-sm transition-colors',
+          active ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line-soft text-muted hover:border-line hover:text-ink',
+        )}
+      >
+        {label} <span className="ml-1 font-mono text-[11px] text-faint">{count}</span>
+      </button>
+    </Tip>
   )
 }
 
@@ -337,16 +365,16 @@ function OrgCard({ org, onAdded }: { org: SourceListOrg; onAdded: () => void }) 
       <p className="mt-1.5 text-sm text-muted">{org.note}</p>
       <div className="mt-3 flex flex-wrap gap-1.5">
         {LINK_ORDER.filter((k) => org.links[k]).map((k) => (
-          <a
-            key={k}
-            href={org.links[k]}
-            target="_blank"
-            rel="noreferrer"
-            title={org.links[k]}
-            className="inline-flex items-center gap-1 rounded-md border border-line-soft px-2 py-1 text-xs text-muted transition-colors hover:border-accent/40 hover:text-accent"
-          >
-            {LINK_LABEL[k]} <ExternalLink className="size-3" />
-          </a>
+          <Tip key={k} tip={{ title: `${org.name} · ${LINK_LABEL[k]}`, description: org.links[k] }}>
+            <a
+              href={org.links[k]}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-md border border-line-soft px-2 py-1 text-xs text-muted transition-colors hover:border-accent/40 hover:text-accent"
+            >
+              {LINK_LABEL[k]} <ExternalLink className="size-3" />
+            </a>
+          </Tip>
         ))}
       </div>
 
@@ -406,20 +434,37 @@ function FeedRow({ org, feed, onAdded }: { org: SourceListOrg; feed: OrgFeed; on
               <span className="rounded border border-accent/25 bg-accent/10 px-1 font-mono text-[10px] uppercase text-accent">partial</span>
             )}
           </div>
-          <p className="truncate font-mono text-[11px] text-faint" title={feed.url}>
-            {feed.type} · {host(feed.url)} · {feed.category}{feed.note ? ` · ${feed.note}` : ''}
-          </p>
+          <Tip tip={{ title: `${org.name} · ${feed.label}`, description: feed.url }}>
+            <p className="truncate font-mono text-[11px] text-faint">
+              {feed.type} · {host(feed.url)} · {feed.category}{feed.note ? ` · ${feed.note}` : ''}
+            </p>
+          </Tip>
         </div>
         <div className="flex gap-2">
-          <Button size="sm" icon={<FlaskConical className="size-4" />} loading={runTest.isPending} onClick={() => runTest.mutate()}>
+          <Button
+            size="sm"
+            icon={<FlaskConical className="size-4" />}
+            loading={runTest.isPending}
+            tip={{ title: 'Test feed', description: 'Preview recent articles returned by this feed before following.' }}
+            onClick={() => runTest.mutate()}
+          >
             Test
           </Button>
           {feed.added ? (
-            <Link to="/sources" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] text-success hover:bg-success/10">
-              <CircleCheck className="size-4" /> Following
-            </Link>
+            <Tip tip={{ title: 'Following feed', description: 'Already followed. Click to inspect or pause it on the Sources page.' }}>
+              <Link to="/sources" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] text-success hover:bg-success/10">
+                <CircleCheck className="size-4" /> Following
+              </Link>
+            </Tip>
           ) : (
-            <Button size="sm" variant={feed.quality === 'ready' ? 'primary' : 'outline'} icon={<Plus className="size-4" />} loading={add.isPending} onClick={askAdd}>
+            <Button
+              size="sm"
+              variant={feed.quality === 'ready' ? 'primary' : 'outline'}
+              icon={<Plus className="size-4" />}
+              loading={add.isPending}
+              tip={{ title: 'Follow feed', description: 'Subscribe to this feed so NewsAI collects from it every hour.' }}
+              onClick={askAdd}
+            >
               Follow
             </Button>
           )}
@@ -428,7 +473,9 @@ function FeedRow({ org, feed, onAdded }: { org: SourceListOrg; feed: OrgFeed; on
       {showTest && (
         <div className="mt-3">
           <div className="mb-2 flex justify-end">
-            <button onClick={() => setShowTest(false)} className="text-xs text-faint hover:text-ink">Hide preview</button>
+            <Tip tip={{ title: 'Hide preview', description: 'Collapse the test preview output.' }}>
+              <button onClick={() => setShowTest(false)} className="text-xs text-faint hover:text-ink">Hide preview</button>
+            </Tip>
           </div>
           <TestPreview test={test} loading={runTest.isPending} />
         </div>

@@ -23,6 +23,7 @@ import { ago, friendlyAiError, host, plural } from '../lib/format'
 import { inkForName } from '../lib/ink'
 import { outletFor } from '../lib/sources'
 import type { ScanItem, ScanResult, Tone } from '../lib/types'
+import { Tip } from './Tooltip'
 import { Button, Card, Field, Input, SafeImg, Select, Skeleton, Textarea } from './ui'
 
 const MAX_PICK = 8 // backend ComposePickedIn max_length
@@ -123,16 +124,25 @@ export function NewsScan({
           {modes.length > 1 && (
             <div className="mt-2 inline-flex rounded-lg border border-line-soft p-0.5" role="tablist" aria-label="What to scan">
               {modes.map((m) => (
-                <button
+                <Tip
                   key={m.key}
-                  role="tab"
-                  aria-selected={m.key === mode.key}
                   disabled={scan.isFetching}
-                  onClick={() => setModeKey(m.key)}
-                  className={clsx('rounded-md px-3 py-1 text-sm transition-colors disabled:opacity-50', m.key === mode.key ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink')}
+                  tip={{
+                    title: m.label,
+                    description: `Scan headlines from this group (${m.feedCount} feed${m.feedCount === 1 ? '' : 's'}).`,
+                    disabledReason: 'Wait for the current scan to finish.',
+                  }}
                 >
-                  {m.label} <span className="font-mono text-[11px] text-faint">{m.feedCount}</span>
-                </button>
+                  <button
+                    role="tab"
+                    aria-selected={m.key === mode.key}
+                    disabled={scan.isFetching}
+                    onClick={() => setModeKey(m.key)}
+                    className={clsx('rounded-md px-3 py-1 text-sm transition-colors disabled:opacity-50', m.key === mode.key ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink')}
+                  >
+                    {m.label} <span className="font-mono text-[11px] text-faint">{m.feedCount}</span>
+                  </button>
+                </Tip>
               ))}
             </div>
           )}
@@ -143,7 +153,12 @@ export function NewsScan({
           icon={<Radar className="size-4" />}
           loading={scan.isFetching}
           disabled={!mode.feedCount}
-          title={mode.feedCount ? undefined : 'There is nothing to scan yet'}
+          tip={{
+            title: scan.data ? 'Refresh news scan' : 'Get latest news',
+            description: `Fetch live headlines and events from ${plural(mode.feedCount, 'feed')}.`,
+            effect: 'hero',
+          }}
+          disabledReason={!mode.feedCount ? 'There is nothing to scan yet.' : undefined}
           onClick={() => scan.refetch()}
         >
           {scan.isFetching ? <>Fetching… <Elapsed />s</> : scan.data ? 'Refresh' : 'Get latest news'}
@@ -234,7 +249,9 @@ function ScanResults({ data, extraSteps }: { data: ScanResult; extraSteps?: (dat
           <span className={clsx('font-semibold', failed.length ? 'text-accent' : 'text-success')}>{answered.length} of {data.feeds.length}</span>{' '}
           <span className="text-muted">feeds answered</span>
         </span>
-        <span className="ml-auto font-mono text-[11px] text-faint" title={new Date(data.scanned_at).toLocaleString()}>scanned {ago(data.scanned_at)}</span>
+        <Tip tip={{ title: 'Last scanned', description: new Date(data.scanned_at).toLocaleString() }}>
+          <span className="ml-auto font-mono text-[11px] text-faint">scanned {ago(data.scanned_at)}</span>
+        </Tip>
       </div>
 
       {failed.length > 0 && (
@@ -253,16 +270,16 @@ function ScanResults({ data, extraSteps }: { data: ScanResult; extraSteps?: (dat
           {kinds.length > 1 && (
             <div className="flex flex-wrap rounded-lg border border-line-soft p-0.5" role="tablist" aria-label="What kind of news">
               {kinds.map((k) => (
-                <button
-                  key={k.key}
-                  role="tab"
-                  aria-selected={current.key === k.key}
-                  title={k.hint}
-                  onClick={() => setKind(k.key)}
-                  className={clsx('rounded-md px-3 py-1.5 text-sm transition-colors', current.key === k.key ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink')}
-                >
-                  {k.label} <span className="font-mono text-[11px] text-faint">{k.items.length}</span>
-                </button>
+                <Tip key={k.key} tip={{ title: k.label, description: k.hint }}>
+                  <button
+                    role="tab"
+                    aria-selected={current.key === k.key}
+                    onClick={() => setKind(k.key)}
+                    className={clsx('rounded-md px-3 py-1.5 text-sm transition-colors', current.key === k.key ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink')}
+                  >
+                    {k.label} <span className="font-mono text-[11px] text-faint">{k.items.length}</span>
+                  </button>
+                </Tip>
               ))}
             </div>
           )}
@@ -347,16 +364,23 @@ function Guide() {
 
 function OrgChip({ active, onClick, label, count }: { active: boolean; onClick: () => void; label: string; count: number }) {
   return (
-    <button
-      onClick={onClick}
-      aria-pressed={active}
-      className={clsx(
-        'max-w-full truncate rounded-lg border px-2.5 py-1 text-xs transition-colors',
-        active ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line-soft text-muted hover:border-line hover:text-ink',
-      )}
+    <Tip
+      tip={{
+        title: label === 'All' ? 'All organizations' : label,
+        description: label === 'All' ? `Show all ${count} matching news items.` : `Filter to ${count} item${count === 1 ? '' : 's'} for ${label}.`,
+      }}
     >
-      {label} <span className="ml-0.5 font-mono text-[10px] text-faint">{count}</span>
-    </button>
+      <button
+        onClick={onClick}
+        aria-pressed={active}
+        className={clsx(
+          'max-w-full truncate rounded-lg border px-2.5 py-1 text-xs transition-colors',
+          active ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line-soft text-muted hover:border-line hover:text-ink',
+        )}
+      >
+        {label} <span className="ml-0.5 font-mono text-[10px] text-faint">{count}</span>
+      </button>
+    </Tip>
   )
 }
 
@@ -418,19 +442,27 @@ function Timeline({ items, expandAll, picked, onPick, onWriteOne }: { items: Sca
 function GroupHeader({ level, open, onClick, label, count, hint }: { level: 'year' | 'month'; open: boolean; onClick: () => void; label: string; count: number; hint?: string }) {
   const Icon = open ? ChevronDown : ChevronRight
   return (
-    <button
-      onClick={onClick}
-      aria-expanded={open}
-      className={clsx(
-        'flex w-full items-center gap-2 px-4 text-left transition-colors hover:bg-panel-2/40 sm:px-5',
-        level === 'year' ? 'py-3' : 'py-2 pl-8 sm:pl-10',
-      )}
+    <Tip
+      block
+      tip={{
+        title: open ? `Collapse ${label}` : `Expand ${label}`,
+        description: `${count} item${count === 1 ? '' : 's'} in ${label}${hint ? ` (${hint})` : ''}.`,
+      }}
     >
-      <Icon className="size-4 shrink-0 text-faint" />
-      <span className={level === 'year' ? 'display text-xl font-semibold' : 'text-sm font-semibold'}>{label}</span>
-      <span className="rounded-md bg-panel-2 px-1.5 py-0.5 font-mono text-[11px] text-muted">{count}</span>
-      {hint && !open && <span className="truncate text-xs text-faint">{hint}</span>}
-    </button>
+      <button
+        onClick={onClick}
+        aria-expanded={open}
+        className={clsx(
+          'flex w-full items-center gap-2 px-4 text-left transition-colors hover:bg-panel-2/40 sm:px-5',
+          level === 'year' ? 'py-3' : 'py-2 pl-8 sm:pl-10',
+        )}
+      >
+        <Icon className="size-4 shrink-0 text-faint" />
+        <span className={level === 'year' ? 'display text-xl font-semibold' : 'text-sm font-semibold'}>{label}</span>
+        <span className="rounded-md bg-panel-2 px-1.5 py-0.5 font-mono text-[11px] text-muted">{count}</span>
+        {hint && !open && <span className="truncate text-xs text-faint">{hint}</span>}
+      </button>
+    </Tip>
   )
 }
 
@@ -444,34 +476,48 @@ function ScanRow({ item, picked, onPick, onWriteOne }: { item: ScanItem } & Pick
   return (
     <li className={clsx(isPicked && 'bg-accent/[0.06]')}>
       <div className="flex items-start">
-        <label
-          className={clsx('grid shrink-0 place-items-center self-stretch pl-3 pr-1 sm:pl-4', full ? 'cursor-not-allowed' : 'cursor-pointer')}
-          title={full ? `You can pick up to ${MAX_PICK} articles for one story. Untick one first.` : isPicked ? 'Remove from the story' : 'Use in a story'}
+        <Tip
+          disabled={full}
+          className="self-stretch"
+          tip={{
+            title: isPicked ? 'Remove from story' : 'Use in a story',
+            description: isPicked ? 'Untick this article from your writing selection.' : 'Pick this article so the AI can draft a story from it.',
+            disabledReason: `You can pick up to ${MAX_PICK} articles for one story. Untick one first.`,
+          }}
         >
-          <input
-            type="checkbox"
-            className="size-4 accent-[var(--c-accent)]"
-            checked={isPicked}
-            disabled={full}
-            onChange={() => onPick(item)}
-            aria-label={`Use "${item.title}" in a story`}
-          />
-        </label>
-        <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex min-w-0 flex-1 gap-3 px-2 py-2.5 text-left transition-colors hover:bg-panel-2/40 sm:pr-4">
-          {item.image_url && <SafeImg src={item.image_url} alt="" className="size-12 shrink-0 rounded-md object-cover" />}
-          <div className="min-w-0 flex-1">
-            <p className={clsx('text-sm', open ? 'font-medium text-accent' : 'line-clamp-2')}>{item.title}</p>
-            <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-faint">
-              <KindBadge item={item} />
-              <span className="truncate font-mono">
-                {time && <>{time} · </>}
-                {outlet !== item.org_name ? <>by <span className="text-muted">{outlet}</span></> : host(item.url)}
-              </span>
-            </p>
-            {!open && item.summary && <p className="mt-1 line-clamp-1 text-xs text-muted">{item.summary}</p>}
-          </div>
-          <ChevronDown className={clsx('mt-0.5 size-4 shrink-0 text-faint transition-transform', open && 'rotate-180')} />
-        </button>
+          <label className={clsx('grid shrink-0 place-items-center self-stretch pl-3 pr-1 sm:pl-4', full ? 'cursor-not-allowed' : 'cursor-pointer')}>
+            <input
+              type="checkbox"
+              className="size-4 accent-[var(--c-accent)]"
+              checked={isPicked}
+              disabled={full}
+              onChange={() => onPick(item)}
+              aria-label={`Use "${item.title}" in a story`}
+            />
+          </label>
+        </Tip>
+        <Tip
+          tip={{
+            title: open ? 'Collapse article' : 'Read full article',
+            description: open ? 'Hide the article reader.' : `Load and inspect the full text from ${host(item.url)}.`,
+          }}
+        >
+          <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex min-w-0 flex-1 gap-3 px-2 py-2.5 text-left transition-colors hover:bg-panel-2/40 sm:pr-4">
+            {item.image_url && <SafeImg src={item.image_url} alt="" className="size-12 shrink-0 rounded-md object-cover" />}
+            <div className="min-w-0 flex-1">
+              <p className={clsx('text-sm', open ? 'font-medium text-accent' : 'line-clamp-2')}>{item.title}</p>
+              <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-faint">
+                <KindBadge item={item} />
+                <span className="truncate font-mono">
+                  {time && <>{time} · </>}
+                  {outlet !== item.org_name ? <>by <span className="text-muted">{outlet}</span></> : host(item.url)}
+                </span>
+              </p>
+              {!open && item.summary && <p className="mt-1 line-clamp-1 text-xs text-muted">{item.summary}</p>}
+            </div>
+            <ChevronDown className={clsx('mt-0.5 size-4 shrink-0 text-faint transition-transform', open && 'rotate-180')} />
+          </button>
+        </Tip>
       </div>
       {open && <ArticleReader item={item} isPicked={isPicked} canPick={!full} onPick={() => onPick(item)} onWriteOne={picked.size === 0 ? () => onWriteOne(item) : undefined} />}
     </li>
@@ -514,7 +560,8 @@ function ArticleReader({ item, isPicked, canPick, onPick, onWriteOne }: { item: 
             variant="primary"
             icon={<Sparkles className="size-4" />}
             disabled={!!unreadable}
-            title={unreadable ? "This page has no readable text, so it can't be used" : 'Write a story from this article alone'}
+            tip={{ title: 'Write a story from this', description: 'Draft an original story from this article alone.', effect: 'ai' }}
+            disabledReason={unreadable ? "This page has no readable text, so it can't be used." : undefined}
             onClick={onWriteOne}
           >
             Write a story from this
@@ -525,15 +572,25 @@ function ArticleReader({ item, isPicked, canPick, onPick, onWriteOne }: { item: 
           variant={isPicked || onWriteOne ? 'outline' : 'primary'}
           icon={<CheckSquare className="size-4" />}
           disabled={!isPicked && (!canPick || !!unreadable)}
-          title={!isPicked && unreadable ? "This page has no readable text, so it can't be used" : !isPicked && !canPick ? `Up to ${MAX_PICK} articles per story` : undefined}
+          tip={{
+            title: isPicked ? 'Remove from selection' : onWriteOne ? 'Combine with other articles' : 'Add to this story',
+            description: isPicked ? 'Untick this article from your writing list.' : 'Select this article to synthesize alongside other outlets.',
+          }}
+          disabledReason={!isPicked && unreadable ? "This page has no readable text, so it can't be used." : !isPicked && !canPick ? `Up to ${MAX_PICK} articles per story.` : undefined}
           onClick={onPick}
         >
           {isPicked ? 'Picked · remove' : onWriteOne ? 'Combine with other articles' : 'Add to this story'}
         </Button>
-        <a href={item.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 text-[13px] text-ink hover:bg-panel-2">
-          Open original <ExternalLink className="size-3.5" />
-        </a>
-        {read.isError && <Button size="sm" variant="ghost" onClick={() => read.refetch()}>Try again</Button>}
+        <Tip tip={{ title: 'Open original page', description: `Open ${host(item.url)} in a new tab.` }}>
+          <a href={item.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 text-[13px] text-ink hover:bg-panel-2">
+            Open original <ExternalLink className="size-3.5" />
+          </a>
+        </Tip>
+        {read.isError && (
+          <Button size="sm" variant="ghost" tip={{ title: 'Retry reading', description: 'Try fetching the article text again.' }} onClick={() => read.refetch()}>
+            Try again
+          </Button>
+        )}
       </div>
     </div>
   )
@@ -556,8 +613,16 @@ function PickBar({ picked, onClear, onWrite }: { picked: Map<string, ScanItem>; 
             {outlets < 2 ? 'Tip: add the same news from another outlet so the AI can cross-check facts.' : `Up to ${MAX_PICK} articles per story.`}
           </p>
         </div>
-        <Button size="sm" variant="ghost" onClick={onClear}>Clear</Button>
-        <Button size="sm" variant="primary" icon={<Sparkles className="size-3.5" />} onClick={onWrite}>Write a story</Button>
+        <Button size="sm" variant="ghost" tip={{ title: 'Clear selection', description: 'Untick all picked articles.' }} onClick={onClear}>Clear</Button>
+        <Button
+          size="sm"
+          variant="primary"
+          icon={<Sparkles className="size-3.5" />}
+          tip={{ title: 'Write a story', description: 'Configure tone and notes to draft an original story in the background.', effect: 'ai' }}
+          onClick={onWrite}
+        >
+          Write a story
+        </Button>
       </div>
     </div>,
     document.body,
@@ -645,7 +710,16 @@ function WriteDialog({
               can't read are left out. It runs in the background (1–2 minutes), so you can keep working. Nothing is published until you approve it.
             </p>
           </div>
-          <Button size="sm" variant="ghost" aria-label="Close" onClick={close} disabled={write.isPending} icon={<X className="size-4" />} />
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label="Close"
+            onClick={close}
+            disabled={write.isPending}
+            tip={{ title: 'Close dialog', description: 'Return without starting background writing.', shortcut: 'Esc' }}
+            disabledReason="Starting background job…"
+            icon={<X className="size-4" />}
+          />
         </div>
 
         <ul className="mt-4 max-h-56 divide-y divide-line-soft overflow-y-auto rounded-xl border border-line-soft">
@@ -653,22 +727,38 @@ function WriteDialog({
             <li key={i.url} className="flex items-center gap-3 px-3 py-2 text-sm">
               <span className="size-2 shrink-0 rounded-full" style={{ background: inkForName(outletFor(i)) }} />
               <span className="w-28 shrink-0 truncate text-xs text-muted">{outletFor(i)}</span>
-              <span className="min-w-0 flex-1 truncate" title={i.title}>{i.title}</span>
-              <button
-                className="shrink-0 rounded p-1 text-faint hover:bg-panel-2 hover:text-ink disabled:opacity-50"
-                aria-label={`Remove "${i.title}"`}
+              <Tip tip={{ title: i.title, description: outletFor(i) }}>
+                <span className="min-w-0 flex-1 truncate">{i.title}</span>
+              </Tip>
+              <Tip
                 disabled={write.isPending}
-                onClick={() => onRemove(i)}
+                tip={{
+                  title: 'Remove article',
+                  description: `Exclude "${i.title}" from this draft.`,
+                  disabledReason: 'Starting background job…',
+                }}
               >
-                <X className="size-3.5" />
-              </button>
+                <button
+                  className="shrink-0 rounded p-1 text-faint hover:bg-panel-2 hover:text-ink disabled:opacity-50"
+                  aria-label={`Remove "${i.title}"`}
+                  disabled={write.isPending}
+                  onClick={() => onRemove(i)}
+                >
+                  <X className="size-3.5" />
+                </button>
+              </Tip>
             </li>
           ))}
         </ul>
 
         <div className="mt-4 space-y-3">
           <Field label="Style">
-            <Select value={tone} onChange={(e) => setTone(e.target.value as Tone)} disabled={write.isPending}>
+            <Select
+              value={tone}
+              onChange={(e) => setTone(e.target.value as Tone)}
+              disabled={write.isPending}
+              tip={{ title: 'Writing style', description: 'Choose length and voice for the generated story.' }}
+            >
               <option value="neutral">Neutral news story</option>
               <option value="explanatory">Explainer (why it matters)</option>
               <option value="brief">Brief (250–350 words)</option>
@@ -688,8 +778,21 @@ function WriteDialog({
         </div>
 
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
-          <Button variant="ghost" onClick={close} disabled={write.isPending}>Cancel</Button>
-          <Button variant="primary" loading={write.isPending} icon={<Sparkles className="size-4" />} onClick={() => write.mutate()}>
+          <Button
+            variant="ghost"
+            onClick={close}
+            disabled={write.isPending}
+            tip={{ title: 'Cancel', description: 'Close this dialog without queuing a story.' }}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            loading={write.isPending}
+            icon={<Sparkles className="size-4" />}
+            tip={{ title: 'Write story', description: 'Queue background AI generation from the picked articles.', effect: 'ai' }}
+            onClick={() => write.mutate()}
+          >
             {write.isPending ? 'Starting…' : 'Write story'}
           </Button>
         </div>
@@ -702,15 +805,22 @@ function WriteDialog({
 function KindBadge({ item }: { item: ScanItem }) {
   const about = item.channel === 'mentions'
   const event = !!item.event_start
+  const desc = about
+    ? `An article by ${host(item.url)} that mentions ${item.org_name}.`
+    : event
+      ? `An event listed by ${item.org_name}.`
+      : `Posted by ${item.org_name} itself.`
+  const label = about ? `About ${item.org_name}` : event ? `Event · ${item.org_name}` : item.org_name
   return (
-    <span
-      title={about ? `An article by ${host(item.url)} that mentions ${item.org_name}` : event ? `An event listed by ${item.org_name}` : `Posted by ${item.org_name} itself`}
-      className={clsx(
-        'max-w-[60%] shrink-0 truncate rounded px-1.5 py-0.5 text-[10px] font-medium',
-        about ? 'bg-info/10 text-info' : event ? 'bg-success/10 text-success' : 'bg-accent/10 text-accent',
-      )}
-    >
-      {about ? `About ${item.org_name}` : event ? `Event · ${item.org_name}` : item.org_name}
-    </span>
+    <Tip tip={{ title: label, description: desc }}>
+      <span
+        className={clsx(
+          'max-w-[60%] shrink-0 truncate rounded px-1.5 py-0.5 text-[10px] font-medium',
+          about ? 'bg-info/10 text-info' : event ? 'bg-success/10 text-success' : 'bg-accent/10 text-accent',
+        )}
+      >
+        {label}
+      </span>
+    </Tip>
   )
 }
