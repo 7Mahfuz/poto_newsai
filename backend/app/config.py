@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     gemini_embedding_model: str = "gemini-embedding-001"
     groq_model_fast: str = "openai/gpt-oss-20b"
     groq_model_smart: str = "openai/gpt-oss-120b"
+    # Speech to text on the Record & transcribe page (Groq-hosted Whisper; Gemini is the fallback).
+    groq_whisper_model: str = "whisper-large-v3-turbo"
     embedding_dim: int = 768
     # Free-tier pacing (requests per minute)
     gemini_rpm: int = 10

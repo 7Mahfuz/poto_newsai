@@ -16,6 +16,8 @@ const PROMPT_INFO: Record<string, { title: string; desc: string }> = {
   factcheck: { title: 'Fact check', desc: 'Lists claims in the draft that no fact sheet supports.' },
   transcript_facts: { title: 'Transcript facts', desc: 'Turns each part of a meeting or program transcript into a fact sheet with speakers and quotes.' },
   transcript_writer: { title: 'Transcript writer', desc: 'Writes the story on the From transcript page, from the transcript fact sheets only.' },
+  transcript_polish: { title: 'Transcript polish', desc: 'Cleans up a recorded transcript on the Record & transcribe page: punctuation, filler words, paragraphs. Keeps every statement.' },
+  transcript_revise: { title: 'Transcript edits', desc: 'Makes the change an editor asks for in their own words on the Record & transcribe page.' },
   image_keywords: { title: 'Image search', desc: 'Suggests stock-photo searches for the story.' },
   headlines: { title: 'Headline ideas', desc: 'Suggests five alternative headlines on the Review page.' },
   polish: { title: 'Quick edits', desc: 'Shortens, lengthens, simplifies or formalizes a draft on the Review page, keeping every fact.' },

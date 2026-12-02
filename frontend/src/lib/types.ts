@@ -466,3 +466,30 @@ export interface HeadlineIdea {
   dek: string | null
   angle: string | null
 }
+
+// ---- Record & transcribe ---------------------------------------------------------------------------------
+export type Correction = { wrong: string; right: string }
+export type AppliedCorrection = Correction & { count: number }
+export type RecordingOrigin = 'recording' | 'upload' | 'typed'
+
+export interface RecordingSummary {
+  id: number
+  title: string
+  origin: RecordingOrigin
+  duration_seconds: number | null
+  words: number
+  preview: string
+  created_at: string
+  updated_at: string
+}
+
+export interface Recording extends RecordingSummary {
+  body: string
+}
+
+export interface TranscriptEdit {
+  text: string
+  summary_of_changes: string
+  model?: string | null
+  corrections: AppliedCorrection[]
+}

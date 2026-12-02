@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, Newspaper, Rss, ScrollText, Search, Settings, X } from 'lucide-react'
+import { Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, Mic, Newspaper, Rss, ScrollText, Search, Settings, X } from 'lucide-react'
 import { Suspense, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
 import { isActive, useDraftJobs } from '../lib/draftJobs'
+import { useRecorder } from '../lib/recorder'
 import { CommandPalette } from './CommandPalette'
 import { DraftJobsWatcher, WritingPill } from './DraftJobs'
 import { ErrorBoundary } from './ErrorBoundary'
@@ -17,6 +18,7 @@ const NAV = [
   { to: '/queue', label: 'Review queue', icon: Newspaper, badge: 'draft' as const, desc: 'AI-written drafts waiting for your review and sign-off.' },
   { to: '/stories', label: 'Stories', icon: Layers, desc: 'Multi-outlet story clusters and cross-source composition.' },
   { to: '/write', label: 'From transcript', icon: ScrollText, desc: 'Turn meeting transcripts and photos into a ready-to-review draft.' },
+  { to: '/record', label: 'Record & transcribe', icon: Mic, live: true, desc: 'Record or upload audio, get a clean transcript, polish it with AI and save it.' },
   { to: '/sources', label: 'Sources', icon: Rss, end: true, desc: 'Manage followed feeds and scan public US news wires.' },
   { to: '/sources/potomac24', label: 'Potomac24 news', icon: ListChecks, desc: 'Scan Potomac24 organizations and inspect feed coverage.' },
   { to: '/settings', label: 'Settings', icon: Settings, desc: 'Edit versioned AI prompts and check API connections.' },
@@ -29,8 +31,13 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
   const counts = useQuery({ queryKey: ['article-counts'], queryFn: () => api.articles({ size: 1 }), refetchInterval: 30_000 })
   const drafts = counts.data?.counts.draft ?? 0
   const writing = (useDraftJobs().data ?? []).filter(isActive).length
+  const recorder = useRecorder()
+  const micLive = recorder.status === 'recording' || recorder.status === 'paused'
+  const micBusy = recorder.parts.some((p) => p.status === 'waiting' || p.status === 'transcribing')
 
   const navTipDesc = (item: (typeof NAV)[number]) => {
+    if (item.live && micLive) return `${item.desc} (${recorder.status === 'paused' ? 'recording paused' : 'recording now'})`
+    if (item.live && micBusy) return `${item.desc} (transcribing the recording)`
     if (!item.badge || (writing === 0 && drafts === 0)) return item.desc
     const parts: string[] = []
     if (drafts > 0) parts.push(`${drafts} waiting for review`)
@@ -58,6 +65,15 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
                 {isActive && <span className="absolute inset-y-2 -left-3 w-[3px] rounded-r bg-accent" />}
                 <item.icon className={clsx('size-[18px]', isActive ? 'text-accent' : 'text-faint group-hover:text-muted')} />
                 {item.label}
+                {item.live && (micLive || micBusy) && (
+                  <span className="ml-auto flex items-center" aria-label={micLive ? 'Recording' : 'Transcribing'}>
+                    {micLive ? (
+                      <span className={clsx('size-2 rounded-full bg-danger', recorder.status === 'recording' && 'animate-pulse')} />
+                    ) : (
+                      <LoaderCircle className="size-3 animate-spin text-accent" />
+                    )}
+                  </span>
+                )}
                 {item.badge && (writing > 0 || drafts > 0) && (
                   <span className="ml-auto flex items-center gap-1.5">
                     {writing > 0 && (

@@ -14,6 +14,7 @@ const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m
 const Sources = lazy(() => import('./pages/Sources').then((m) => ({ default: m.Sources })))
 const Stories = lazy(() => import('./pages/Stories').then((m) => ({ default: m.Stories })))
 const Transcript = lazy(() => import('./pages/Transcript').then((m) => ({ default: m.Transcript })))
+const RecordTranscribe = lazy(() => import('./pages/RecordTranscribe').then((m) => ({ default: m.RecordTranscribe })))
 const Potomac24 = lazy(() => import('./pages/Potomac24').then((m) => ({ default: m.Potomac24 })))
 
 export default function App() {
@@ -44,6 +45,7 @@ export default function App() {
             <Route path="review/:id" element={<Review />} />
             <Route path="stories" element={<Stories />} />
             <Route path="write" element={<Transcript />} />
+            <Route path="record" element={<RecordTranscribe />} />
             <Route path="sources" element={<Sources />} />
             <Route path="sources/potomac24" element={<Potomac24 />} />
             <Route path="settings" element={<Settings />} />

@@ -6,6 +6,7 @@ import type {
   ComposePickedInput,
   DraftJob,
   Cluster,
+  Correction,
   Dashboard,
   Prompt,
   RawArticleDetail,
@@ -17,12 +18,16 @@ import type {
   SourceListOrg,
   HeadlineIdea,
   PolishAction,
+  Recording,
+  RecordingOrigin,
+  RecordingSummary,
   ReviewAction,
   Run,
   Source,
   SourceInput,
   SourceList,
   TranscriptDraftInput,
+  TranscriptEdit,
   UploadedImage,
   SourceTest,
   Tone,
@@ -131,6 +136,22 @@ export const api = {
     request<{ text: string }>('/api/transcripts/text', { method: 'POST', body: json({ filename, data_base64 }) }),
   draftFromTranscript: (body: TranscriptDraftInput) =>
     request<ArticleDetail>('/api/transcripts/draft', { method: 'POST', body: json(body) }),
+
+  transcribeAudio: (body: { filename: string; mime_type: string; data_base64: string; language?: string | null }, signal?: AbortSignal) =>
+    request<Pick<TranscriptEdit, 'text' | 'corrections'> & { model: string }>('/api/recordings/transcribe', { method: 'POST', body: json(body), signal }),
+  polishTranscript: (text: string) => request<TranscriptEdit>('/api/recordings/polish', { method: 'POST', body: json({ text }) }),
+  reviseTranscript: (text: string, instruction: string) =>
+    request<TranscriptEdit>('/api/recordings/revise', { method: 'POST', body: json({ text, instruction }) }),
+  corrections: () => request<Correction[]>('/api/recordings/corrections'),
+  saveCorrections: (items: Correction[]) => request<Correction[]>('/api/recordings/corrections', { method: 'PUT', body: json({ items }) }),
+  applyCorrections: (text: string) => request<TranscriptEdit>('/api/recordings/corrections/apply', { method: 'POST', body: json({ text }) }),
+  recordings: () => request<RecordingSummary[]>('/api/recordings'),
+  recording: (id: number) => request<Recording>(`/api/recordings/${id}`),
+  createRecording: (body: { title: string; body: string; origin: RecordingOrigin; duration_seconds: number | null }) =>
+    request<Recording>('/api/recordings', { method: 'POST', body: json(body) }),
+  updateRecording: (id: number, body: { title?: string; body?: string; duration_seconds?: number | null }) =>
+    request<Recording>(`/api/recordings/${id}`, { method: 'PATCH', body: json(body) }),
+  deleteRecording: (id: number) => request<void>(`/api/recordings/${id}`, { method: 'DELETE' }),
 
   articles: (params: { status?: string; q?: string; category?: string; page?: number; size?: number }) =>
     request<ArticleList>(`/api/articles${qs(params)}`),

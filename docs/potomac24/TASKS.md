@@ -208,6 +208,7 @@ Code: `backend/app/services/fetch/calendar.py`
 | # | Task | Status |
 |---|------|--------|
 | 16 | Export a drafted (AI-generated) article as PDF | ✅ 👀 |
+| 17 | Record & transcribe page: record, transcribe, polish, AI edits, master corrections, save | ✅ 👀 |
 
 ## 16. PDF export
 
@@ -220,6 +221,20 @@ The new **PDF** button on the Review page sits next to Copy Markdown and JSON, u
 It uses the last saved text; unsaved edits aren't included. Typographic quotes and dashes become plain ones, and accented Latin letters (é, ñ) work. Other scripts (Chinese, Arabic) show as "?", because the PDF uses built-in fonts so no font files need to be shipped.
 
 API: `GET /api/articles/{id}/export?format=pdf`. New dependency: `fpdf2==2.8.3`. Code: `backend/app/services/pdf_export.py`
+
+## 17. Record & transcribe
+
+A new page, **Record & transcribe** (`/record`), sits under From transcript in the menu.
+- **Record** from the microphone, with pause, resume and a level meter, or **upload audio** (MP3, M4A, WAV, WebM, OGG or FLAC, up to 19 MB each). Recordings are cut into 5-minute parts, and each part is transcribed as soon as it ends, so the text appears during the meeting and there is no length limit. A part that fails holds the parts after it so the text stays in order. You can retry it, skip it, or listen to and download its audio.
+- The recording keeps going if you open another page. A red dot on the menu item shows it's live, and the text is added when you come back. Closing the tab asks first.
+- **Polish** fixes punctuation and misheard words, removes filler words (um, uh), and splits the text into paragraphs, one 10,000-character part at a time. If the AI returns a part much shorter than the original, the original is kept.
+- **Ask the AI to change it** takes any instruction in your own words: label speakers, Q&A format, remove small talk, translate, add a summary. There are one-click ideas too. Every AI change can be undone and redone.
+- **Master corrections** is a shared list of misheard words and their house spelling ("Ted Co" → "TEDCO"). It is sent to speech recognition as spelling hints, given to the AI in every polish and edit, and applied word for word to every result. To add one, select the word in the transcript and press **Fix a word**; it is also fixed in the open transcript.
+- **Save**, **Save & new**, and the **Saved transcripts** list (open, search, delete). Only the text is saved; audio stays in the browser and can be downloaded.
+- **Write a story** opens From transcript with the text filled in.
+- Speech to text uses Groq Whisper (`GROQ_WHISPER_MODEL`, default `whisper-large-v3-turbo`), with Gemini as the fallback, both from the existing key pools. The polish and edit prompts (`transcript_polish`, `transcript_revise`) can be edited in Settings.
+
+API: `/api/recordings` (list, get, create, update, delete), `/api/recordings/transcribe`, `/polish`, `/revise`, `/corrections` (GET/PUT), `/corrections/apply`. New table `recordings` (migration `0005_recordings`). Code: `backend/app/services/recordings.py`, `backend/app/services/llm/speech.py`, `frontend/src/pages/RecordTranscribe.tsx`, `frontend/src/lib/recorder.ts`.
 
 ---
 

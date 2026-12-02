@@ -120,15 +120,18 @@ export function Potomac24() {
         eyebrow="Potomac24"
         title="Potomac24 news"
         actions={
-          <Button
-            icon={<ListChecks className="size-4" />}
-            onClick={() => setListOpen(true)}
-            disabled={!list.data}
-            tip={{ title: 'Potomac24 source list', description: 'See every organization on the Potomac24 list, with links, status, and edit/import tools.' }}
-            disabledReason={!list.data ? 'The list is still loading.' : undefined}
-          >
-            Source list{list.data ? ` (${allOrgs.length})` : ''}
-          </Button>
+          <>
+            <GapsReportLink />
+            <Button
+              icon={<ListChecks className="size-4" />}
+              onClick={() => setListOpen(true)}
+              disabled={!list.data}
+              tip={{ title: 'Potomac24 source list', description: 'See every organization on the Potomac24 list, with links, status, and edit/import tools.' }}
+              disabledReason={!list.data ? 'The list is still loading.' : undefined}
+            >
+              Source list{list.data ? ` (${allOrgs.length})` : ''}
+            </Button>
+          </>
         }
       >
         What the {coreCount || 16} organizations on the Potomac24 list are posting, plus what other outlets write about them.
@@ -210,10 +213,7 @@ export function Potomac24() {
                 </Card>
 
                 <div>
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-base font-semibold">What we can read from each organization</h2>
-                    <GapsReportLink />
-                  </div>
+                  <h2 className="mb-3 text-base font-semibold">What we can read from each organization</h2>
                   <CapabilityMatrix data={list.data!} orgs={orgs} />
                 </div>
 

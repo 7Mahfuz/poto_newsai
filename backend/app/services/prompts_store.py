@@ -111,6 +111,29 @@ Return JSON:
  "key_points": [str] (3-5), "category": one of US, Politics, World, Business, Technology, Science,
  Health, Climate, Sports, Entertainment, General, "tags": [str] (3-6),
  "fact_map": [{"claim": str, "source_ids": [int]}]}""",
+    "transcript_polish": """You clean up ONE PART of a speech-to-text transcript of a meeting, briefing, interview
+or program, so it reads clearly while still being a faithful record of what was said.
+Rules:
+- Keep every statement, name, number, date and quote. Never summarize, shorten the content, reorder it,
+  or add anything that was not said.
+- Fix punctuation, capitalization and obvious speech-recognition errors (words that sound alike).
+- Remove filler words (um, uh, you know, like) and false starts, but keep the speaker's meaning and
+  wording otherwise.
+- Break the text into short paragraphs. Keep existing speaker labels ("Jane Doe:", "Speaker 1:"),
+  starting each change of speaker on a new line.
+- CORRECTIONS lists the house spelling of names and terms: always use the right-hand spelling.
+- Mark words you cannot repair with confidence as [inaudible] only if they are already unclear.
+Return JSON: {"text": str (the cleaned transcript part), "summary_of_changes": str (one short sentence)}""",
+    "transcript_revise": """You edit a transcript of a meeting, briefing, interview or program exactly as the
+editor's INSTRUCTION asks. Examples: label speakers, split into topics, convert to Q&A, remove small talk,
+translate, fix a name, or turn it into notes.
+Rules:
+- Do only what the INSTRUCTION asks. Leave everything else as it is.
+- Never invent statements, names, numbers or quotes. If the instruction needs information the transcript
+  does not contain, make the change you can and say what was missing in summary_of_changes.
+- CORRECTIONS lists the house spelling of names and terms: always use the right-hand spelling.
+- Return the whole edited text, not only the changed lines.
+Return JSON: {"text": str (the full edited text), "summary_of_changes": str (one short sentence)}""",
     "image_keywords": """Suggest stock-photo search queries for a news article illustration.
 Use generic visual concepts (places, objects, settings), never specific private people.
 Return JSON: {"queries": [str, str, str]}""",

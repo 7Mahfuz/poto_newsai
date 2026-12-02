@@ -1,7 +1,7 @@
 import { clsx } from 'clsx'
 import { ImageOff, LoaderCircle } from 'lucide-react'
 import { useState } from 'react'
-import type { ButtonHTMLAttributes, ImgHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
+import type { ButtonHTMLAttributes, ImgHTMLAttributes, InputHTMLAttributes, ReactNode, Ref, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
 import type { TipProp } from '../lib/tooltipModel'
 import type { ArticleStatus, Health } from '../lib/types'
 import { Tip } from './Tooltip'
@@ -86,11 +86,11 @@ export function Eyebrow({ children, className }: { children: ReactNode; classNam
 const inputBase =
   'w-full rounded-lg border border-line bg-panel px-3 text-sm text-ink placeholder:text-faint transition-colors focus:border-accent/60 focus:outline-none'
 
-export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
+export function Input(props: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) {
   return <input {...props} className={clsx(inputBase, 'h-10', props.className)} />
 }
 
-export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) {
   return <textarea {...props} className={clsx(inputBase, 'py-2.5 leading-relaxed', props.className)} />
 }
 

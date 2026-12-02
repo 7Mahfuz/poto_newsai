@@ -97,6 +97,8 @@ ROUTES: dict[str, Route] = {
     "image_keywords": Route(["gemini_web", "groq", "gemini"], "fast", 0.5),
     "headlines": Route(["gemini_web", "groq", "gemini"], "smart", 0.8),
     "polish": Route(["gemini_web", "gemini", "groq"], "smart", 0.4),
+    "transcript_polish": Route(["gemini_web", "gemini", "groq"], "smart", 0.2),
+    "transcript_revise": Route(["gemini_web", "gemini", "groq"], "smart", 0.4),
 }
 
 

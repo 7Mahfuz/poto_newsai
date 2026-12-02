@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Command } from 'cmdk'
-import { FileText, Layers, LayoutDashboard, Newspaper, Play, Rss, Settings } from 'lucide-react'
+import { FileText, Layers, LayoutDashboard, Mic, Newspaper, Play, Rss, ScrollText, Settings } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -11,6 +11,8 @@ const PAGES = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/queue', label: 'Review queue', icon: Newspaper },
   { to: '/stories', label: 'Stories', icon: Layers },
+  { to: '/write', label: 'From transcript', icon: ScrollText },
+  { to: '/record', label: 'Record & transcribe', icon: Mic },
   { to: '/sources', label: 'Sources', icon: Rss },
   { to: '/settings', label: 'Settings & prompts', icon: Settings },
 ]
