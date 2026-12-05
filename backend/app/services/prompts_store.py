@@ -134,6 +134,26 @@ Rules:
 - CORRECTIONS lists the house spelling of names and terms: always use the right-hand spelling.
 - Return the whole edited text, not only the changed lines.
 Return JSON: {"text": str (the full edited text), "summary_of_changes": str (one short sentence)}""",
+    "opportunity_extract": """You read a web page or news item for Potomac24, a news outlet for entrepreneurs, startups,
+small businesses, nonprofits and researchers in Maryland, Washington DC, Virginia and Pennsylvania.
+Decide whether it describes ONE specific opportunity that people can still apply to or enter:
+- "funding": a grant, loan, investment fund, award, accelerator that gives money, or a call for applications
+  that gives money.
+- "pitch": a pitch competition, startup competition, demo day or business-plan contest with prizes or investors.
+NOT an opportunity: a story that only reports past winners or a closed round, general economic news, or a
+company announcing money it raised.
+Rules:
+- Use only facts in the TEXT and LINKS. Never guess an amount, a date, a link or who can apply: use null.
+- Dates as YYYY-MM-DD. If the year is missing, use the next such date on or after TODAY.
+- apply_url: the application, registration or submission link from LINKS (or the TEXT), else null.
+- region: the codes from MD, DC, VA, PA where it is held or who may apply, comma separated; "National" if
+  open nationwide; null if unknown.
+- summary: one or two plain sentences: what it is and who it is for.
+- details: what winners or applicants get and how it works, at most 4 short sentences.
+Return JSON: {"is_opportunity": bool, "kind": "funding"|"pitch"|null, "reason": str (one short sentence),
+"title": str, "organizer": str|null, "summary": str|null, "details": str|null, "eligibility": str|null,
+"amount": str|null (as written, e.g. "Up to $100,000"), "deadline": str|null, "event_date": str|null,
+"location": str|null, "region": str|null, "apply_url": str|null}""",
     "image_keywords": """Suggest stock-photo search queries for a news article illustration.
 Use generic visual concepts (places, objects, settings), never specific private people.
 Return JSON: {"queries": [str, str, str]}""",

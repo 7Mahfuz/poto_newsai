@@ -5,7 +5,13 @@ import type {
   ArticleList,
   ComposePickedInput,
   DraftJob,
+  DiscoverResult,
   Cluster,
+  Opportunity,
+  OpportunityInput,
+  OpportunityKind,
+  OpportunityList,
+  OpportunityPreview,
   Correction,
   Dashboard,
   Prompt,
@@ -132,6 +138,17 @@ export const api = {
 
   uploadImage: (filename: string, data_base64: string) =>
     request<UploadedImage>('/api/uploads', { method: 'POST', body: json({ filename, data_base64 }) }),
+
+  opportunities: (kind: OpportunityKind) => request<OpportunityList>(`/api/opportunities${qs({ kind })}`),
+  previewOpportunity: (url: string, kind: OpportunityKind) =>
+    request<OpportunityPreview>('/api/opportunities/preview', { method: 'POST', body: json({ url, kind }) }),
+  createOpportunity: (body: OpportunityInput) =>
+    request<Opportunity>('/api/opportunities', { method: 'POST', body: json(body) }),
+  updateOpportunity: (id: number, body: Partial<OpportunityInput>) =>
+    request<Opportunity>(`/api/opportunities/${id}`, { method: 'PATCH', body: json(body) }),
+  deleteOpportunity: (id: number) => request<void>(`/api/opportunities/${id}`, { method: 'DELETE' }),
+  discoverOpportunities: (kind: OpportunityKind) =>
+    request<DiscoverResult>('/api/opportunities/discover', { method: 'POST', body: json({ kind }) }),
   transcriptFromDocx: (filename: string, data_base64: string) =>
     request<{ text: string }>('/api/transcripts/text', { method: 'POST', body: json({ filename, data_base64 }) }),
   draftFromTranscript: (body: TranscriptDraftInput) =>

@@ -1,9 +1,10 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -208,6 +209,36 @@ class DraftJob(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Opportunity(Base):
+    """A regional funding program or pitch competition people can apply to (Funding / Pitch competitions pages).
+
+    Found from a pasted link, by a search of news and collected articles, or typed in by an editor. Nothing
+    is "live" until an editor approves it."""
+
+    __tablename__ = "opportunities"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), index=True)  # funding | pitch
+    status: Mapped[str] = mapped_column(String(20), default="review", index=True)  # review | approved | hidden
+    title: Mapped[str] = mapped_column(String(300))
+    organizer: Mapped[str | None] = mapped_column(String(200))
+    summary: Mapped[str | None] = mapped_column(Text)
+    details: Mapped[str | None] = mapped_column(Text)
+    eligibility: Mapped[str | None] = mapped_column(Text)
+    amount: Mapped[str | None] = mapped_column(String(120))  # as written: "Up to $100,000", "$10,000 first prize"
+    deadline: Mapped[date | None] = mapped_column(Date, index=True)
+    event_date: Mapped[date | None] = mapped_column(Date)  # pitch day / demo day
+    location: Mapped[str | None] = mapped_column(String(200))
+    region: Mapped[str | None] = mapped_column(String(40))  # "MD, DC" | "National"
+    apply_url: Mapped[str | None] = mapped_column(String(1500))
+    source_url: Mapped[str | None] = mapped_column(String(1500), unique=True)  # the page it was found on
+    image_url: Mapped[str | None] = mapped_column(String(1500))
+    image_credit: Mapped[str | None] = mapped_column(String(300))
+    found_via: Mapped[str] = mapped_column(String(20), default="manual")  # link | search | manual
+    ai_model: Mapped[str | None] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class Recording(Base):

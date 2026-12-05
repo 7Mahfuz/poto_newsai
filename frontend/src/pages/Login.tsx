@@ -1,13 +1,11 @@
 import { useMutation } from '@tanstack/react-query'
 import { motion } from 'motion/react'
 import { useState } from 'react'
+import { BrandLogo } from '../components/BrandLogo'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { Button, Field, Input } from '../components/ui'
 import { api, auth } from '../lib/api'
-
-const WIRE = [
-  'NPR', 'CBS NEWS', 'NBC NEWS', 'ABC NEWS', 'NASA', 'PBS NEWSHOUR', 'SEC', 'NOAA', 'WHITE HOUSE', 'NYT',
-]
+import { WIRE_SOURCES as WIRE } from '../lib/wire'
 
 export function Login({ onLogin }: { onLogin: () => void }) {
   const [email, setEmail] = useState('')
@@ -38,9 +36,7 @@ export function Login({ onLogin }: { onLogin: () => void }) {
 
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} className="w-full max-w-sm">
         <div className="mb-8 text-center">
-          <div className="mx-auto grid size-12 place-items-center rounded-xl bg-accent text-on-accent">
-            <span className="display text-2xl font-extrabold">N</span>
-          </div>
+          <BrandLogo className="mx-auto h-14" />
           <h1 className="display mt-5 text-4xl font-bold">Editor's desk</h1>
           <p className="mt-2 text-sm text-muted">Sign in to review today's AI drafts.</p>
         </div>

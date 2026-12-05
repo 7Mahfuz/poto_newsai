@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   POLL_INTERVAL_MS,
+  PRESS_STEPS,
   STALL_POLL_INTERVAL_MS,
   STALL_THRESHOLD_MS,
   checkHealth,
   formatElapsed,
-  getIgnitionStage,
+  getPressStage,
   isWakeupPreview,
   nextPollDelayMs,
 } from '../src/components/wakeup/wakeupModel.ts'
@@ -26,35 +27,36 @@ test('formatElapsed formats whole seconds as MM:SS', () => {
   assert.equal(formatElapsed(65_000), '01:05')
 })
 
-test('getIgnitionStage progresses smoothly across hyperdrive cold-start phases', () => {
-  const s0 = getIgnitionStage(0, 'waking', false)
+test('getPressStage walks the newsroom steps across a cold start', () => {
+  const s0 = getPressStage(0, 'waking', false)
   assert.equal(s0.stage, 0)
-  assert.equal(s0.label, 'Priming thrusters')
-  assert.ok(s0.intensity >= 0.14 && s0.intensity <= 0.3)
+  assert.equal(s0.label, PRESS_STEPS[0])
+  assert.equal(s0.progress, 0)
 
-  const s1 = getIgnitionStage(6_000, 'waking', false)
+  const s1 = getPressStage(9_000, 'waking', false)
   assert.equal(s1.stage, 1)
-  assert.equal(s1.label, 'Igniting rear boosters')
-  assert.ok(s1.intensity > 0.3 && s1.intensity <= 0.56)
+  assert.equal(s1.label, 'Pulling sources')
+  assert.ok(Math.abs(s1.progress - 0.5) < 1e-9)
 
-  const s2 = getIgnitionStage(20_000, 'waking', false)
+  const s2 = getPressStage(20_000, 'waking', false)
   assert.equal(s2.stage, 2)
-  assert.equal(s2.label, 'Charging warp core')
-  assert.ok(s2.intensity > 0.56 && s2.intensity <= 0.82)
+  assert.equal(s2.label, 'Ranking stories')
+  assert.ok(s2.progress > 0 && s2.progress < 1)
 
-  const s3 = getIgnitionStage(45_000, 'waking', false)
+  const s3 = getPressStage(45_000, 'waking', false)
   assert.equal(s3.stage, 3)
-  assert.equal(s3.label, 'Holding burn — awaiting clearance')
-  assert.ok(s3.intensity >= 0.82 && s3.intensity <= 0.9)
+  assert.equal(s3.label, 'Setting the page')
+  assert.ok(s3.progress > 0 && s3.progress < 0.9)
+  // Last step never claims completion while still waiting.
+  assert.ok(getPressStage(10 * 60_000, 'waking', false).progress <= 0.9)
 
-  const stalled = getIgnitionStage(95_000, 'waking', true)
+  const stalled = getPressStage(95_000, 'waking', true)
   assert.equal(stalled.stage, 3)
-  assert.equal(stalled.intensity, 0.58)
+  assert.equal(stalled.label, 'Holding the front page')
 
-  const ignited = getIgnitionStage(12_000, 'ignited', false)
-  assert.equal(ignited.stage, 4)
-  assert.equal(ignited.label, 'Hyperdrive engaged — jumping to desk')
-  assert.equal(ignited.intensity, 1)
+  const printed = getPressStage(12_000, 'ignited', false)
+  assert.equal(printed.stage, 4)
+  assert.equal(printed.progress, 1)
 })
 
 test('nextPollDelayMs backs off gently after stall threshold', () => {

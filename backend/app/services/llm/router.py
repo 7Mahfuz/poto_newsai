@@ -99,6 +99,7 @@ ROUTES: dict[str, Route] = {
     "polish": Route(["gemini_web", "gemini", "groq"], "smart", 0.4),
     "transcript_polish": Route(["gemini_web", "gemini", "groq"], "smart", 0.2),
     "transcript_revise": Route(["gemini_web", "gemini", "groq"], "smart", 0.4),
+    "opportunity_extract": Route(["gemini_web", "groq", "gemini"], "fast", 0.1),
 }
 
 

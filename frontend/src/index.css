@@ -35,6 +35,10 @@
   --src-4: #b5487a;
   --src-5: #a86a12;
 
+  /* Potomac24 brand (from the wordmark) */
+  --c-p24-navy: #003063;
+  --c-p24-red: #e60000;
+
   --grid-line: rgb(31 30 29 / 0.03);
   --glow: rgb(193 95 60 / 0.08);
   color-scheme: light;
@@ -64,6 +68,9 @@
   --src-4: #e58fb7;
   --src-5: #e2b05a;
 
+  --c-p24-navy: #9dbbe6;
+  --c-p24-red: #ff5448;
+
   --grid-line: rgb(244 243 238 / 0.035);
   --glow: rgb(217 119 87 / 0.07);
   color-scheme: dark;
@@ -85,6 +92,8 @@
   --color-success: var(--c-success);
   --color-danger: var(--c-danger);
   --color-info: var(--c-info);
+  --color-p24-navy: var(--c-p24-navy);
+  --color-p24-red: var(--c-p24-red);
 }
 
 @theme {
@@ -97,6 +106,13 @@
   @keyframes pulse-dot {
     0%, 100% { opacity: 1; transform: scale(1); }
     50% { opacity: 0.35; transform: scale(0.8); }
+  }
+
+  /* A soft light sweep across a placeholder or progress segment. */
+  --animate-sheen: sheen 2.2s ease-in-out infinite;
+  @keyframes sheen {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(100%); }
   }
 
   --animate-dialog-in: dialog-in 160ms ease-out;

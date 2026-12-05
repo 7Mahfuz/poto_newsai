@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api } from '../lib/api'
 import {
@@ -11,11 +11,7 @@ import {
   nextPollDelayMs,
 } from './wakeup/wakeupModel'
 import type { WakePhase } from './wakeup/wakeupModel'
-
-// Lazy-loaded so warm visits (<500ms) never download Three.js.
-const WakeupHyperdrive = lazy(() =>
-  import('./wakeup/WakeupHyperdrive').then((m) => ({ default: m.WakeupHyperdrive })),
-)
+import { WakeupPress } from './wakeup/WakeupPress'
 
 export function ServerWakeGate({ children }: { children: ReactNode }) {
   const [preview] = useState(() =>
@@ -150,29 +146,14 @@ export function ServerWakeGate({ children }: { children: ReactNode }) {
   if (phase === 'probing') return <div className="fixed inset-0 bg-canvas" aria-busy="true" />
 
   return (
-    <Suspense fallback={<ChunkLoadingFallback />}>
-      <WakeupHyperdrive
-        phase={phase}
-        elapsedMs={elapsedMs}
-        stalled={elapsedMs >= STALL_THRESHOLD_MS}
-        checkingNow={checkingNow}
-        preview={preview}
-        onRetry={() => void handleRetry()}
-        onSkipPreview={handleSkipPreview}
-      />
-    </Suspense>
-  )
-}
-
-function ChunkLoadingFallback() {
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-end justify-center bg-[#060913] p-5 text-[#f4f3ee] sm:p-8">
-      <div className="w-full max-w-md rounded-2xl border border-[#7fb2e5]/25 bg-[#111623]/80 p-4 backdrop-blur-md sm:p-5">
-        <div className="flex items-center gap-2.5">
-          <span className="size-2.5 animate-pulse-dot rounded-full bg-[#7fb2e5]" />
-          <span className="display text-lg font-semibold">Spooling hyperdrive…</span>
-        </div>
-      </div>
-    </div>
+    <WakeupPress
+      phase={phase}
+      elapsedMs={elapsedMs}
+      stalled={elapsedMs >= STALL_THRESHOLD_MS}
+      checkingNow={checkingNow}
+      preview={preview}
+      onRetry={() => void handleRetry()}
+      onSkipPreview={handleSkipPreview}
+    />
   )
 }

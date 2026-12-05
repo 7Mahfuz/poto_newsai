@@ -441,6 +441,77 @@ export interface ReadArticle {
 }
 
 /** A photo attached on the "From transcript" page (stored by the API, public URL). */
+// ---- Funding & pitch competitions ----
+
+export type OpportunityKind = 'funding' | 'pitch'
+/** review = waiting for an editor · approved = live · hidden = not shown */
+export type OpportunityStatus = 'review' | 'approved' | 'hidden'
+
+export interface OpportunityFields {
+  title: string
+  organizer: string | null
+  summary: string | null
+  details: string | null
+  eligibility: string | null
+  amount: string | null
+  /** YYYY-MM-DD */
+  deadline: string | null
+  /** YYYY-MM-DD: pitch day, demo day or info session */
+  event_date: string | null
+  location: string | null
+  /** "MD, DC" or "National" */
+  region: string | null
+  apply_url: string | null
+  source_url: string | null
+  image_url: string | null
+  image_credit: string | null
+}
+
+export interface Opportunity extends OpportunityFields {
+  id: number
+  kind: OpportunityKind
+  status: OpportunityStatus
+  found_via: 'link' | 'search' | 'manual'
+  /** The deadline, or for a competition without one, its event day. */
+  closes_on: string | null
+  is_closed: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface OpportunityList {
+  items: Opportunity[]
+  counts: Record<OpportunityStatus, number>
+}
+
+export interface OpportunityInput extends OpportunityFields {
+  kind: OpportunityKind
+  status: OpportunityStatus
+  found_via: 'link' | 'manual'
+  ai_model?: string | null
+}
+
+export interface OpportunityPreview extends OpportunityFields {
+  kind: OpportunityKind
+  source_url: string
+  is_opportunity: boolean
+  reason: string | null
+  ai_model: string | null
+  apply_links: { text: string; url: string }[]
+  already_saved_id: number | null
+}
+
+export interface DiscoverResult {
+  kind: OpportunityKind
+  checked: number
+  added: Opportunity[]
+  not_opportunities: number
+  closed: number
+  already_known: number
+  waiting: number
+  errors: string[]
+}
+
 export interface UploadedImage {
   id: string
   url: string

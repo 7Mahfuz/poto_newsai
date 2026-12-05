@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, Mic, Newspaper, Rss, ScrollText, Search, Settings, X } from 'lucide-react'
-import { Suspense, useState } from 'react'
+import { HandCoins, Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, Mic, Newspaper, Rss, ScrollText, Search, Settings, Trophy, X } from 'lucide-react'
+import { Fragment, Suspense, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
 import { isActive, useDraftJobs } from '../lib/draftJobs'
 import { useRecorder } from '../lib/recorder'
+import { BrandLogo } from './BrandLogo'
 import { CommandPalette } from './CommandPalette'
 import { DraftJobsWatcher, WritingPill } from './DraftJobs'
 import { ErrorBoundary } from './ErrorBoundary'
@@ -13,7 +14,7 @@ import { Skeleton } from './ui'
 import { ThemeToggle } from './ThemeToggle'
 import { Tip } from './Tooltip'
 
-const NAV = [
+const NAV: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true, desc: 'Editorial overview, pipeline status, and 24-hour intake.' },
   { to: '/queue', label: 'Review queue', icon: Newspaper, badge: 'draft' as const, desc: 'AI-written drafts waiting for your review and sign-off.' },
   { to: '/stories', label: 'Stories', icon: Layers, desc: 'Multi-outlet story clusters and cross-source composition.' },
@@ -21,8 +22,24 @@ const NAV = [
   { to: '/record', label: 'Record & transcribe', icon: Mic, live: true, desc: 'Record or upload audio, get a clean transcript, polish it with AI and save it.' },
   { to: '/sources', label: 'Sources', icon: Rss, end: true, desc: 'Manage followed feeds and scan public US news wires.' },
   { to: '/sources/potomac24', label: 'Potomac24 news', icon: ListChecks, desc: 'Scan Potomac24 organizations and inspect feed coverage.' },
-  { to: '/settings', label: 'Settings', icon: Settings, desc: 'Edit versioned AI prompts and check API connections.' },
+  { to: '/funding', label: 'Funding', icon: HandCoins, section: 'community', desc: 'Grants, loans and investment programs in MD, DC, VA and PA, with apply links.' },
+  { to: '/pitch-competitions', label: 'Pitch competitions', icon: Trophy, section: 'community', desc: 'Pitch competitions, demo days and startup contests in the region, with prizes and how to enter.' },
+  { to: '/settings', label: 'Settings', icon: Settings, section: 'setup', desc: 'Edit versioned AI prompts and check API connections.' },
 ]
+
+type NavItem = {
+  to: string
+  label: string
+  icon: typeof Settings
+  desc: string
+  end?: boolean
+  badge?: 'draft'
+  live?: boolean
+  /** Menu group; items without one belong to the newsroom group at the top. */
+  section?: 'community' | 'setup'
+}
+
+const SECTION_TITLE: Record<NonNullable<NavItem['section']>, string | null> = { community: 'Community', setup: null }
 
 export function Layout({ onLogout }: { onLogout: () => void }) {
   const [palette, setPalette] = useState(false)
@@ -35,7 +52,7 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
   const micLive = recorder.status === 'recording' || recorder.status === 'paused'
   const micBusy = recorder.parts.some((p) => p.status === 'waiting' || p.status === 'transcribing')
 
-  const navTipDesc = (item: (typeof NAV)[number]) => {
+  const navTipDesc = (item: NavItem) => {
     if (item.live && micLive) return `${item.desc} (${recorder.status === 'paused' ? 'recording paused' : 'recording now'})`
     if (item.live && micBusy) return `${item.desc} (transcribing the recording)`
     if (!item.badge || (writing === 0 && drafts === 0)) return item.desc
@@ -47,8 +64,16 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
 
   const nav = (
     <nav className="flex flex-1 flex-col gap-1">
-      {NAV.map((item) => (
-        <Tip key={item.to} tip={{ title: item.label, description: navTipDesc(item), side: 'right' }}>
+      {NAV.map((item, i) => (
+        <Fragment key={item.to}>
+        {item.section && item.section !== NAV[i - 1]?.section && (
+          SECTION_TITLE[item.section] ? (
+            <div className="mt-5 mb-1 px-3 font-mono text-[10px] uppercase tracking-[0.18em] text-faint">{SECTION_TITLE[item.section]}</div>
+          ) : (
+            <div className="mx-3 my-3 border-t border-line-soft" />
+          )
+        )}
+        <Tip tip={{ title: item.label, description: navTipDesc(item), side: 'right' }}>
           <NavLink
             to={item.to}
             end={item.end}
@@ -88,6 +113,7 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
             )}
           </NavLink>
         </Tip>
+        </Fragment>
       ))}
     </nav>
   )
@@ -169,16 +195,10 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
 
 function Brand({ compact }: { compact?: boolean }) {
   return (
-    <div className="flex items-center gap-2.5 px-2">
-      <div className="relative grid size-8 place-items-center rounded-lg bg-accent text-on-accent">
-        <span className="display text-lg font-extrabold leading-none">N</span>
-        <span className="absolute -right-1 -top-1 size-2.5 rounded-full border-2 border-canvas bg-info" />
-      </div>
+    <div className="px-2">
+      <BrandLogo className={compact ? 'h-6' : 'h-9'} />
       {!compact && (
-        <div className="leading-tight">
-          <div className="display text-[17px] font-bold">NewsAI</div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-faint">Editor's desk</div>
-        </div>
+        <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-faint">NewsAI · Editor's desk</div>
       )}
     </div>
   )
