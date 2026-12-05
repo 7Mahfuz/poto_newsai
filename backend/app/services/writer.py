@@ -81,6 +81,15 @@ def _pick_sources(cluster: StoryCluster) -> list[RawArticle]:
     return sorted(by_outlet.values(), key=lambda a: len(a.text or ""), reverse=True)[:MAX_SOURCES]
 
 
+# Some providers auto-link a URL that is already a link target: "[text]([https://a.org](https://a.org)https://a.org/x)".
+_NESTED_LINK_TARGET = re.compile(r"\]\(\[[^\]]*\]\([^)\s]*\)(https?://[^\s)]+)\)")
+
+
+def repair_links(body_md: str) -> str:
+    """Undo provider auto-linking that breaks markdown links (the real URL is the last one in the target)."""
+    return _NESTED_LINK_TARGET.sub(r"](\1)", body_md)
+
+
 def _clean_article(data: dict, valid_ids: set[int]) -> dict:
     fact_map = []
     for item in data.get("fact_map") or []:
@@ -90,7 +99,7 @@ def _clean_article(data: dict, valid_ids: set[int]) -> dict:
     return {
         "headline": str(data.get("headline") or "Untitled").strip()[:480],
         "dek": data.get("dek"),
-        "body_md": str(data.get("body_md") or "").strip(),
+        "body_md": repair_links(str(data.get("body_md") or "").strip()),
         "summary": data.get("summary"),
         "key_points": [str(k) for k in (data.get("key_points") or [])][:6],
         "category": normalize_category(data.get("category")),

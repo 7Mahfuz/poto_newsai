@@ -34,6 +34,10 @@ The new menus get their own group in the sidebar, **Community**, so the existing
 - **Find new**: checks up to 10 new links each time (about 30–60 seconds). What it finds waits in **To review**. Press **Approve** for real ones and **Hide** for the rest. Hidden and deleted links are never suggested again. If it says "more are waiting", press it again.
 - The **Live / To review / Hidden** tabs, search, *Hide closed* and **CSV** (a spreadsheet of what's on screen).
 - The AI instructions can be edited under Settings → Prompts → *Funding & pitch reader*.
+- **Write story** (on a Live card): the AI writes a news story from that card and it lands in the **Review queue** as a draft. Tick the box on several Live cards to write one **roundup** instead ("two Maryland startup deadlines this month"), soonest deadline first. It runs in the background (about a minute); the Review queue shows progress. A card with a story shows a link to it.
+  - Only **Live, still-open** cards can be used, so a story only uses details an editor checked and never sends readers to a closed program.
+  - The story uses only what is on the card (no new AI reading of the page), then goes through the usual wording and fact checks. A picture you uploaded to the card is used first; a picture from the program's page is offered but not chosen automatically.
+  - The writer's instructions are under Settings → Prompts → *Funding & pitch story writer*.
 
 **What testing showed:** the AI is strict. In a live search of 10 news links it kept 0–2 and threw out winner announcements and general news. Expect "Add from a link" with real program pages to be the main way in, and "Find new" to catch extras.
 
@@ -130,4 +134,5 @@ Note: the app marks a story "Published", but doesn't send it to the website yet.
 
 ## Progress log
 
+- **5 Dec 2026 (later):** **Write story** from Funding / Pitch cards → Review queue (one card = a story, several = a roundup). Tried with the live AI on a test database: both drafts passed the fact check, 0.97–0.99 originality. Also fixed AI-mangled apply links in all drafts. Backend 187 tests passed; frontend type check, lint, 17 tests and build clean. The new buttons have not been clicked through in a browser yet. Not committed or deployed.
 - **5 Dec 2026:** plan written. Built 1 + 2 (Funding, Pitch competitions), with a new **Community** menu group. Checks: backend 177 tests passed; frontend type check, lint, 17 tests and build clean. Tried in a browser against a local test database, with the live AI and live web pages. Not committed or deployed yet. Next: 7 (Archive).

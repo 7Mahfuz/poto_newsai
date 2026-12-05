@@ -20,6 +20,7 @@ const PROMPT_INFO: Record<string, { title: string; desc: string }> = {
   transcript_revise: { title: 'Transcript edits', desc: 'Makes the change an editor asks for in their own words on the Record & transcribe page.' },
   image_keywords: { title: 'Image search', desc: 'Suggests stock-photo searches for the story.' },
   opportunity_extract: { title: 'Funding & pitch reader', desc: 'Reads a page or news item and fills in a funding program or pitch competition: amount, deadline, who can apply, apply link. Never guesses.' },
+  opportunity_writer: { title: 'Funding & pitch story writer', desc: 'Writes a story (or a roundup) from Live cards on the Funding and Pitch competitions pages, using only the card details.' },
   headlines: { title: 'Headline ideas', desc: 'Suggests five alternative headlines on the Review page.' },
   polish: { title: 'Quick edits', desc: 'Shortens, lengthens, simplifies or formalizes a draft on the Review page, keeping every fact.' },
   update_writer: { title: 'Story update writer', desc: 'Writes the updated version of a published story when new articles about it arrive.' },

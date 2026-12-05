@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.db import SessionLocal
 from app.models import DraftJob
 from app.services.llm.router import LLMError
+from app.services.opportunity_story import StoryError, draft_from_cards
 from app.services.picked import Pick, store_picks
 from app.services.writer import generate_from_sources, style_note_for
 
@@ -34,9 +35,9 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def create(db: Session, request: dict) -> DraftJob:
-    items = request["items"]
-    title = items[0]["title"] if items else "Story"
+def create(db: Session, request: dict, title: str | None = None) -> DraftJob:
+    items = request.get("items") or []
+    title = title or (items[0]["title"] if items else "Story")
     job = DraftJob(title=title[:800], status="queued", request=request, used=0, dismissed=False)
     db.add(job)
     db.commit()
@@ -67,6 +68,9 @@ def run(job_id: int) -> None:
         db.commit()
         try:
             req = job.request
+            if req.get("opportunity_ids"):
+                _run_cards(db, job_id, req)
+                return
             picks = [
                 Pick(
                     url=i["url"], title=i["title"], outlet=i["outlet"], feed_url=i.get("feed_url"),
@@ -98,6 +102,23 @@ def run(job_id: int) -> None:
             log.exception("Draft job %s failed", job_id)
             db.rollback()
             _fail(db, db.get(DraftJob, job_id), f"Something went wrong: {type(e).__name__}: {e}"[:500])
+
+
+def _run_cards(db: Session, job_id: int, req: dict) -> None:
+    """A story from Funding / Pitch competition cards: nothing to download, straight to writing."""
+    job = db.get(DraftJob, job_id)
+    job.used, job.step = len(req["opportunity_ids"]), "writing"
+    db.commit()
+    try:
+        gen = draft_from_cards(db, req["opportunity_ids"], style_note=style_note_for(req.get("tone", "neutral"), req.get("note")))
+    except StoryError as e:  # a card was deleted, hidden or closed since the job was queued
+        db.rollback()
+        _fail(db, db.get(DraftJob, job_id), str(e))
+        return
+    job = db.get(DraftJob, job_id)
+    job.status, job.step, job.finished_at = "done", None, _now()
+    job.article_id, job.headline = gen.id, gen.headline[:500]
+    db.commit()
 
 
 def _fail(db: Session, job: DraftJob, error: str) -> None:

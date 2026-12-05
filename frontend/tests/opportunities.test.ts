@@ -17,7 +17,7 @@ const o = (over: Partial<Opportunity>): Opportunity => ({
   id: 1, kind: 'funding', status: 'approved', found_via: 'manual', title: 'Builder Fund',
   organizer: null, summary: null, details: null, eligibility: null, amount: null, deadline: null, event_date: null,
   location: null, region: null, apply_url: null, source_url: null, image_url: null, image_credit: null,
-  closes_on: null, is_closed: false, created_at: '', updated_at: '',
+  closes_on: null, is_closed: false, stories: [], created_at: '', updated_at: '',
   ...over,
 })
 

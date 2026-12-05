@@ -175,7 +175,11 @@ def compose_story(body: ComposeIn, db: Session = Depends(get_db)):
 
 
 def _job_out(job: DraftJob) -> DraftJobOut:
-    return DraftJobOut.model_validate(job).model_copy(update={"picked": len(job.request.get("items", []))})
+    req = job.request
+    cards = req.get("opportunity_ids") or []
+    return DraftJobOut.model_validate(job).model_copy(
+        update={"picked": len(cards) or len(req.get("items", [])), "origin": "cards" if cards else "picks"}
+    )
 
 
 @router.post("/stories/compose-picked", response_model=DraftJobOut, status_code=202)
@@ -214,7 +218,7 @@ def retry_draft_job(job_id: int, db: Session = Depends(get_db)):
     if old.status != "failed":
         raise HTTPException(409, "Only a failed job can be tried again")
     old.dismissed = True
-    return _job_out(draft_jobs.create(db, old.request))
+    return _job_out(draft_jobs.create(db, old.request, title=old.title))
 
 
 @router.post("/draft-jobs/{job_id}/dismiss", status_code=204)

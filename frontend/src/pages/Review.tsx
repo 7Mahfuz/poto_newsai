@@ -35,8 +35,10 @@ import { alpha, inkFor } from '../lib/ink'
 import { DEFAULT_OVERLAP_THRESHOLD, reviewRisks } from '../lib/types'
 import type { ArticleDetail, HeadlineIdea, ImageCandidate, PolishAction, RawArticleDetail, ReviewAction, ReviewRisk } from '../lib/types'
 
-/** Parts of a transcript pasted on the From transcript page: no web page to link to. */
+/** Parts of a transcript pasted on the From transcript page, or Funding / Pitch cards: no web page to link to. */
 const isSubmitted = (s: { url: string }) => s.url.startsWith('internal://')
+/** A Funding / Pitch competition card the story was written from. */
+const isCard = (s: { url: string }) => s.url.startsWith('internal://opportunities/')
 
 export function Review() {
   const id = Number(useParams().id)
@@ -301,7 +303,9 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
                   <Markdown>{article.body_md}</Markdown>
                 </div>
                 <p className="mt-8 border-t border-line-soft pt-4 text-sm text-faint">
-                  {article.sources.length > 0 && article.sources.every(isSubmitted)
+                  {article.sources.length > 0 && article.sources.every(isCard)
+                    ? 'Based on Funding and Pitch competition cards checked by the newsroom.'
+                    : article.sources.length > 0 && article.sources.every(isSubmitted)
                     ? 'Based on a transcript submitted to the newsroom.'
                     : `Based on reporting from ${[...new Set(article.sources.map((s) => s.source.name))].join(', ')}.`}
                 </p>
@@ -451,7 +455,11 @@ function SourceCard({
           </a>
         )}
         <div className="mt-2 flex items-center justify-between font-mono text-[10px] text-faint">
-          <span>{isSubmitted(source) ? (source.author ? `transcript · ${source.author}` : 'submitted transcript') : host(source.url)}</span>
+          <span>
+            {isCard(source)
+              ? source.author ? `card · ${source.author}` : 'Funding / Pitch card'
+              : isSubmitted(source) ? (source.author ? `transcript · ${source.author}` : 'submitted transcript') : host(source.url)}
+          </span>
           {overlap && (
             <span className={clsx(overlap.overlap > threshold ? 'text-danger' : overlap.overlap > threshold / 2 ? 'text-accent' : 'text-success')}>
               {pct(overlap.overlap)} wording overlap

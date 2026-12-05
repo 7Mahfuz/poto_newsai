@@ -22,6 +22,7 @@ from app.schemas import (
 from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
 from app.services import editorial, images, pdf_export
+from app.services.opportunity_story import is_card_source, regenerate_note
 from app.services.writer import (
     fact_check,
     generate_for_cluster,
@@ -163,7 +164,12 @@ def regenerate_article(article_id: int, body: RegenerateIn, db: Session = Depend
             if not sources:
                 raise HTTPException(409, "The source articles for this draft no longer exist, so it can't be rewritten.")
             extra = {}
-            if all(s.status == "manual" for s in sources):
+            if all(is_card_source(s.url) for s in sources):
+                # Written from Funding / Pitch competition cards: same writer, and the card pictures again.
+                photos = [c for c in a.image_candidates or [] if c.get("provider") in ("upload", "listing")]
+                extra = {"writer_prompt": "opportunity_writer", "provided_images": photos}
+                note = regenerate_note(db, sources, note)
+            elif all(s.status == "manual" for s in sources):
                 # Written from a submitted transcript: keep its writer prompt and the editor's own photos.
                 photos = [c for c in a.image_candidates or [] if c.get("provider") == "upload"]
                 extra = {"writer_prompt": "transcript_writer", "provided_images": photos}

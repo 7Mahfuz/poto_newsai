@@ -12,6 +12,7 @@ import type {
   OpportunityKind,
   OpportunityList,
   OpportunityPreview,
+  WriteStoryInput,
   Correction,
   Dashboard,
   Prompt,
@@ -149,6 +150,8 @@ export const api = {
   deleteOpportunity: (id: number) => request<void>(`/api/opportunities/${id}`, { method: 'DELETE' }),
   discoverOpportunities: (kind: OpportunityKind) =>
     request<DiscoverResult>('/api/opportunities/discover', { method: 'POST', body: json({ kind }) }),
+  writeOpportunityStory: (body: WriteStoryInput) =>
+    request<DraftJob>('/api/opportunities/write-story', { method: 'POST', body: json(body) }),
   transcriptFromDocx: (filename: string, data_base64: string) =>
     request<{ text: string }>('/api/transcripts/text', { method: 'POST', body: json({ filename, data_base64 }) }),
   draftFromTranscript: (body: TranscriptDraftInput) =>

@@ -337,7 +337,7 @@ def collected_candidates(db: Session, kind: str, now: datetime | None = None) ->
     since = (now or datetime.now(timezone.utc)) - timedelta(days=COLLECTED_DAYS)
     rows = db.execute(
         select(RawArticle.url, RawArticle.title, RawArticle.feed_summary, RawArticle.text, RawArticle.image_url)
-        .where(RawArticle.fetched_at >= since)
+        .where(RawArticle.fetched_at >= since, RawArticle.status != "manual")  # not transcripts or our own cards
         .order_by(RawArticle.fetched_at.desc())
         .limit(3000)
     ).all()

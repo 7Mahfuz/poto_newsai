@@ -419,8 +419,10 @@ export interface DraftJob {
   headline: string | null
   /** Articles read in full and used. */
   used: number
-  /** Articles picked. */
+  /** Articles (or Funding / Pitch competition cards) picked. */
   picked: number
+  /** picks = articles from a scan · cards = Funding / Pitch competition cards */
+  origin: 'picks' | 'cards'
   skipped: { url: string; title: string; reason: string }[] | null
   error: string | null
   created_at: string
@@ -475,8 +477,17 @@ export interface Opportunity extends OpportunityFields {
   /** The deadline, or for a competition without one, its event day. */
   closes_on: string | null
   is_closed: boolean
+  /** News drafts already written from this card, newest first. */
+  stories: { id: number; headline: string; status: ArticleStatus }[]
   created_at: string
   updated_at: string
+}
+
+/** Write a news draft from Live cards: one card makes a story, several make a roundup. */
+export interface WriteStoryInput {
+  ids: number[]
+  tone: Tone
+  note?: string
 }
 
 export interface OpportunityList {

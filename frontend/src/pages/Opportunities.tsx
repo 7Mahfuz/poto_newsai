@@ -1,13 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
 import {
-  ArrowUpRight, CalendarClock, Check, Download, EyeOff, HandCoins, Link2, MapPin, PencilLine, Plus, RotateCcw, Search, Sparkles, Trophy,
+  ArrowUpRight, CalendarClock, Check, Download, EyeOff, FilePenLine, HandCoins, Link2, MapPin, PencilLine, Plus, RotateCcw, Search, Sparkles, Trophy,
 } from 'lucide-react'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Tip } from '../components/Tooltip'
-import { Button, Card, Empty, Input, PageHeader, SafeImg, Skeleton, Toggle } from '../components/ui'
+import { Button, Card, Empty, Input, PageHeader, SafeImg, Skeleton, StatusPill, Toggle } from '../components/ui'
 import { api } from '../lib/api'
 import { host, plural } from '../lib/format'
 import { KIND_COPY, STATUS_COPY, STATUS_ORDER, deadlineLabel, formatDay, foundVia, opportunitiesCsv, startOfDay } from '../lib/opportunities'
@@ -15,6 +17,12 @@ import type { DeadlineTone } from '../lib/opportunities'
 import type { DiscoverResult, Opportunity, OpportunityKind, OpportunityStatus } from '../lib/types'
 import { OpportunityDialog } from './OpportunityDialog'
 import type { DialogState } from './OpportunityDialog'
+import { OpportunityStoryDialog } from './OpportunityStoryDialog'
+
+const MAX_STORY_CARDS = 8
+
+/** Only Live cards that are still open can be written up: the story uses checked details only. */
+const canWrite = (o: Opportunity) => o.status === 'approved' && !o.is_closed
 
 const KIND_ICON: Record<OpportunityKind, typeof HandCoins> = { funding: HandCoins, pitch: Trophy }
 
@@ -37,6 +45,8 @@ export function Opportunities({ kind }: { kind: OpportunityKind }) {
   const [hideClosed, setHideClosed] = useState(false)
   const [dialog, setDialog] = useState<DialogState | null>(null)
   const [lastSearch, setLastSearch] = useState<DiscoverResult | null>(null)
+  const [picked, setPicked] = useState<Set<number>>(() => new Set())
+  const [storyIds, setStoryIds] = useState<number[] | null>(null)
 
   const list = useQuery({ queryKey: ['opportunities', kind], queryFn: () => api.opportunities(kind) })
   const refresh = () => qc.invalidateQueries({ queryKey: ['opportunities'] })
@@ -74,6 +84,21 @@ export function Opportunities({ kind }: { kind: OpportunityKind }) {
   })
 
   const all = list.data?.items ?? []
+  const byId = new Map(all.map((o) => [o.id, o]))
+  const pickedCards = [...picked].map((id) => byId.get(id)).filter((o): o is Opportunity => !!o && canWrite(o))
+  const storyCards = (storyIds ?? []).map((id) => byId.get(id)).filter((o): o is Opportunity => !!o)
+  const togglePick = (o: Opportunity) =>
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (next.has(o.id)) next.delete(o.id)
+      else if (next.size >= MAX_STORY_CARDS) toast.info(`A roundup can cover up to ${MAX_STORY_CARDS} cards`, { description: 'Untick one to add another.' })
+      else next.add(o.id)
+      return next
+    })
+  const showTab = (s: OpportunityStatus) => {
+    setTab(s)
+    setPicked(new Set())
+  }
   const q = query.trim().toLowerCase()
   const shown = all.filter(
     (o) =>
@@ -163,7 +188,7 @@ export function Opportunities({ kind }: { kind: OpportunityKind }) {
                 key={s}
                 role="tab"
                 aria-selected={activeTab === s}
-                onClick={() => setTab(s)}
+                onClick={() => showTab(s)}
                 className={clsx(
                   'flex h-9 items-center gap-2 rounded-lg px-3.5 text-sm transition-colors',
                   activeTab === s ? 'bg-panel font-medium text-ink shadow-sm' : 'text-muted hover:text-ink',
@@ -230,7 +255,7 @@ export function Opportunities({ kind }: { kind: OpportunityKind }) {
           query={q}
           hiddenClosed={hideClosed && all.some((o) => o.status === activeTab && o.is_closed)}
           waiting={counts.review}
-          onShowReview={() => setTab('review')}
+          onShowReview={() => showTab('review')}
           actions={
             <div className="flex flex-wrap justify-center gap-2">
               {findButton}
@@ -248,12 +273,37 @@ export function Opportunities({ kind }: { kind: OpportunityKind }) {
               busy={setStatus.isPending && setStatus.variables?.o.id === o.id}
               onStatus={(status) => setStatus.mutate({ o, status })}
               onEdit={() => setDialog({ mode: 'edit', item: o })}
+              picked={picked.has(o.id)}
+              onPick={() => togglePick(o)}
+              onWrite={() => setStoryIds([o.id])}
             />
           ))}
         </div>
       )}
 
       <OpportunityDialog kind={kind} state={dialog} onClose={() => setDialog(null)} onSaved={() => refresh()} />
+      {pickedCards.length > 0 && !storyIds && (
+        <StoryBar count={pickedCards.length} onClear={() => setPicked(new Set())} onWrite={() => setStoryIds(pickedCards.map((o) => o.id))} />
+      )}
+      {storyIds && storyCards.length > 0 && (
+        <OpportunityStoryDialog
+          cards={storyCards}
+          today={today}
+          onRemove={(o) => {
+            setStoryIds((ids) => (ids ?? []).filter((id) => id !== o.id))
+            setPicked((prev) => {
+              const next = new Set(prev)
+              next.delete(o.id)
+              return next
+            })
+          }}
+          onClose={() => setStoryIds(null)}
+          onStarted={() => {
+            setStoryIds(null)
+            setPicked(new Set())
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -300,24 +350,60 @@ function EmptyTab({
   return <Empty icon={<EyeOff className="size-6" />} title="Nothing hidden">Cards you hide end up here.</Empty>
 }
 
+/** Bottom bar while cards are ticked for a roundup. */
+function StoryBar({ count, onClear, onWrite }: { count: number; onClear: () => void; onWrite: () => void }) {
+  // Portalled so it sits at the bottom of the screen, not inside a card.
+  return createPortal(
+    <div className="fixed inset-x-0 bottom-0 z-30 flex justify-center px-4 pb-4">
+      <div className="flex w-full max-w-2xl flex-wrap items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 shadow-2xl motion-safe:animate-dialog-in">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">{plural(count, 'card')} picked</p>
+          <p className="text-xs text-faint">
+            {count === 1 ? 'Tick more cards to write one roundup story about all of them.' : `One story covering all of them. Up to ${MAX_STORY_CARDS} cards.`}
+          </p>
+        </div>
+        <Button size="sm" variant="ghost" onClick={onClear} tip={{ title: 'Clear', description: 'Untick all cards.' }}>
+          Clear
+        </Button>
+        <Button
+          size="sm"
+          variant="primary"
+          icon={<Sparkles className="size-3.5" />}
+          onClick={onWrite}
+          tip={{ title: count === 1 ? 'Write a story' : 'Write a roundup', description: 'Choose a style, then the AI writes a draft for the Review queue.', effect: 'ai' }}
+        >
+          {count === 1 ? 'Write story' : 'Write roundup'}
+        </Button>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
 function OpportunityCard({
   o,
   today,
   busy,
   onStatus,
   onEdit,
+  picked,
+  onPick,
+  onWrite,
 }: {
   o: Opportunity
   today: Date
   busy: boolean
   onStatus: (s: OpportunityStatus) => void
   onEdit: () => void
+  picked: boolean
+  onPick: () => void
+  onWrite: () => void
 }) {
   const Icon = KIND_ICON[o.kind]
   const due = deadlineLabel(o, today)
   const copy = KIND_COPY[o.kind]
   return (
-    <Card className={clsx('flex flex-col overflow-hidden', o.is_closed && 'opacity-75')}>
+    <Card className={clsx('flex flex-col overflow-hidden', o.is_closed && 'opacity-75', picked && 'ring-2 ring-accent')}>
       <div className="relative aspect-[16/9] bg-panel-2">
         {o.image_url ? (
           <SafeImg src={o.image_url} className="size-full object-cover" />
@@ -329,6 +415,13 @@ function OpportunityCard({
         <span className={clsx('absolute left-3 top-3 rounded-lg px-2.5 py-1 font-mono text-[11px] font-medium shadow-sm backdrop-blur', TONE_STYLE[due.tone])}>
           {due.text}
         </span>
+        {canWrite(o) && (
+          <Tip tip={{ title: picked ? 'Picked for a roundup' : 'Pick for a roundup', description: 'Tick several cards to write one story about all of them.' }}>
+            <label className="absolute right-3 top-3 flex size-8 cursor-pointer items-center justify-center rounded-lg bg-panel/90 shadow-sm backdrop-blur">
+              <input type="checkbox" checked={picked} onChange={onPick} aria-label={`Pick “${o.title}” for a roundup`} className="size-4 accent-[var(--c-accent)]" />
+            </label>
+          </Tip>
+        )}
       </div>
 
       <div className="flex flex-1 flex-col p-5">
@@ -392,6 +485,19 @@ function OpportunityCard({
               </Button>
             )}
             {o.status === 'approved' && (
+              <Button
+                size="sm"
+                variant="outline"
+                icon={<FilePenLine className="size-4" />}
+                disabled={!canWrite(o)}
+                disabledReason="It has closed, so a story would send readers to a closed program."
+                onClick={onWrite}
+                tip={{ title: 'Write story', description: 'The AI writes a news story from this card and puts it in the Review queue.', effect: 'ai' }}
+              >
+                Write story
+              </Button>
+            )}
+            {o.status === 'approved' && (
               <Button size="sm" variant="ghost" icon={<EyeOff className="size-4" />} disabled={busy} onClick={() => onStatus('hidden')} tip={{ title: 'Hide', description: 'Take it off the live list.' }}>
                 Hide
               </Button>
@@ -402,6 +508,18 @@ function OpportunityCard({
               </button>
             </Tip>
           </div>
+          {o.stories.length > 0 && (
+            <div className="mt-3 flex items-center gap-2 rounded-lg bg-panel-2/70 px-2.5 py-1.5 text-xs">
+              <FilePenLine className="size-3.5 shrink-0 text-accent" />
+              <Tip tip={{ title: 'Open the story', description: o.stories[0].headline }}>
+                <Link to={`/review/${o.stories[0].id}`} className="min-w-0 flex-1 truncate font-medium hover:text-accent">
+                  {o.stories[0].headline}
+                </Link>
+              </Tip>
+              <StatusPill status={o.stories[0].status} />
+              {o.stories.length > 1 && <span className="shrink-0 text-faint">+{o.stories.length - 1}</span>}
+            </div>
+          )}
           <div className="mt-3 flex items-center gap-1.5 border-t border-line-soft pt-3 text-xs text-faint">
             <span>{foundVia(o)}</span>
             {o.source_url && (

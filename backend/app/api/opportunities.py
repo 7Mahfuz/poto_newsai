@@ -1,4 +1,5 @@
-"""Funding programs and pitch competitions: list, add (from a link or by hand), edit, review, search."""
+"""Funding programs and pitch competitions: list, add (from a link or by hand), edit, review, search, and write
+a news draft (one card, or a roundup of several) that goes to the Review queue."""
 
 from datetime import date, datetime, timezone
 from typing import Literal
@@ -9,10 +10,14 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.stories import _job_out
 from app.auth import require_admin
 from app.db import get_db
 from app.models import Opportunity
+from app.schemas import DraftJobOut
+from app.services import draft_jobs
 from app.services import opportunities as svc
+from app.services import opportunity_story
 from app.services.fetch.http import is_public_http_url
 from app.services.llm.router import LLMError
 
@@ -94,6 +99,12 @@ class OpportunityPatch(BaseModel):
         return _url(v)
 
 
+class CardStory(BaseModel):
+    id: int
+    headline: str
+    status: str
+
+
 class OpportunityOut(BaseModel):
     id: int
     kind: str
@@ -115,6 +126,7 @@ class OpportunityOut(BaseModel):
     found_via: str
     closes_on: date | None
     is_closed: bool
+    stories: list[CardStory] = []  # drafts already written from this card, newest first
     created_at: datetime
     updated_at: datetime
 
@@ -170,6 +182,12 @@ class PreviewOut(BaseModel):
     already_saved_id: int | None = None
 
 
+class WriteStoryIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=opportunity_story.MAX_CARDS)
+    tone: Literal["neutral", "explanatory", "brief", "detailed"] = "neutral"
+    note: str | None = Field(None, max_length=500)
+
+
 class DiscoverIn(BaseModel):
     kind: Kind
 
@@ -185,10 +203,11 @@ class DiscoverOut(BaseModel):
     errors: list[str]
 
 
-def _out(o: Opportunity, today: date | None = None) -> dict:
+def _out(o: Opportunity, today: date | None = None, stories: list[dict] | None = None) -> dict:
     data = {c: getattr(o, c) for c in OpportunityOut.model_fields if hasattr(o, c)}
     data["closes_on"] = svc.closes_on(o)
     data["is_closed"] = svc.is_closed(o, today)
+    data["stories"] = stories or []
     return data
 
 
@@ -221,7 +240,8 @@ def list_opportunities(kind: Kind, db: Session = Depends(get_db)):
     for o in rows:
         counts[o.status] = counts.get(o.status, 0) + 1
     rows.sort(key=lambda o: _sort_key(o, today))
-    return {"items": [_out(o, today) for o in rows], "counts": counts}
+    stories = opportunity_story.stories_by_card(db, [o.id for o in rows])
+    return {"items": [_out(o, today, stories.get(o.id)) for o in rows], "counts": counts}
 
 
 @router.post("/preview", response_model=PreviewOut)
@@ -285,3 +305,18 @@ def discover(body: DiscoverIn, db: Session = Depends(get_db)):
         raise HTTPException(503, "The AI is busy or unavailable right now, so nothing was checked. Try again in a few minutes.") from e
     today = date.today()
     return {**result, "added": [_out(o, today) for o in result["added"]]}
+
+
+@router.post("/write-story", response_model=DraftJobOut, status_code=202)
+def write_story(body: WriteStoryIn, db: Session = Depends(get_db)):
+    """Start writing a news draft from Live cards: one card makes a story about it, several make a roundup.
+    Returns at once; the draft is written in the background and lands in the Review queue."""
+    try:
+        cards = opportunity_story.load_cards(db, body.ids)
+    except opportunity_story.StoryError as e:
+        raise HTTPException(422, str(e)) from e
+    title = cards[0].title if len(cards) == 1 else f"Roundup: {cards[0].title}"
+    job = draft_jobs.create(
+        db, {"opportunity_ids": [o.id for o in cards], "tone": body.tone, "note": (body.note or "").strip() or None}, title=title[:800]
+    )
+    return _job_out(job)
