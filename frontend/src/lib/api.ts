@@ -24,6 +24,9 @@ import type {
   SheetImportResult,
   SourceListOrg,
   HeadlineIdea,
+  MagazineOptions,
+  MagazinePostPage,
+  MagazineTaxonomy,
   PolishAction,
   Recording,
   RecordingOrigin,
@@ -94,7 +97,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   if (res.status === 204) return undefined as T
   const type = res.headers.get('content-type') ?? ''
-  if (type.includes('application/pdf')) return res.blob() as Promise<T>
+  if (type.includes('application/pdf') || type.includes('officedocument')) return res.blob() as Promise<T>
   return (type.includes('application/json') ? res.json() : res.text()) as Promise<T>
 }
 
@@ -139,6 +142,14 @@ export const api = {
 
   uploadImage: (filename: string, data_base64: string) =>
     request<UploadedImage>('/api/uploads', { method: 'POST', body: json({ filename, data_base64 }) }),
+
+  magazineTaxonomy: () => request<MagazineTaxonomy>('/api/magazine/taxonomy'),
+  magazinePosts: (params: { after?: string; before?: string; categories?: string; tags?: string; q?: string; page?: number; per_page?: number }) =>
+    request<MagazinePostPage>(`/api/magazine/posts${qs(params)}`),
+  magazineHtml: (body: MagazineOptions) =>
+    request<string>('/api/magazine/export?format=html', { method: 'POST', body: json(body) }),
+  magazineFile: (body: MagazineOptions, format: 'pdf' | 'docx') =>
+    request<Blob>(`/api/magazine/export?format=${format}`, { method: 'POST', body: json(body) }),
 
   opportunities: (kind: OpportunityKind) => request<OpportunityList>(`/api/opportunities${qs({ kind })}`),
   previewOpportunity: (url: string, kind: OpportunityKind) =>

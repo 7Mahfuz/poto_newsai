@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     # Public base URL of this API (e.g. https://newsai-api.onrender.com), used to build links to uploaded
     # photos. When empty it is taken from the request (X-Forwarded-Proto / Host).
     public_api_url: str = ""
+    # Magazine setup reads published stories from this WordPress REST API (the one the Potomac24 app uses).
+    # Point it at a mirror of the API if the site's firewall ever blocks this server.
+    magazine_wp_base: str = "https://potomac24.com/wp-json/wp/v2"
 
     # "Run now" via GitHub Actions (optional; otherwise runs inside the API process)
     github_token: str = ""

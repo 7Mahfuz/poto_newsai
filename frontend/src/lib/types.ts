@@ -575,3 +575,59 @@ export interface TranscriptEdit {
   model?: string | null
   corrections: AppliedCorrection[]
 }
+
+// --- Magazine setup -------------------------------------------------------------------------------------------
+
+export interface MagazineCategory {
+  id: number
+  name: string
+  parent: number
+  count: number
+  /** Editor's picks: a filter, never an article's section. */
+  special: boolean
+}
+
+export interface MagazineTag {
+  id: number
+  name: string
+  count: number
+}
+
+export interface MagazineTaxonomy {
+  categories: MagazineCategory[]
+  tags: MagazineTag[]
+}
+
+export interface MagazinePost {
+  id: number
+  title: string
+  excerpt: string
+  date: string | null
+  link: string
+  image: string | null
+  categories: number[]
+  tags: number[]
+  section: string
+  editors_pick: boolean
+}
+
+export interface MagazinePostPage {
+  items: MagazinePost[]
+  total: number | null
+  total_pages: number
+  page: number
+}
+
+export type MagazineLayout = 'single' | 'columns'
+
+export interface MagazineOptions {
+  post_ids: number[]
+  title: string
+  subtitle: string
+  issue_date: string | null
+  intro: string
+  layout: MagazineLayout
+  group_by_section: boolean
+  full_text: boolean
+  cover_post_id: number | null
+}

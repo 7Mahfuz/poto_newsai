@@ -1,0 +1,270 @@
+"""A magazine issue as a Word document (python-docx): cover, contents, then one story per page with its photo,
+text, inline pictures, links and a "Read online" link back to potomac24.com."""
+
+from __future__ import annotations
+
+import io
+
+from bs4 import BeautifulSoup
+from docx import Document
+from docx.enum.section import WD_ORIENT
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Mm, Pt, RGBColor
+
+from app.services.magazine import Issue, fetch_images, image_urls, is_tag, is_text, long_date, safe_text, short_date
+
+ACCENT = RGBColor(0xB2, 0x4A, 0x26)
+INK = RGBColor(0x1C, 0x1A, 0x17)
+MUTED = RGBColor(0x6E, 0x68, 0x60)
+SERIF = "Georgia"
+SANS = "Arial"
+TEXT_WIDTH_MM = 170  # A4 (210mm) minus 20mm margins each side
+
+
+def _style_doc(doc) -> None:
+    sec = doc.sections[0]
+    sec.orientation = WD_ORIENT.PORTRAIT
+    sec.page_width, sec.page_height = Mm(210), Mm(297)
+    sec.left_margin = sec.right_margin = Mm(20)
+    sec.top_margin, sec.bottom_margin = Mm(18), Mm(18)
+    normal = doc.styles["Normal"]
+    normal.font.name = SERIF
+    normal.font.size = Pt(11)
+    normal.font.color.rgb = INK
+    normal.paragraph_format.space_after = Pt(6)
+    normal.paragraph_format.line_spacing = 1.15
+    for name, size in (("Title", 34), ("Heading 1", 22), ("Heading 2", 14), ("Heading 3", 12)):
+        st = doc.styles[name]
+        st.font.name = SERIF
+        st.font.size = Pt(size)
+        st.font.bold = True
+        st.font.color.rgb = INK
+        # Theme fonts would override the name for East Asian / complex scripts; pin them too.
+        rfonts = st.element.get_or_add_rPr().get_or_add_rFonts()
+        for attr in ("w:ascii", "w:hAnsi", "w:cs", "w:eastAsia"):
+            rfonts.set(qn(attr), SERIF)
+        for attr in ("w:asciiTheme", "w:hAnsiTheme", "w:cstheme", "w:eastAsiaTheme"):
+            rfonts.attrib.pop(qn(attr), None)
+
+
+def _page_number_footer(doc) -> None:
+    p = doc.sections[0].footer.paragraphs[0]
+    p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    brand = p.add_run("POTOMAC24    ")
+    _sans(brand, 7.5, ACCENT, bold=True)
+    run = p.add_run()
+    _sans(run, 8, MUTED)
+    for kind, text in (("begin", None), (None, "PAGE"), ("end", None)):
+        if kind:
+            el = OxmlElement("w:fldChar")
+            el.set(qn("w:fldCharType"), kind)
+        else:
+            el = OxmlElement("w:instrText")
+            el.set(qn("xml:space"), "preserve")
+            el.text = text
+        run._r.append(el)
+
+
+def _sans(run, size: float, color: RGBColor | None = None, bold: bool = False) -> None:
+    run.font.name = SANS
+    run.font.size = Pt(size)
+    run.font.bold = bold
+    if color is not None:
+        run.font.color.rgb = color
+
+
+def add_hyperlink(paragraph, url: str, label: str, bold: bool = False, italic: bool = False):
+    r_id = paragraph.part.relate_to(url, RT.HYPERLINK, is_external=True)
+    link = OxmlElement("w:hyperlink")
+    link.set(qn("r:id"), r_id)
+    run = OxmlElement("w:r")
+    rpr = OxmlElement("w:rPr")
+    color = OxmlElement("w:color")
+    color.set(qn("w:val"), "B24A26")
+    rpr.append(color)
+    underline = OxmlElement("w:u")
+    underline.set(qn("w:val"), "single")
+    rpr.append(underline)
+    if bold:
+        rpr.append(OxmlElement("w:b"))
+    if italic:
+        rpr.append(OxmlElement("w:i"))
+    run.append(rpr)
+    t = OxmlElement("w:t")
+    t.set(qn("xml:space"), "preserve")
+    t.text = safe_text(label)
+    run.append(t)
+    link.append(run)
+    paragraph._p.append(link)
+
+
+class _Writer:
+    def __init__(self, doc, images: dict[str, tuple[bytes, str]]):
+        self.doc = doc
+        self.images = images
+
+    def picture(self, url: str | None, width_mm: float = TEXT_WIDTH_MM, paragraph=None) -> bool:
+        """Add a picture: in its own centred paragraph, or inline in `paragraph`."""
+        hit = self.images.get(url or "")
+        if not hit:
+            return False
+        p = paragraph
+        if p is None:
+            p = self.doc.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        try:
+            from PIL import Image
+
+            w_px = Image.open(io.BytesIO(hit[0])).width
+            width = min(width_mm, w_px * 25.4 / 96 * 1.4)  # small inline icons stay small
+            p.add_run().add_picture(io.BytesIO(hit[0]), width=Mm(width))
+        except Exception:  # noqa: BLE001  (an unreadable picture is skipped, not fatal)
+            return False
+        return True
+
+    def inline(self, paragraph, node, bold=False, italic=False, link: str | None = None) -> None:
+        for child in node.children:
+            if is_text(child):
+                s = safe_text(str(child))
+                if not s:
+                    continue
+                if link:
+                    add_hyperlink(paragraph, link, s, bold, italic)
+                else:
+                    run = paragraph.add_run(s)
+                    run.bold = bold or None
+                    run.italic = italic or None
+            elif is_tag(child):
+                name = child.name
+                if name == "br":
+                    paragraph.add_run().add_break()
+                elif name == "img":
+                    self.picture(child.get("src"), paragraph=paragraph)
+                elif name in ("strong", "b"):
+                    self.inline(paragraph, child, True, italic, link)
+                elif name in ("em", "i"):
+                    self.inline(paragraph, child, bold, True, link)
+                elif name == "a":
+                    self.inline(paragraph, child, bold, italic, child.get("href") or link)
+                elif name in ("sup", "sub"):
+                    for s in child.stripped_strings:
+                        run = paragraph.add_run(safe_text(s))
+                        run.font.superscript = name == "sup"
+                        run.font.subscript = name == "sub"
+                else:
+                    self.inline(paragraph, child, bold, italic, link)
+
+    def block(self, node) -> None:
+        if is_text(node):
+            if str(node).strip():
+                self.doc.add_paragraph(safe_text(str(node).strip()))
+            return
+        if not is_tag(node):
+            return
+        name = node.name
+        if name == "p":
+            imgs_only = not node.get_text(strip=True) and node.find("img")
+            if imgs_only:
+                for img in node.find_all("img"):
+                    self.picture(img.get("src"))
+                return
+            self.inline(self.doc.add_paragraph(), node)
+        elif name in ("h2", "h3", "h4", "h5", "h6"):
+            self.doc.add_heading(safe_text(node.get_text(" ", strip=True)), level=2 if name == "h2" else 3)
+        elif name in ("ul", "ol"):
+            style = "List Number" if name == "ol" else "List Bullet"
+            for li in node.find_all("li", recursive=False):
+                self.inline(self.doc.add_paragraph(style=style), li)
+        elif name == "blockquote":
+            inner = [c for c in node.children if is_tag(c) and c.name == "p"] or [node]
+            for part in inner:
+                p = self.doc.add_paragraph(style="Quote")
+                self.inline(p, part, italic=True)
+        elif name == "figure":
+            for img in node.find_all("img"):
+                self.picture(img.get("src"))
+            cap = node.find("figcaption")
+            if cap and cap.get_text(strip=True):
+                p = self.doc.add_paragraph()
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                _sans(p.add_run(safe_text(cap.get_text(" ", strip=True))), 8.5, MUTED)
+        elif name == "img":
+            self.picture(node.get("src"))
+        elif name == "table":
+            rows = node.find_all("tr")
+            cols = max((len(r.find_all(["td", "th"])) for r in rows), default=0)
+            if not rows or not cols:
+                return
+            table = self.doc.add_table(rows=len(rows), cols=cols)
+            table.style = "Table Grid"
+            for ri, r in enumerate(rows):
+                for ci, cell in enumerate(r.find_all(["td", "th"])[:cols]):
+                    table.cell(ri, ci).text = safe_text(cell.get_text(" ", strip=True))
+        elif name == "li":
+            self.inline(self.doc.add_paragraph(style="List Bullet"), node)
+        else:
+            for child in node.children:
+                self.block(child)
+
+
+def render_docx(issue: Issue) -> bytes:
+    o = issue.options
+    images = fetch_images(image_urls(issue))
+    doc = Document()
+    _style_doc(doc)
+    _page_number_footer(doc)
+    w = _Writer(doc, images)
+    doc.core_properties.title = o.title
+    doc.core_properties.subject = o.subtitle or "Potomac24 magazine"
+    doc.core_properties.author = "Potomac24"
+
+    # Cover
+    p = doc.add_paragraph()
+    _sans(p.add_run("POTOMAC24"), 10, ACCENT, bold=True)
+    w.picture(issue.cover_image)
+    doc.add_paragraph(safe_text(o.title), style="Title")
+    if o.subtitle:
+        _sans(doc.add_paragraph().add_run(safe_text(o.subtitle)), 14, MUTED)
+    n = len(issue.articles)
+    _sans(doc.add_paragraph().add_run(f"{long_date(issue.issue_date)}  ·  {n} {'story' if n == 1 else 'stories'}".upper()), 9, MUTED)
+    doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
+
+    # Contents
+    doc.add_heading("In this issue", level=1)
+    if o.intro.strip():
+        for line in o.intro.strip().splitlines():
+            if line.strip():
+                doc.add_paragraph(safe_text(line.strip())).runs[0].italic = True
+    for section, arts in issue.sections():
+        if o.group_by_section:
+            _sans(doc.add_paragraph().add_run(section.upper()), 8.5, ACCENT, bold=True)
+        for a in arts:
+            p = doc.add_paragraph()
+            p.paragraph_format.space_after = Pt(3)
+            p.add_run(safe_text(a.title)).bold = True
+            label = short_date(a.date) if o.group_by_section else f"{a.section} · {short_date(a.date)}"
+            _sans(p.add_run(f"   {label}"), 8.5, MUTED)
+
+    # Stories
+    for section, arts in issue.sections():
+        for i, a in enumerate(arts):
+            doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
+            kicker = section if (o.group_by_section and i == 0) else a.section
+            _sans(doc.add_paragraph().add_run(kicker.upper()), 8.5, ACCENT, bold=True)
+            doc.add_heading(safe_text(a.title), level=1)
+            _sans(doc.add_paragraph().add_run(long_date(a.date)), 9, MUTED)
+            w.picture(a.image)
+            soup = BeautifulSoup(a.body_html, "lxml")
+            for node in list((soup.body or soup).children):
+                w.block(node)
+            if a.link:
+                p = doc.add_paragraph()
+                _sans(p.add_run("Read online: "), 9, MUTED)
+                add_hyperlink(p, a.link, a.link)
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()

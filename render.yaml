@@ -34,6 +34,8 @@ services:
         sync: false
       - key: BOT_CONTACT
         sync: false
+      - key: MAGAZINE_WP_BASE # optional: defaults to https://potomac24.com/wp-json/wp/v2
+        sync: false
       - key: GITHUB_TOKEN
         sync: false
       - key: GITHUB_REPO

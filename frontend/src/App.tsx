@@ -16,6 +16,7 @@ const Stories = lazy(() => import('./pages/Stories').then((m) => ({ default: m.S
 const Transcript = lazy(() => import('./pages/Transcript').then((m) => ({ default: m.Transcript })))
 const RecordTranscribe = lazy(() => import('./pages/RecordTranscribe').then((m) => ({ default: m.RecordTranscribe })))
 const Potomac24 = lazy(() => import('./pages/Potomac24').then((m) => ({ default: m.Potomac24 })))
+const Magazine = lazy(() => import('./pages/Magazine').then((m) => ({ default: m.Magazine })))
 const Opportunities = lazy(() => import('./pages/Opportunities').then((m) => ({ default: m.Opportunities })))
 
 export default function App() {
@@ -51,6 +52,7 @@ export default function App() {
             <Route path="sources/potomac24" element={<Potomac24 />} />
             <Route path="funding" element={<Opportunities key="funding" kind="funding" />} />
             <Route path="pitch-competitions" element={<Opportunities key="pitch" kind="pitch" />} />
+            <Route path="magazine" element={<Magazine />} />
             <Route path="settings" element={<Settings />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
