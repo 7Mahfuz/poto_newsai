@@ -384,6 +384,14 @@ class MagazineOptions(BaseModel):
     # An image uploaded through /api/uploads: the whole cover (cover_style "upload") or the cover photo.
     cover_upload_id: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
     cover_upload_role: Literal["page", "photo"] = "page"
+    # A QR code on every story page that opens the story on potomac24.com, and where on the page it sits.
+    qr_code: bool = True
+    qr_vertical: Literal["top", "bottom"] = "bottom"
+    qr_horizontal: Literal["left", "center", "right"] = "right"
+    # Look of the inside pages (the cover keeps its own design): colours, typeface and text size.
+    design_theme: Literal["classic", "leaf"] = "classic"
+    font_family: Literal["georgia", "times", "arial", "verdana"] = "georgia"
+    text_size: Literal["small", "medium", "large"] = "medium"
 
 
 @dataclass
@@ -474,6 +482,38 @@ def build_issue(opts: MagazineOptions) -> Issue:
     return Issue(options=opts, articles=articles, cover_image=cover, missing=[i for i in ids if i not in posts])
 
 
+def qr_for(url: str):
+    """The QR code of a story's web address, or None when the address isn't a web link."""
+    if not url.startswith(("http://", "https://")):
+        return None
+    import segno
+
+    return segno.make(url, error="m")
+
+
+def qr_png(url: str) -> bytes | None:
+    """PNG bytes of the QR code (for Word)."""
+    qr = qr_for(url)
+    if qr is None:
+        return None
+    buf = io.BytesIO()
+    qr.save(buf, kind="png", scale=8, border=1, dark="#1c1a17", light="#ffffff")
+    return buf.getvalue()
+
+
+def qr_block(a: Article, o: MagazineOptions) -> str:
+    """The QR code of a story as an HTML block, aligned as the editor chose; empty when off or the story has no link."""
+    qr = qr_for(a.link) if o.qr_code else None
+    if qr is None:
+        return ""
+    uri = qr.svg_data_uri(scale=4, border=1, dark="#1c1a17", light="#ffffff")
+    return (
+        f'<div class="qr qr-{o.qr_vertical} qr-{o.qr_horizontal}"><div class="qr-box">'
+        f'<img src="{_e(uri)}" alt="QR code: read this story online">'
+        '<span class="qr-cap">Scan to read online</span></div></div>'
+    )
+
+
 def long_date(d: date | datetime | None) -> str:
     return f"{d:%B} {d.day}, {d.year}" if d else ""
 
@@ -537,6 +577,14 @@ body.cover-only { background: #fff; }
 .layout-columns .body { column-count: 2; column-gap: 8mm; column-rule: 1px solid var(--rule); }
 .layout-columns .body h2, .layout-columns .body h3 { column-span: none; }
 .readmore { font-size: 9pt; color: var(--muted); margin-top: 6mm; padding-top: 3mm; border-top: 1px solid var(--rule); word-break: break-all; }
+/* QR code of the story's web address: top or bottom of the story, left, centre or right. */
+.qr { break-inside: avoid; }
+.qr-bottom { margin-top: 6mm; }
+.qr-top { margin-bottom: 5mm; }
+.qr-left { text-align: left; } .qr-center { text-align: center; } .qr-right { text-align: right; }
+.qr-box { display: inline-block; text-align: center; }
+.qr-box img { display: block; width: 24mm; height: 24mm; max-width: none; margin: 0 auto; }
+.qr-cap { display: block; margin-top: 1mm; font: 7pt 'Helvetica Neue', Arial, 'Liberation Sans', 'DejaVu Sans', sans-serif; color: var(--muted); }
 .cover, .cover *, .section-band { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .colophon { text-align: center; font-size: 8.5pt; color: var(--muted); padding: 10mm 18mm 14mm; }
 
@@ -564,11 +612,56 @@ def _e(s: str | None) -> str:
     return htmlmod.escape(s or "", quote=True)
 
 
-def _head(title: str) -> str:
+# Colours of the inside pages. "leaf" is the soft green, eye-friendly look (also a tint on the PDF page).
+THEMES = {
+    "classic": {"accent": "#b24a26", "ink": "#1c1a17", "muted": "#6e6860", "rule": "#e4ded6", "paper": "#fbfaf7", "desk": "#ece8e1", "page": "#ffffff"},
+    "leaf": {"accent": "#3b7a4a", "ink": "#1d2a1b", "muted": "#566652", "rule": "#cfdcc0", "paper": "#f4f8ec", "desk": "#dfe9d1", "page": "#f4f8ec"},
+}
+# Typefaces: widely installed ones for Word readers; the server has metric-alike Liberation/DejaVu faces for the PDF.
+FONTS = {
+    "georgia": ("Georgia", "Georgia, 'Liberation Serif', 'DejaVu Serif', 'Times New Roman', serif"),
+    "times": ("Times New Roman", "'Times New Roman', 'Liberation Serif', Times, serif"),
+    "arial": ("Arial", "Arial, 'Helvetica Neue', 'Liberation Sans', 'DejaVu Sans', sans-serif"),
+    "verdana": ("Verdana", "Verdana, 'DejaVu Sans', 'Liberation Sans', sans-serif"),
+}
+TEXT_SCALE = {"small": 0.92, "medium": 1.0, "large": 1.15}
+_SANS_STACK = "'Helvetica Neue', Arial, 'Liberation Sans', 'DejaVu Sans', sans-serif"
+
+
+def design_css(o: MagazineOptions) -> str:
+    """Style overrides for the chosen colours, typeface and text size (appended after the base CSS)."""
+    t, k = THEMES[o.design_theme], TEXT_SCALE[o.text_size]
+
+    def pt(n: float) -> str:
+        return f"{round(n * k, 2)}pt"
+
+    leaf = o.design_theme == "leaf"
+    page_bg = f"background: {t['page']};" if leaf else ""
+    keep_colors = "body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }" if leaf else ""
+    return f"""
+:root {{ --accent: {t['accent']}; --ink: {t['ink']}; --muted: {t['muted']}; --rule: {t['rule']}; --paper: {t['paper']}; }}
+html {{ background: {t['desk']}; }}
+body {{ font-family: {FONTS[o.font_family][1]}; font-size: {pt(11)}; }}
+.intro {{ font-size: {pt(12.5)}; }}
+.toc {{ font-size: {pt(10.5)}; }}
+.meta, .readmore {{ font-size: {pt(9)}; }}
+.story h2 {{ font-size: {pt(24)}; }}
+.contents h2 {{ font-size: {pt(26)}; }}
+.body h2, .body h3, .body h4, .body h5, .body h6 {{ font-size: {pt(13)}; }}
+.body table {{ font-size: {pt(9)}; }}
+@page {{ size: A4; margin: 16mm 16mm 18mm; {page_bg}
+  @bottom-left {{ content: "POTOMAC24"; font: 700 7.5pt {_SANS_STACK}; letter-spacing: .25em; color: {t['accent']}; }}
+  @bottom-right {{ content: counter(page); font: 8pt {_SANS_STACK}; color: {t['muted']}; }} }}
+@page cover {{ margin: 0; background: #fff; @bottom-left {{ content: none; }} @bottom-right {{ content: none; }} }}
+@media print {{ html, body {{ background: {t['page']}; }} .sheet {{ background: {t['page']}; }} {keep_colors} }}
+"""
+
+
+def _head(title: str, extra_css: str = "") -> str:
     return (
         '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>{_e(title)}</title><style>{CSS}</style></head>"
+        f"<title>{_e(title)}</title><style>{CSS}{extra_css}</style></head>"
     )
 
 
@@ -588,7 +681,7 @@ def render_html(issue: Issue) -> str:
     from app.services.magazine_covers import cover_section
 
     parts: list[str] = [
-        _head(o.title),
+        _head(o.title, design_css(o)),
         f'<body class="layout-{layout}"><div class="sheet">',
         cover_section(issue),
         '<section class="contents"><h2>In this issue</h2>',
@@ -609,14 +702,17 @@ def render_html(issue: Issue) -> str:
     for section, arts in runs:
         for i, a in enumerate(arts):
             band = o.group_by_section and i == 0
+            qr = qr_block(a, o)
             parts += [
                 f'<article class="story" id="a-{a.id}">',
+                qr if o.qr_vertical == "top" else "",
                 f'<div class="section-band">{_e(section)}</div>' if band else f'<div class="kicker">{_e(a.section)}</div>',
                 f"<h2>{_e(a.title)}</h2>",
                 f'<div class="meta">{_e(long_date(a.date))}</div>',
                 f'<figure class="hero"><img src="{_e(a.image)}" alt="{_e(a.image_alt)}"></figure>' if a.image else "",
                 f'<div class="body">{a.body_html}</div>',
                 f'<p class="readmore">Read online: <a href="{_e(a.link)}" target="_blank" rel="noopener">{_e(a.link)}</a></p>' if a.link else "",
+                qr if o.qr_vertical == "bottom" else "",
                 "</article>",
             ]
     parts += [

@@ -71,7 +71,7 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
         <Fragment key={item.to}>
         {item.section && item.section !== NAV[i - 1]?.section && (
           SECTION_TITLE[item.section] ? (
-            <div className="mt-5 mb-1 px-3 font-mono text-[10px] uppercase tracking-[0.18em] text-faint">{SECTION_TITLE[item.section]}</div>
+            <div className="mt-5 mb-1 px-3 font-mono text-[0.625rem] uppercase tracking-[0.18em] text-faint">{SECTION_TITLE[item.section]}</div>
           ) : (
             <div className="mx-3 my-3 border-t border-line-soft" />
           )
@@ -105,11 +105,11 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
                 {item.badge && (writing > 0 || drafts > 0) && (
                   <span className="ml-auto flex items-center gap-1.5">
                     {writing > 0 && (
-                      <span aria-label={`${writing} being written`} className="flex items-center gap-1 font-mono text-[11px] text-accent">
+                      <span aria-label={`${writing} being written`} className="flex items-center gap-1 font-mono text-[0.6875rem] text-accent">
                         <LoaderCircle className="size-3 animate-spin" />{writing}
                       </span>
                     )}
-                    {drafts > 0 && <span aria-label={`${drafts} waiting for review`} className="rounded-md bg-accent/15 px-1.5 py-0.5 font-mono text-[11px] text-accent">{drafts}</span>}
+                    {drafts > 0 && <span aria-label={`${drafts} waiting for review`} className="rounded-md bg-accent/15 px-1.5 py-0.5 font-mono text-[0.6875rem] text-accent">{drafts}</span>}
                   </span>
                 )}
               </>
@@ -174,7 +174,7 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
             >
               <Search className="size-4" />
               <span className="hidden sm:inline">Search drafts or jump to…</span>
-              <kbd className="ml-auto hidden rounded border border-line px-1.5 font-mono text-[10px] sm:inline">Ctrl K</kbd>
+              <kbd className="ml-auto hidden rounded border border-line px-1.5 font-mono text-[0.625rem] sm:inline">Ctrl K</kbd>
             </button>
           </Tip>
           <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -201,7 +201,7 @@ function Brand({ compact }: { compact?: boolean }) {
     <div className="px-2">
       <BrandLogo className={compact ? 'h-6' : 'h-9'} />
       {!compact && (
-        <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-faint">NewsAI · Editor's desk</div>
+        <div className="mt-1.5 font-mono text-[0.625rem] uppercase tracking-[0.18em] text-faint">NewsAI · Editor's desk</div>
       )}
     </div>
   )

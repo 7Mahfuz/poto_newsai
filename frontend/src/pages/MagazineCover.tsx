@@ -61,7 +61,7 @@ function Tile({ selected, label, onClick, children }: { selected: boolean; label
       )}
     >
       {children}
-      <span className={clsx('block truncate px-1.5 py-1 text-[11px]', selected ? 'font-medium text-accent' : 'text-muted group-hover:text-ink')}>{label}</span>
+      <span className={clsx('block truncate px-1.5 py-1 text-[0.6875rem]', selected ? 'font-medium text-accent' : 'text-muted group-hover:text-ink')}>{label}</span>
       {selected && (
         <span className="absolute right-1 top-1 grid size-4 place-items-center rounded-full bg-accent text-on-accent">
           <Check className="size-3" />
@@ -239,7 +239,7 @@ export function MagazineCover({
       </div>
 
       {help && (
-        <div className="space-y-2 rounded-xl border border-line-soft bg-panel-2 p-3 text-[13px] leading-relaxed text-muted">
+        <div className="space-y-2 rounded-xl border border-line-soft bg-panel-2 p-3 text-[0.8125rem] leading-relaxed text-muted">
           <p><b className="text-ink">1. Pick a design.</b> Potomac24 Classic is the default. Every design uses your title, subtitle, date, photo and lead headlines, so it updates as you edit.</p>
           <p><b className="text-ink">2. Adjust the text and colour</b> below: cover label, accent colour, cover photo and cover lines.</p>
           <p><b className="text-ink">3. Describe a change to the AI</b>, in plain words: “make the background navy and the title red”, “add a ‘Special Funding Issue’ banner”. It rewrites the design; Undo brings the old one back.</p>
@@ -249,7 +249,7 @@ export function MagazineCover({
       )}
 
       <div>
-        <span className="text-[13px] font-medium text-muted">Design</span>
+        <span className="text-[0.8125rem] font-medium text-muted">Design</span>
         <div role="radiogroup" aria-label="Cover design" className="mt-1.5 grid grid-cols-3 gap-2">
           {designs
             ? designs.map((d) => (
@@ -311,7 +311,7 @@ export function MagazineCover({
               </Select>
             </Field>
             <label className="block">
-              <span className="text-[13px] font-medium text-muted">Accent</span>
+              <span className="text-[0.8125rem] font-medium text-muted">Accent</span>
               <span className="mt-1.5 flex h-10 items-center gap-1.5">
                 <input
                   type="color"
@@ -354,13 +354,13 @@ export function MagazineCover({
         />
         <div className="flex flex-wrap gap-1.5">
           {AI_EXAMPLES.map((ex) => (
-            <button key={ex} type="button" onClick={() => setInstruction(ex)} className="rounded-full border border-line px-2 py-0.5 text-[11px] text-muted hover:border-faint hover:text-ink">
+            <button key={ex} type="button" onClick={() => setInstruction(ex)} className="rounded-full border border-line px-2 py-0.5 text-[0.6875rem] text-muted hover:border-faint hover:text-ink">
               {ex}
             </button>
           ))}
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-faint">{style === 'upload' ? 'Starts from Potomac24 Classic (an uploaded image can’t be restyled).' : 'Starts from the design you have now. Ctrl+Enter to apply.'}</span>
+          <span className="text-[0.6875rem] text-faint">{style === 'upload' ? 'Starts from Potomac24 Classic (an uploaded image can’t be restyled).' : 'Starts from the design you have now. Ctrl+Enter to apply.'}</span>
           <Button
             size="sm"
             variant="primary"
@@ -382,7 +382,7 @@ export function MagazineCover({
       </div>
 
       <div className="space-y-2">
-        <span className="text-[13px] font-medium text-muted">Your own design</span>
+        <span className="text-[0.8125rem] font-medium text-muted">Your own design</span>
         <input
           ref={fileInput}
           type="file"
@@ -439,7 +439,7 @@ export function MagazineCover({
                     className={clsx('rounded-lg border px-2 py-1.5 text-left text-xs transition-colors', on ? 'border-accent/50 bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink')}
                   >
                     <span className="block font-medium">{label}</span>
-                    <span className="text-[11px] opacity-80">{hint}</span>
+                    <span className="text-[0.6875rem] opacity-80">{hint}</span>
                   </button>
                 )
               })}
@@ -461,7 +461,7 @@ export function MagazineCover({
                   value={settings.cover_html}
                   maxLength={60_000}
                   onChange={(e) => set({ cover_html: e.target.value })}
-                  className="font-mono text-[11px] leading-snug"
+                  className="font-mono text-[0.6875rem] leading-snug"
                 />
                 <details className="text-xs text-muted">
                   <summary className="cursor-pointer select-none text-ink">Placeholders you can use</summary>

@@ -7,11 +7,25 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f4f3ee" />
     <script>
-      // Apply the saved theme before first paint (no flash). Default: light.
+      // Apply the saved theme, font and text size before first paint (no flash). Default: light.
       try {
         var m = localStorage.getItem('newsai.theme') || 'light'
         var dark = m === 'dark' || (m === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+        document.documentElement.dataset.theme = dark ? 'dark' : m === 'leaf' ? 'leaf' : 'light'
+        var fonts = {
+          inter: "'Inter', ui-sans-serif, system-ui, sans-serif",
+          readable: "'Atkinson Hyperlegible', ui-sans-serif, system-ui, sans-serif",
+          serif: "'Newsreader', ui-serif, Georgia, serif",
+          system: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+        }
+        var f = fonts[localStorage.getItem('newsai.font')]
+        if (f) {
+          document.documentElement.style.setProperty('--font-sans', f)
+          document.documentElement.style.setProperty('--font-display', f)
+        }
+        var sizes = { small: 90, large: 112.5, xlarge: 125 }
+        var s = sizes[localStorage.getItem('newsai.textsize')]
+        if (s) document.documentElement.style.fontSize = s + '%'
       } catch (e) {
         document.documentElement.dataset.theme = 'light'
       }
@@ -19,7 +33,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&family=Instrument+Sans:wght@400..700&family=Inter:wght@400..700&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400&display=swap"
       rel="stylesheet"
     />
     <title>NewsAI Desk</title>

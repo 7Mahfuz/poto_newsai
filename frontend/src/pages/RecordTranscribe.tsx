@@ -469,7 +469,7 @@ export function RecordTranscribe() {
                 onChange={(e) => setD((cur) => ({ ...cur, text: e.target.value }))}
                 readOnly={editLocked}
                 placeholder={'Press Record above, upload an audio file, or paste or type a transcript here.\n\nTip: select a word the transcription keeps getting wrong and press "Fix a word" to correct it everywhere, now and in future recordings.'}
-                className={clsx('min-h-[420px] resize-y text-[14px] leading-relaxed', editLocked && 'opacity-60')}
+                className={clsx('min-h-[420px] resize-y text-[0.875rem] leading-relaxed', editLocked && 'opacity-60')}
                 aria-describedby="record-meter"
               />
               {editLocked && (
@@ -481,7 +481,7 @@ export function RecordTranscribe() {
                 </div>
               )}
             </div>
-            <div id="record-meter" className="mt-1.5 flex flex-wrap justify-between gap-2 font-mono text-[11px] text-faint">
+            <div id="record-meter" className="mt-1.5 flex flex-wrap justify-between gap-2 font-mono text-[0.6875rem] text-faint">
               <span>
                 {words.toLocaleString()} words{d.duration ? ` · ${longDuration(d.duration)} of audio` : ''}
               </span>
@@ -770,7 +770,7 @@ function PartRow({ part }: { part: rec.Part }) {
           )}
         </span>
         <span className="min-w-0 truncate font-medium">{part.label}</span>
-        <span className="font-mono text-[11px] text-faint">{part.seconds != null ? mmss(part.seconds) : ''}</span>
+        <span className="font-mono text-[0.6875rem] text-faint">{part.seconds != null ? mmss(part.seconds) : ''}</span>
         <span className="text-xs text-muted">
           {part.status === 'done'
             ? `${plural(part.words ?? 0, 'word')} added`
@@ -834,7 +834,7 @@ function SavedList({ currentId, onOpen, onDelete, disabled }: { currentId: numbe
               <Tip disabled={disabled} block tip={{ title: 'Open', description: r.preview || 'Open this transcript in the editor.', disabledReason: 'Finish the recording or AI change first.' }}>
                 <button onClick={() => onOpen(r.id)} disabled={disabled} className="min-w-0 flex-1 text-left disabled:cursor-not-allowed">
                   <div className="truncate text-sm font-medium">{r.title}</div>
-                  <div className="mt-0.5 font-mono text-[11px] text-faint">
+                  <div className="mt-0.5 font-mono text-[0.6875rem] text-faint">
                     {ago(r.updated_at)} · {r.words.toLocaleString()} words{r.duration_seconds ? ` · ${longDuration(r.duration_seconds)}` : ''}
                   </div>
                 </button>
@@ -986,7 +986,7 @@ function SaveState({ dirty, saved, saving, empty }: { dirty: boolean; saved: boo
   if (empty) return null
   const label = saving ? 'Saving…' : dirty ? (saved ? 'Unsaved changes' : 'Not saved yet') : 'Saved'
   return (
-    <span className={clsx('ml-auto rounded-md px-2 py-0.5 font-mono text-[11px]', dirty ? 'bg-accent/10 text-accent' : 'bg-success/10 text-success')}>
+    <span className={clsx('ml-auto rounded-md px-2 py-0.5 font-mono text-[0.6875rem]', dirty ? 'bg-accent/10 text-accent' : 'bg-success/10 text-success')}>
       {label}
     </span>
   )

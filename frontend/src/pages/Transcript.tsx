@@ -294,7 +294,7 @@ export function Transcript() {
                 onChange={(e) => set('transcript', e.target.value)}
                 disabled={busy}
                 placeholder={'Paste the transcript here, or drop a .txt, .vtt, .srt or .docx file.\n\nSpeaker names help the AI attribute quotes correctly, e.g.\nJane Doe (TEDCO): We are opening a new fund…'}
-                className="min-h-[380px] resize-y font-mono text-[13px]"
+                className="min-h-[380px] resize-y font-mono text-[0.8125rem]"
                 aria-describedby="transcript-meter"
               />
               {dragging && (
@@ -482,11 +482,11 @@ function Meter({ chars, words, minutes }: { chars: number; words: number; minute
       <div className="h-1.5 overflow-hidden rounded-full bg-panel-2">
         <div className={clsx('h-full rounded-full transition-all', over ? 'bg-danger' : pct > 85 ? 'bg-accent' : 'bg-success')} style={{ width: `${pct}%` }} />
       </div>
-      <div className="mt-1.5 flex flex-wrap justify-between gap-2 font-mono text-[11px] text-faint">
+      <div className="mt-1.5 flex flex-wrap justify-between gap-2 font-mono text-[0.6875rem] text-faint">
         <span>{words.toLocaleString()} words{words > 0 ? ` · about ${minutes} min of talk` : ''}</span>
         <span className={clsx(over && 'text-danger')}>{chars.toLocaleString()} / {MAX_CHARS.toLocaleString()} characters</span>
       </div>
-      <p className="mt-1 text-[11px] text-faint">Caption timestamps from .vtt and .srt files are removed before writing.</p>
+      <p className="mt-1 text-[0.6875rem] text-faint">Caption timestamps from .vtt and .srt files are removed before writing.</p>
     </div>
   )
 }
@@ -508,7 +508,7 @@ function PhotoRow({
         <div className="relative size-20 shrink-0 overflow-hidden rounded-lg bg-panel-2">
           <img src={photo.preview} alt="" className={clsx('size-full object-cover', photo.status === 'uploading' && 'opacity-50')} />
           {photo.status === 'uploading' && <LoaderCircle className="absolute inset-0 m-auto size-5 animate-spin text-ink" />}
-          {lead && <span className="absolute left-1 top-1 rounded bg-accent px-1 font-mono text-[9px] uppercase text-on-accent">Lead</span>}
+          {lead && <span className="absolute left-1 top-1 rounded bg-accent px-1 font-mono text-[0.5625rem] uppercase text-on-accent">Lead</span>}
         </div>
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex items-center gap-1">

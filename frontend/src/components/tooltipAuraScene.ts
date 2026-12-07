@@ -26,7 +26,7 @@ export interface TooltipAuraTarget {
   width: number
   height: number
   tone: TooltipTone
-  theme: 'light' | 'dark'
+  theme: 'light' | 'leaf' | 'dark'
 }
 
 export interface TooltipAuraSceneHandle {

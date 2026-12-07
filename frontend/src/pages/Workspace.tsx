@@ -93,7 +93,7 @@ function ConversationList({ activeId, inInbox }: { activeId: number | null; inIn
         <Inbox className="size-4 text-accent" />
         <span className="font-medium">Recordings inbox</span>
         {(waiting > 0 || busy > 0) && (
-          <span className="ml-auto rounded-md bg-accent/15 px-1.5 py-0.5 font-mono text-[11px] text-accent">{busy ? `${busy}…` : waiting}</span>
+          <span className="ml-auto rounded-md bg-accent/15 px-1.5 py-0.5 font-mono text-[0.6875rem] text-accent">{busy ? `${busy}…` : waiting}</span>
         )}
       </Link>
       <div className="relative">
@@ -115,7 +115,7 @@ function ConversationList({ activeId, inInbox }: { activeId: number | null; inIn
               className={clsx('block rounded-lg px-3 py-2', w.id === activeId ? 'bg-panel-2 text-ink' : 'text-muted hover:bg-panel-2/60 hover:text-ink')}
             >
               <div className="truncate text-sm font-medium">{w.title}</div>
-              <div className="truncate font-mono text-[11px] text-faint">
+              <div className="truncate font-mono text-[0.6875rem] text-faint">
                 {[w.organization, ago(w.updated_at)].filter(Boolean).join(' · ')}
               </div>
             </Link>

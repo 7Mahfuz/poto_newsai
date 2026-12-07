@@ -14,49 +14,51 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
 
-from app.services.magazine import Issue, fetch_images, image_urls, is_tag, is_text, long_date, safe_text, short_date
+from app.services.magazine import FONTS, TEXT_SCALE, THEMES, Issue, fetch_images, image_urls, is_tag, is_text, long_date, qr_png, safe_text, short_date
 
-ACCENT = RGBColor(0xB2, 0x4A, 0x26)
-INK = RGBColor(0x1C, 0x1A, 0x17)
 MUTED = RGBColor(0x6E, 0x68, 0x60)
-SERIF = "Georgia"
 SANS = "Arial"
 TEXT_WIDTH_MM = 170  # A4 (210mm) minus 20mm margins each side
 
 
-def _style_doc(doc) -> None:
+def _rgb(hex_color: str) -> RGBColor:
+    return RGBColor.from_string(hex_color[1:].upper())
+
+
+def _style_doc(doc, o) -> None:
+    serif, k, ink = FONTS[o.font_family][0], TEXT_SCALE[o.text_size], _rgb(THEMES[o.design_theme]["ink"])
     sec = doc.sections[0]
     sec.orientation = WD_ORIENT.PORTRAIT
     sec.page_width, sec.page_height = Mm(210), Mm(297)
     sec.left_margin = sec.right_margin = Mm(20)
     sec.top_margin, sec.bottom_margin = Mm(18), Mm(18)
     normal = doc.styles["Normal"]
-    normal.font.name = SERIF
-    normal.font.size = Pt(11)
-    normal.font.color.rgb = INK
+    normal.font.name = serif
+    normal.font.size = Pt(round(11 * k, 1))
+    normal.font.color.rgb = ink
     normal.paragraph_format.space_after = Pt(6)
     normal.paragraph_format.line_spacing = 1.15
     for name, size in (("Title", 34), ("Heading 1", 22), ("Heading 2", 14), ("Heading 3", 12)):
         st = doc.styles[name]
-        st.font.name = SERIF
-        st.font.size = Pt(size)
+        st.font.name = serif
+        st.font.size = Pt(round(size * k, 1))
         st.font.bold = True
-        st.font.color.rgb = INK
+        st.font.color.rgb = ink
         # Theme fonts would override the name for East Asian / complex scripts; pin them too.
         rfonts = st.element.get_or_add_rPr().get_or_add_rFonts()
         for attr in ("w:ascii", "w:hAnsi", "w:cs", "w:eastAsia"):
-            rfonts.set(qn(attr), SERIF)
+            rfonts.set(qn(attr), serif)
         for attr in ("w:asciiTheme", "w:hAnsiTheme", "w:cstheme", "w:eastAsiaTheme"):
             rfonts.attrib.pop(qn(attr), None)
 
 
-def _page_number_footer(doc) -> None:
+def _page_number_footer(doc, accent: RGBColor, muted: RGBColor) -> None:
     p = doc.sections[0].footer.paragraphs[0]
     p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     brand = p.add_run("POTOMAC24    ")
-    _sans(brand, 7.5, ACCENT, bold=True)
+    _sans(brand, 7.5, accent, bold=True)
     run = p.add_run()
-    _sans(run, 8, MUTED)
+    _sans(run, 8, muted)
     for kind, text in (("begin", None), (None, "PAGE"), ("end", None)):
         if kind:
             el = OxmlElement("w:fldChar")
@@ -76,15 +78,15 @@ def _sans(run, size: float, color: RGBColor | None = None, bold: bool = False) -
         run.font.color.rgb = color
 
 
-def add_hyperlink(paragraph, url: str, label: str, bold: bool = False, italic: bool = False):
+def add_hyperlink(paragraph, url: str, label: str, bold: bool = False, italic: bool = False, color: str = "B24A26"):
     r_id = paragraph.part.relate_to(url, RT.HYPERLINK, is_external=True)
     link = OxmlElement("w:hyperlink")
     link.set(qn("r:id"), r_id)
     run = OxmlElement("w:r")
     rpr = OxmlElement("w:rPr")
-    color = OxmlElement("w:color")
-    color.set(qn("w:val"), "B24A26")
-    rpr.append(color)
+    color_el = OxmlElement("w:color")
+    color_el.set(qn("w:val"), color)
+    rpr.append(color_el)
     underline = OxmlElement("w:u")
     underline.set(qn("w:val"), "single")
     rpr.append(underline)
@@ -102,9 +104,10 @@ def add_hyperlink(paragraph, url: str, label: str, bold: bool = False, italic: b
 
 
 class _Writer:
-    def __init__(self, doc, images: dict[str, tuple[bytes, str]]):
+    def __init__(self, doc, images: dict[str, tuple[bytes, str]], link_color: str = "B24A26"):
         self.doc = doc
         self.images = images
+        self.link_color = link_color
 
     def picture(self, url: str | None, width_mm: float = TEXT_WIDTH_MM, paragraph=None) -> bool:
         """Add a picture: in its own centred paragraph, or inline in `paragraph`."""
@@ -132,7 +135,7 @@ class _Writer:
                 if not s:
                     continue
                 if link:
-                    add_hyperlink(paragraph, link, s, bold, italic)
+                    add_hyperlink(paragraph, link, s, bold, italic, self.link_color)
                 else:
                     run = paragraph.add_run(s)
                     run.bold = bold or None
@@ -216,7 +219,7 @@ def _cover(doc, w: _Writer, issue: Issue, images: dict[str, tuple[bytes, str]]) 
     from app.services.magazine_covers import MAX_LINES, logo_bytes
 
     o = issue.options
-    accent = RGBColor.from_string(o.cover_color[1:].upper()) if o.cover_color else ACCENT
+    accent = _rgb(o.cover_color) if o.cover_color else _rgb(THEMES[o.design_theme]["accent"])
     upload = images.get(issue.cover_upload_url or "") if o.cover_style == "upload" else None
     if upload:
         from PIL import Image
@@ -250,14 +253,34 @@ def _cover(doc, w: _Writer, issue: Issue, images: dict[str, tuple[bytes, str]]) 
             p.add_run(safe_text(a.title)).bold = True
 
 
+QR_ALIGN = {"left": WD_ALIGN_PARAGRAPH.LEFT, "center": WD_ALIGN_PARAGRAPH.CENTER, "right": WD_ALIGN_PARAGRAPH.RIGHT}
+
+
+def _qr(doc, issue: Issue, link: str) -> None:
+    """The story's QR code in its own paragraph, aligned as the editor chose, with a small caption."""
+    o = issue.options
+    png = qr_png(link) if o.qr_code and link else None
+    if not png:
+        return
+    p = doc.add_paragraph()
+    p.alignment = QR_ALIGN[o.qr_horizontal]
+    p.paragraph_format.keep_with_next = True
+    p.add_run().add_picture(io.BytesIO(png), width=Mm(24))
+    cap = doc.add_paragraph()
+    cap.alignment = QR_ALIGN[o.qr_horizontal]
+    _sans(cap.add_run("Scan to read online"), 7, MUTED)
+
+
 def render_docx(issue: Issue) -> bytes:
     o = issue.options
     images = fetch_images(image_urls(issue))
     images.update(issue.preloaded_images())
     doc = Document()
-    _style_doc(doc)
-    _page_number_footer(doc)
-    w = _Writer(doc, images)
+    theme = THEMES[o.design_theme]
+    accent, muted = _rgb(theme["accent"]), _rgb(theme["muted"])
+    _style_doc(doc, o)
+    _page_number_footer(doc, accent, muted)
+    w = _Writer(doc, images, theme["accent"][1:].upper())
     doc.core_properties.title = o.title
     doc.core_properties.subject = o.subtitle or "Potomac24 magazine"
     doc.core_properties.author = "Potomac24"
@@ -273,7 +296,7 @@ def render_docx(issue: Issue) -> bytes:
                 doc.add_paragraph(safe_text(line.strip())).runs[0].italic = True
     for section, arts in issue.sections():
         if o.group_by_section:
-            _sans(doc.add_paragraph().add_run(section.upper()), 8.5, ACCENT, bold=True)
+            _sans(doc.add_paragraph().add_run(section.upper()), 8.5, accent, bold=True)
         for a in arts:
             p = doc.add_paragraph()
             p.paragraph_format.space_after = Pt(3)
@@ -286,7 +309,9 @@ def render_docx(issue: Issue) -> bytes:
         for i, a in enumerate(arts):
             doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
             kicker = section if (o.group_by_section and i == 0) else a.section
-            _sans(doc.add_paragraph().add_run(kicker.upper()), 8.5, ACCENT, bold=True)
+            if o.qr_vertical == "top":
+                _qr(doc, issue, a.link)
+            _sans(doc.add_paragraph().add_run(kicker.upper()), 8.5, accent, bold=True)
             doc.add_heading(safe_text(a.title), level=1)
             _sans(doc.add_paragraph().add_run(long_date(a.date)), 9, MUTED)
             w.picture(a.image)
@@ -296,7 +321,9 @@ def render_docx(issue: Issue) -> bytes:
             if a.link:
                 p = doc.add_paragraph()
                 _sans(p.add_run("Read online: "), 9, MUTED)
-                add_hyperlink(p, a.link, a.link)
+                add_hyperlink(p, a.link, a.link, color=theme["accent"][1:].upper())
+            if o.qr_vertical == "bottom":
+                _qr(doc, issue, a.link)
 
     buf = io.BytesIO()
     doc.save(buf)

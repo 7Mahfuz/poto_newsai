@@ -3,6 +3,7 @@ import { clsx } from 'clsx'
 import { Check, History, RotateCcw, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { AppearanceCard } from '../components/AppearanceCard'
 import { Tip } from '../components/Tooltip'
 import { Button, Card, Eyebrow, PageHeader, Skeleton, Textarea } from '../components/ui'
 import { api } from '../lib/api'
@@ -58,6 +59,7 @@ export function Settings() {
         </Card>
 
         <div className="space-y-4">
+          <AppearanceCard />
           <Card className="p-5">
             <Eyebrow>Connections</Eyebrow>
             <ul className="mt-3 space-y-2.5 text-sm">
@@ -76,9 +78,9 @@ export function Settings() {
                   <li key={k} className="flex items-center justify-between gap-3">
                     <span className="truncate text-muted">{label}</span>
                     {config.data.keys[k] ? (
-                      <span className="flex items-center gap-1 font-mono text-[11px] text-success"><Check className="size-3.5" /> connected</span>
+                      <span className="flex items-center gap-1 font-mono text-[0.6875rem] text-success"><Check className="size-3.5" /> connected</span>
                     ) : (
-                      <span className="flex items-center gap-1 font-mono text-[11px] text-faint"><X className="size-3.5" /> not set</span>
+                      <span className="flex items-center gap-1 font-mono text-[0.6875rem] text-faint"><X className="size-3.5" /> not set</span>
                     )}
                   </li>
                 ))}
@@ -96,7 +98,7 @@ export function Settings() {
               {Object.entries(config.data.key_usage).filter(([, keys]) => keys.length).map(([provider, keys]) => (
                 <div key={provider} className="mt-4">
                   <p className="text-sm">{PROVIDER_NAME[provider] ?? provider}</p>
-                  <ul className="mt-1.5 space-y-1 font-mono text-[11px]">
+                  <ul className="mt-1.5 space-y-1 font-mono text-[0.6875rem]">
                     {keys.map((k) => (
                       <li key={k.key} className="flex items-center gap-3 text-muted">
                         <span className={clsx('size-1.5 rounded-full', k.cooling_down_s > 0 ? 'bg-accent' : 'bg-success')} />
@@ -164,7 +166,7 @@ function PromptEditor({ promptKey, version, system }: { promptKey: string; versi
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-sm text-muted">{PROMPT_INFO[promptKey]?.desc}</p>
-          <p className="mt-0.5 font-mono text-[11px] text-faint">version {version}</p>
+          <p className="mt-0.5 font-mono text-[0.6875rem] text-faint">version {version}</p>
         </div>
         <div className="flex gap-2">
           <Button
@@ -199,7 +201,7 @@ function PromptEditor({ promptKey, version, system }: { promptKey: string; versi
           </Button>
         </div>
       </div>
-      <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={20} className="mt-4 font-mono text-[12.5px] leading-relaxed" spellCheck={false} aria-label="Prompt text" />
+      <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={20} className="mt-4 font-mono text-[0.78125rem] leading-relaxed" spellCheck={false} aria-label="Prompt text" />
       {showHistory && (
         <ul className="mt-4 divide-y divide-line-soft rounded-xl border border-line-soft">
           {history.data?.map((p) => (

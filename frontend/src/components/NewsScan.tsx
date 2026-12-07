@@ -140,7 +140,7 @@ export function NewsScan({
                     onClick={() => setModeKey(m.key)}
                     className={clsx('rounded-md px-3 py-1 text-sm transition-colors disabled:opacity-50', m.key === mode.key ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink')}
                   >
-                    {m.label} <span className="font-mono text-[11px] text-faint">{m.feedCount}</span>
+                    {m.label} <span className="font-mono text-[0.6875rem] text-faint">{m.feedCount}</span>
                   </button>
                 </Tip>
               ))}
@@ -250,7 +250,7 @@ function ScanResults({ data, extraSteps }: { data: ScanResult; extraSteps?: (dat
           <span className="text-muted">feeds answered</span>
         </span>
         <Tip tip={{ title: 'Last scanned', description: new Date(data.scanned_at).toLocaleString() }}>
-          <span className="ml-auto font-mono text-[11px] text-faint">scanned {ago(data.scanned_at)}</span>
+          <span className="ml-auto font-mono text-[0.6875rem] text-faint">scanned {ago(data.scanned_at)}</span>
         </Tip>
       </div>
 
@@ -277,7 +277,7 @@ function ScanResults({ data, extraSteps }: { data: ScanResult; extraSteps?: (dat
                     onClick={() => setKind(k.key)}
                     className={clsx('rounded-md px-3 py-1.5 text-sm transition-colors', current.key === k.key ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink')}
                   >
-                    {k.label} <span className="font-mono text-[11px] text-faint">{k.items.length}</span>
+                    {k.label} <span className="font-mono text-[0.6875rem] text-faint">{k.items.length}</span>
                   </button>
                 </Tip>
               ))}
@@ -351,7 +351,7 @@ function Guide() {
     <ol className="grid gap-px border-b border-line-soft bg-line-soft sm:grid-cols-3">
       {steps.map((st, n) => (
         <li key={st.title} className="flex gap-3 bg-panel px-4 py-3 sm:px-5">
-          <span className="grid size-6 shrink-0 place-items-center rounded-md bg-accent/12 font-mono text-[11px] text-accent">{n + 1}</span>
+          <span className="grid size-6 shrink-0 place-items-center rounded-md bg-accent/12 font-mono text-[0.6875rem] text-accent">{n + 1}</span>
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 text-sm font-medium"><st.icon className="size-3.5 text-faint" />{st.title}</p>
             <p className="mt-0.5 text-xs text-muted">{st.body}</p>
@@ -378,7 +378,7 @@ function OrgChip({ active, onClick, label, count }: { active: boolean; onClick: 
           active ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line-soft text-muted hover:border-line hover:text-ink',
         )}
       >
-        {label} <span className="ml-0.5 font-mono text-[10px] text-faint">{count}</span>
+        {label} <span className="ml-0.5 font-mono text-[0.625rem] text-faint">{count}</span>
       </button>
     </Tip>
   )
@@ -410,7 +410,7 @@ function Timeline({ items, expandAll, picked, onPick, onWriteOne }: { items: Sca
                     hint={plural(m.days.length, 'day')} />
                   {open.has(m.key) && m.days.map((d) => (
                     <div key={d.key} className="px-4 pb-2 sm:px-5 sm:pl-14">
-                      <div className="flex items-center gap-2 py-2 font-mono text-[11px] uppercase tracking-[0.12em] text-faint">
+                      <div className="flex items-center gap-2 py-2 font-mono text-[0.6875rem] uppercase tracking-[0.12em] text-faint">
                         <CalendarDays className="size-3.5" /> {dayHeading(d.date)} <span className="normal-case tracking-normal">· {d.items.length}</span>
                       </div>
                       <ul className="divide-y divide-line-soft rounded-xl border border-line-soft">
@@ -459,7 +459,7 @@ function GroupHeader({ level, open, onClick, label, count, hint }: { level: 'yea
       >
         <Icon className="size-4 shrink-0 text-faint" />
         <span className={level === 'year' ? 'display text-xl font-semibold' : 'text-sm font-semibold'}>{label}</span>
-        <span className="rounded-md bg-panel-2 px-1.5 py-0.5 font-mono text-[11px] text-muted">{count}</span>
+        <span className="rounded-md bg-panel-2 px-1.5 py-0.5 font-mono text-[0.6875rem] text-muted">{count}</span>
         {hint && !open && <span className="truncate text-xs text-faint">{hint}</span>}
       </button>
     </Tip>
@@ -506,7 +506,7 @@ function ScanRow({ item, picked, onPick, onWriteOne }: { item: ScanItem } & Pick
             {item.image_url && <SafeImg src={item.image_url} alt="" className="size-12 shrink-0 rounded-md object-cover" />}
             <div className="min-w-0 flex-1">
               <p className={clsx('text-sm', open ? 'font-medium text-accent' : 'line-clamp-2')}>{item.title}</p>
-              <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-faint">
+              <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[0.6875rem] text-faint">
                 <KindBadge item={item} />
                 <span className="truncate font-mono">
                   {time && <>{time} · </>}
@@ -582,7 +582,7 @@ function ArticleReader({ item, isPicked, canPick, onPick, onWriteOne }: { item: 
           {isPicked ? 'Picked · remove' : onWriteOne ? 'Combine with other articles' : 'Add to this story'}
         </Button>
         <Tip tip={{ title: 'Open original page', description: `Open ${host(item.url)} in a new tab.` }}>
-          <a href={item.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 text-[13px] text-ink hover:bg-panel-2">
+          <a href={item.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 text-[0.8125rem] text-ink hover:bg-panel-2">
             Open original <ExternalLink className="size-3.5" />
           </a>
         </Tip>
@@ -815,7 +815,7 @@ function KindBadge({ item }: { item: ScanItem }) {
     <Tip tip={{ title: label, description: desc }}>
       <span
         className={clsx(
-          'max-w-[60%] shrink-0 truncate rounded px-1.5 py-0.5 text-[10px] font-medium',
+          'max-w-[60%] shrink-0 truncate rounded px-1.5 py-0.5 text-[0.625rem] font-medium',
           about ? 'bg-info/10 text-info' : event ? 'bg-success/10 text-success' : 'bg-accent/10 text-accent',
         )}
       >

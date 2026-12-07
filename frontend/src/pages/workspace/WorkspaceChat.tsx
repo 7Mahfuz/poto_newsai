@@ -245,7 +245,7 @@ const Markdown = ({ children }: { children: string }) => (
 function Footer({ m }: { m: WorkspaceMessage }) {
   const trimmed = m.meta.trimmed ?? []
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-faint">
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[0.6875rem] text-faint">
       <span>{ago(m.created_at)}</span>
       {m.model && <span>{m.model.replace(/^gemini_web:/, 'gemini web: ')}</span>}
       {trimmed.length > 0 && (
@@ -318,13 +318,13 @@ function QuoteCard({ q }: { q: Quote }) {
   }
   return (
     <li className="rounded-xl border border-line-soft bg-panel-2/40 p-3">
-      <blockquote className="font-serif text-[15px] leading-relaxed text-ink">“{q.text}”</blockquote>
+      <blockquote className="font-serif text-[0.9375rem] leading-relaxed text-ink">“{q.text}”</blockquote>
       <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
         <span className="font-medium text-ink">{q.speaker || 'Unknown speaker'}</span>
         {q.role && <span>{q.role}</span>}
         {(q.material || q.time) && <span className="font-mono text-faint">{[q.material, q.time].filter(Boolean).join(' · ')}</span>}
         <Tip tip={{ title: c.label, description: c.desc }}>
-          <span className={clsx('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider', c.cls)}>
+          <span className={clsx('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[0.625rem] uppercase tracking-wider', c.cls)}>
             <c.icon className="size-3" /> {c.label}
           </span>
         </Tip>
@@ -389,7 +389,7 @@ function ArticleMessage({ m, w, onChanged }: { m: WorkspaceMessage; w: Workspace
           <p className="display mt-0.5 text-lg leading-snug font-semibold">{m.content}</p>
         </div>
         {m.article_id && (
-          <Link to={`/review/${m.article_id}`} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] font-medium hover:bg-panel-2">
+          <Link to={`/review/${m.article_id}`} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 text-[0.8125rem] font-medium hover:bg-panel-2">
             Open <ExternalLink className="size-3.5" />
           </Link>
         )}
@@ -436,7 +436,7 @@ function RevisionMessage({ m, w, onChanged }: { m: WorkspaceMessage; w: Workspac
           Undo
         </Button>
         {m.article_id && (
-          <Link to={`/review/${m.article_id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] text-muted hover:bg-panel-2 hover:text-ink">
+          <Link to={`/review/${m.article_id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[0.8125rem] text-muted hover:bg-panel-2 hover:text-ink">
             Open draft <ExternalLink className="size-3.5" />
           </Link>
         )}
@@ -445,7 +445,7 @@ function RevisionMessage({ m, w, onChanged }: { m: WorkspaceMessage; w: Workspac
         <div className="mt-3 grid gap-3 md:grid-cols-2">
           {(['before', 'after'] as const).map((k) => (
             <div key={k} className="rounded-lg border border-line-soft bg-panel-2/40 p-3">
-              <div className="mb-1 font-mono text-[10px] tracking-wider text-faint uppercase">{k}</div>
+              <div className="mb-1 font-mono text-[0.625rem] tracking-wider text-faint uppercase">{k}</div>
               <div className="max-h-72 overflow-y-auto text-sm"><Markdown>{m.meta[k] ?? ''}</Markdown></div>
             </div>
           ))}

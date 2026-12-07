@@ -67,7 +67,7 @@ export function Dashboard() {
             )}
             <RunButton running={running} />
           </div>
-          <span className="font-mono text-[11px] text-faint">
+          <span className="font-mono text-[0.6875rem] text-faint">
             {running ? `Run #${latest.id} in progress · ${duration(latest.started_at, null)}` : `Next scheduled pull ${clock(d.next_run_at)} · hourly`}
           </span>
         </div>
@@ -82,7 +82,7 @@ export function Dashboard() {
             {latest && <RunStatus run={latest} />}
           </div>
           {latest && (
-            <span className="font-mono text-[11px] text-faint">
+            <span className="font-mono text-[0.6875rem] text-faint">
               #{latest.id} · {latest.trigger} · started {ago(latest.started_at)}
               {latest.finished_at && ` · took ${duration(latest.started_at, latest.finished_at)}`}
             </span>
@@ -118,7 +118,7 @@ export function Dashboard() {
                 </div>
                 <div className="min-w-0">
                   <p className="line-clamp-2 text-sm leading-snug group-hover:text-accent">{a.headline}</p>
-                  <p className="mt-0.5 font-mono text-[11px] text-faint">{ago(a.created_at)}</p>
+                  <p className="mt-0.5 font-mono text-[0.6875rem] text-faint">{ago(a.created_at)}</p>
                 </div>
               </Link>
             ))}
@@ -231,7 +231,7 @@ function RunStatus({ run }: { run: Run }) {
     failed: ['text-danger', 'Failed'],
   } as const
   const [cls, label] = map[run.status]
-  return <span className={clsx('font-mono text-[11px] uppercase tracking-wider', cls)}>● {label}</span>
+  return <span className={clsx('font-mono text-[0.6875rem] uppercase tracking-wider', cls)}>● {label}</span>
 }
 
 function RunIssues({ run }: { run: Run }) {
@@ -246,7 +246,7 @@ function RunIssues({ run }: { run: Run }) {
         </button>
       </Tip>
       {open && (
-        <ul className="mt-3 space-y-1.5 font-mono text-[11px]">
+        <ul className="mt-3 space-y-1.5 font-mono text-[0.6875rem]">
           {errors.map((e, i) => (
             <li key={i} className="flex gap-3 text-muted">
               <span className="w-16 shrink-0 text-accent">{e.step}</span>
@@ -300,7 +300,7 @@ function SourcesHealth({ d }: { d: DashboardData }) {
           <span key={h} style={{ width: `${((d.sources.health[h] ?? 0) / total) * 100}%`, background: colors[h] }} />
         ))}
       </div>
-      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-faint">
+      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[0.6875rem] text-faint">
         {order.filter((h) => d.sources.health[h]).map((h) => (
           <span key={h} className="flex items-center gap-1.5"><HealthDot health={h} /> {d.sources.health[h]} {h}</span>
         ))}
@@ -317,7 +317,7 @@ function RecentRuns({ runs }: { runs: Run[] }) {
       <div className="mt-3 overflow-x-auto">
         <table className="w-full min-w-[640px] text-sm">
           <thead>
-            <tr className="border-y border-line-soft text-left font-mono text-[11px] uppercase tracking-wider text-faint">
+            <tr className="border-y border-line-soft text-left font-mono text-[0.6875rem] uppercase tracking-wider text-faint">
               <th className="px-5 py-2 font-normal">Run</th>
               <th className="px-3 py-2 font-normal">Started</th>
               <th className="px-3 py-2 font-normal">Duration</th>

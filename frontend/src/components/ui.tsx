@@ -42,7 +42,7 @@ export function Button({
       className={clsx(
         'inline-flex items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap transition-all duration-150',
         'disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.98]',
-        size === 'sm' ? 'h-8 px-3 text-[13px]' : 'h-10 px-4 text-sm',
+        size === 'sm' ? 'h-8 px-3 text-[0.8125rem]' : 'h-10 px-4 text-sm',
         variant === 'primary' && 'bg-accent text-on-accent hover:bg-accent-hover shadow-[0_8px_20px_-10px_var(--c-accent)]',
         variant === 'outline' && 'border border-line bg-panel text-ink hover:border-faint hover:bg-panel-2',
         variant === 'ghost' && 'text-muted hover:bg-panel-2 hover:text-ink',
@@ -80,7 +80,7 @@ export function Card({ className, children }: { className?: string; children: Re
 }
 
 export function Eyebrow({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={clsx('font-mono text-[11px] tracking-[0.14em] text-faint uppercase', className)}>{children}</div>
+  return <div className={clsx('font-mono text-[0.6875rem] tracking-[0.14em] text-faint uppercase', className)}>{children}</div>
 }
 
 const inputBase =
@@ -102,7 +102,7 @@ export function Select({ tip, ...props }: SelectHTMLAttributes<HTMLSelectElement
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="block space-y-1.5">
-      <span className="text-[13px] font-medium text-muted">{label}</span>
+      <span className="text-[0.8125rem] font-medium text-muted">{label}</span>
       {children}
       {hint && <span className="block text-xs text-faint">{hint}</span>}
     </label>
@@ -134,7 +134,7 @@ const STATUS_STYLE: Record<ArticleStatus, string> = {
 
 export function StatusPill({ status }: { status: ArticleStatus }) {
   return (
-    <span className={clsx('inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider', STATUS_STYLE[status])}>
+    <span className={clsx('inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[0.6875rem] uppercase tracking-wider', STATUS_STYLE[status])}>
       <span className="size-1.5 rounded-full bg-current" />
       {status === 'draft' ? 'in review' : status}
     </span>

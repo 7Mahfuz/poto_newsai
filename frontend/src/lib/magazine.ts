@@ -78,6 +78,12 @@ export const defaultSettings = (): IssueSettings => ({
   cover_html: '',
   cover_upload_id: null,
   cover_upload_role: 'page',
+  qr_code: true,
+  qr_vertical: 'bottom',
+  qr_horizontal: 'right',
+  design_theme: 'classic',
+  font_family: 'georgia',
+  text_size: 'medium',
 })
 
 export function storyDate(iso: string | null): string {

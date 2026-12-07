@@ -38,7 +38,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
             ? 'The app was updated while this tab was open. Reload to get the latest version.'
             : 'Your saved work is safe. Try again, or reload the app if it keeps happening.'}
         </p>
-        {!staleBuild && <p className="mt-3 break-words font-mono text-[11px] text-faint">{error.message}</p>}
+        {!staleBuild && <p className="mt-3 break-words font-mono text-[0.6875rem] text-faint">{error.message}</p>}
         <div className="mt-6 flex justify-center gap-2">
           {!staleBuild && (
             <Tip tip={{ title: 'Try again', description: 'Reset this view and re-render the page.' }}>

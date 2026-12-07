@@ -16,7 +16,7 @@ import type { CapabilityLevel, OrgGroup, OrgInput, OrgLinkKind, OrgStatus, Sourc
 
 export function StatusBadge({ status }: { status: OrgStatus }) {
   return (
-    <span className={clsx('rounded-md border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider', STATUS[status].tone)}>
+    <span className={clsx('rounded-md border px-1.5 py-0.5 font-mono text-[0.625rem] uppercase tracking-wider', STATUS[status].tone)}>
       {STATUS[status].label}
     </span>
   )
@@ -372,7 +372,7 @@ export function SourceListDialog({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line-soft px-4 py-3 font-mono text-[11px] text-faint sm:px-6">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line-soft px-4 py-3 font-mono text-[0.6875rem] text-faint sm:px-6">
             <span className="flex items-center gap-1.5"><MapPin className="size-3.5" /> {data.region}</span>
             <Tip tip={{ title: 'Schedule', description: 'Statuses are re-checked every Monday, or when you press Re-check now.' }}>
               <span>Checked {data.checked_on}</span>
@@ -408,13 +408,13 @@ function OrgRow({
   const h = healthOf(org)
   return (
     <li className="group flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-start sm:gap-4 sm:px-6">
-      <span className="hidden w-6 shrink-0 pt-0.5 text-right font-mono text-[11px] text-faint sm:block">{n}</span>
+      <span className="hidden w-6 shrink-0 pt-0.5 text-right font-mono text-[0.6875rem] text-faint sm:block">{n}</span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">{org.name}</span>
           <StatusBadge status={org.status} />
         </div>
-        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-faint">
+        <p className="font-mono text-[0.625rem] uppercase tracking-[0.14em] text-faint">
           {org.org_type}{org.group === 'companies' && ' · covered company'}
         </p>
         <p className="mt-1 text-sm text-muted">{org.note}</p>
@@ -450,7 +450,7 @@ function OrgRow({
             if (!cap) return null
             return (
               <Tip key={c.key} tip={{ title: `${c.label}: ${LEVEL[cap.level].label}`, description: cap.note }}>
-                <span className="flex items-center gap-1 pr-1.5 text-[11px] text-faint">
+                <span className="flex items-center gap-1 pr-1.5 text-[0.6875rem] text-faint">
                   <LevelIcon level={cap.level} small />
                   <span className="hidden lg:inline">{c.label}</span>
                 </span>
@@ -469,7 +469,7 @@ function OrgRow({
         )}
         {h.when && (
           <Tip tip={{ title: 'Last scanned', description: new Date(h.when).toLocaleString() }}>
-            <span className="text-[11px] text-faint">scanned {ago(h.when)}</span>
+            <span className="text-[0.6875rem] text-faint">scanned {ago(h.when)}</span>
           </Tip>
         )}
         <span className="text-xs text-muted">{org.feeds.length ? plural(org.feeds.length, 'readable feed') : ''}</span>
@@ -678,11 +678,11 @@ function Chip({ active, onClick, label, count, tip }: { active: boolean; onClick
         onClick={onClick}
         aria-pressed={active}
         className={clsx(
-          'rounded-lg border px-2.5 py-1 text-[13px] transition-colors',
+          'rounded-lg border px-2.5 py-1 text-[0.8125rem] transition-colors',
           active ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line-soft text-muted hover:border-line hover:text-ink',
         )}
       >
-        {label} <span className="ml-0.5 font-mono text-[11px] text-faint">{count}</span>
+        {label} <span className="ml-0.5 font-mono text-[0.6875rem] text-faint">{count}</span>
       </button>
     </Tip>
   )

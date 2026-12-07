@@ -79,7 +79,7 @@ export function WakeupPress({
               <button
                 type="button"
                 onClick={onSkipPreview}
-                className="inline-flex h-8 items-center rounded-lg border border-line bg-panel/85 px-3 font-mono text-[11px] text-muted backdrop-blur transition-colors hover:border-p24-navy hover:text-ink"
+                className="inline-flex h-8 items-center rounded-lg border border-line bg-panel/85 px-3 font-mono text-[0.6875rem] text-muted backdrop-blur transition-colors hover:border-p24-navy hover:text-ink"
               >
                 Skip preview
               </button>
@@ -100,7 +100,7 @@ export function WakeupPress({
               <BrandLogo decorative className="h-10 sm:h-14" />
             </div>
 
-            <div className="mt-4 flex items-center justify-between gap-3 border-y-[3px] border-double border-ink/60 py-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+            <div className="mt-4 flex items-center justify-between gap-3 border-y-[3px] border-double border-ink/60 py-1.5 font-mono text-[0.625rem] uppercase tracking-[0.16em] text-muted">
               <span className="truncate">{dateline}</span>
               <span className="hidden shrink-0 sm:inline">NewsAI · Editor&apos;s desk</span>
             </div>
@@ -147,7 +147,7 @@ function LeadStory({ seed }: { seed: number }) {
   const body = lineWidths(seed + 7, 6, 55, 100)
   return (
     <motion.div exit={{ opacity: 0, transition: { duration: 0.35 } }}>
-      <div className="mb-2.5 font-mono text-[10px] uppercase tracking-[0.18em] text-p24-red">Lead story</div>
+      <div className="mb-2.5 font-mono text-[0.625rem] uppercase tracking-[0.18em] text-p24-red">Lead story</div>
       <div className="space-y-2">
         {head.map((w, i) => (
           <InkBar key={i} width={i === 0 ? 100 : w} delay={0.1 + i * 0.35} className="h-3.5 bg-ink/85 sm:h-4" />
@@ -185,7 +185,7 @@ function WireColumn({ tick, printed }: { tick: number; printed: boolean }) {
   })
   return (
     <div className="hidden sm:block sm:border-l sm:border-line-soft sm:pl-5">
-      <div className="mb-2.5 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+      <div className="mb-2.5 flex items-center gap-2 font-mono text-[0.625rem] uppercase tracking-[0.18em] text-muted">
         <span className={`size-1.5 rounded-full bg-p24-red ${printed ? '' : 'animate-pulse-dot'}`} />
         The wire
       </div>
@@ -199,7 +199,7 @@ function WireColumn({ tick, printed }: { tick: number; printed: boolean }) {
               animate={{ opacity: 1 - item.depth * 0.15, y: 0 }}
               exit={{ opacity: 0, transition: { duration: 0.2 } }}
               transition={{ duration: 0.4, ease: EASE_INK }}
-              className="flex items-center justify-between gap-2 rounded-md border border-line-soft bg-panel px-2.5 py-1.5 font-mono text-[11px] text-ink"
+              className="flex items-center justify-between gap-2 rounded-md border border-line-soft bg-panel px-2.5 py-1.5 font-mono text-[0.6875rem] text-ink"
             >
               <span className="truncate">{item.name}</span>
               {item.pulling ? (
@@ -226,7 +226,7 @@ function PressRoller() {
         transition={{ duration: 0.7, ease: [0.65, 0, 0.35, 1] }}
       />
       <motion.div
-        className="pointer-events-none absolute right-5 top-5 rounded-md border-2 border-p24-red px-2 py-0.5 font-mono text-[11px] font-bold uppercase tracking-[0.2em] text-p24-red sm:right-7 sm:top-7"
+        className="pointer-events-none absolute right-5 top-5 rounded-md border-2 border-p24-red px-2 py-0.5 font-mono text-[0.6875rem] font-bold uppercase tracking-[0.2em] text-p24-red sm:right-7 sm:top-7"
         initial={{ opacity: 0, scale: 1.8, rotate: -14 }}
         animate={{ opacity: 0.9, scale: 1, rotate: -8 }}
         transition={{ delay: 0.35, duration: 0.3, ease: 'backOut' }}
@@ -288,7 +288,7 @@ function StatusPanel({
                 )}
               </div>
               <div
-                className={`mt-1.5 hidden truncate font-mono text-[10px] uppercase tracking-[0.1em] sm:block ${
+                className={`mt-1.5 hidden truncate font-mono text-[0.625rem] uppercase tracking-[0.1em] sm:block ${
                   active ? 'text-ink' : done ? 'text-muted' : 'text-faint'
                 }`}
               >
@@ -298,7 +298,7 @@ function StatusPanel({
           )
         })}
       </ol>
-      <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.1em] text-ink sm:hidden">{stage.label}</p>
+      <p className="mt-2 font-mono text-[0.625rem] uppercase tracking-[0.1em] text-ink sm:hidden">{stage.label}</p>
 
       {!stalled && (
         <p className="mt-3 text-xs leading-relaxed text-muted">

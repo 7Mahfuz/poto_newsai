@@ -91,7 +91,7 @@ export function Queue() {
                 >
                   {active && <motion.span layoutId="queue-tab" className="absolute inset-0 rounded-lg bg-panel-2" transition={{ type: 'spring', duration: 0.35 }} />}
                   <span className="relative">{t.label}</span>
-                  <span className={clsx('relative font-mono text-[11px]', active ? 'text-accent' : 'text-faint')}>{n}</span>
+                  <span className={clsx('relative font-mono text-[0.6875rem]', active ? 'text-accent' : 'text-faint')}>{n}</span>
                 </button>
               </Tip>
             )
@@ -208,14 +208,14 @@ function TopicChip({ label, icon: Icon, count, active, onClick }: { label: strin
         onClick={onClick}
         aria-pressed={active}
         className={clsx(
-          'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] transition-colors',
+          'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.8125rem] transition-colors',
           active ? 'border-accent bg-accent text-on-accent' : 'border-line bg-panel text-muted hover:border-faint hover:text-ink',
           !active && count === 0 && 'opacity-55',
         )}
       >
         <Icon className="size-3.5" />
         {label}
-        <span className={clsx('font-mono text-[11px]', active ? 'opacity-80' : 'text-faint')}>{count}</span>
+        <span className={clsx('font-mono text-[0.6875rem]', active ? 'opacity-80' : 'text-faint')}>{count}</span>
       </button>
     </Tip>
   )
@@ -238,7 +238,7 @@ function DraftCard({ a, i }: { a: ArticleCard; i: number }) {
           <div className="absolute left-3 top-3"><StatusPill status={a.status} /></div>
         </div>
         <div className="flex flex-1 flex-col p-5">
-          <span className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-accent">
+          <span className="flex items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-[0.14em] text-accent">
             <topic.icon className="size-3.5" /> {a.category}
           </span>
           <h3 className="display mt-2 text-xl font-semibold leading-tight group-hover:text-accent">{a.headline}</h3>
@@ -263,7 +263,7 @@ function DraftCard({ a, i }: { a: ArticleCard; i: number }) {
               <OriginalityMeter score={a.originality_score} compact />
             </div>
           </div>
-          <p className="mt-2 font-mono text-[10px] text-faint">{ago(a.created_at)}</p>
+          <p className="mt-2 font-mono text-[0.625rem] text-faint">{ago(a.created_at)}</p>
         </div>
       </Link>
     </motion.div>

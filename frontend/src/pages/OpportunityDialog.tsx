@@ -407,7 +407,7 @@ function OpportunityForm({
         </div>
 
         <div className="space-y-1.5">
-          <span className="text-[13px] font-medium text-muted">Region</span>
+          <span className="text-[0.8125rem] font-medium text-muted">Region</span>
           <div className="flex flex-wrap gap-2">
             {[...REGIONS, 'National'].map((r) => (
               <button
@@ -475,7 +475,7 @@ function OpportunityForm({
         </Field>
 
         <div className="space-y-1.5">
-          <span className="text-[13px] font-medium text-muted">Picture</span>
+          <span className="text-[0.8125rem] font-medium text-muted">Picture</span>
           <div className="flex gap-3">
             <SafeImg src={f.image_url ?? undefined} className="h-20 w-32 shrink-0 rounded-lg border border-line-soft object-cover" />
             <div className="min-w-0 flex-1 space-y-2">
@@ -561,7 +561,7 @@ function Segmented<T extends string>({
 }) {
   return (
     <div className="space-y-1.5">
-      <span className="text-[13px] font-medium text-muted">{label}</span>
+      <span className="text-[0.8125rem] font-medium text-muted">{label}</span>
       <div role="radiogroup" aria-label={label} className="flex rounded-lg border border-line bg-panel-2/60 p-0.5">
         {options.map((o) => (
           <button
@@ -572,7 +572,7 @@ function Segmented<T extends string>({
             title={o.title}
             onClick={() => onChange(o.value)}
             className={clsx(
-              'h-8 flex-1 rounded-md px-2 text-[13px] transition-colors',
+              'h-8 flex-1 rounded-md px-2 text-[0.8125rem] transition-colors',
               value === o.value ? 'bg-panel font-medium text-ink shadow-sm' : 'text-muted hover:text-ink',
             )}
           >

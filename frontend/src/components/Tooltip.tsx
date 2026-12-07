@@ -426,20 +426,20 @@ function TooltipViewport({
               {active.spec.effect === 'hero' && (
                 <span className={clsx('size-1.5 shrink-0 rounded-full', active.spec.tone === 'info' ? 'bg-info' : 'bg-accent')} />
               )}
-              <span className="text-[12.5px] font-medium leading-snug text-ink">{active.spec.title}</span>
+              <span className="text-[0.78125rem] font-medium leading-snug text-ink">{active.spec.title}</span>
               {active.spec.shortcut && (
-                <kbd className="ml-auto shrink-0 rounded border border-line bg-panel-2 px-1.5 py-0.5 font-mono text-[10px] text-muted">
+                <kbd className="ml-auto shrink-0 rounded border border-line bg-panel-2 px-1.5 py-0.5 font-mono text-[0.625rem] text-muted">
                   {active.spec.shortcut}
                 </kbd>
               )}
             </div>
 
             {active.spec.description && (
-              <p className="mt-0.5 text-[12px] leading-snug text-muted">{active.spec.description}</p>
+              <p className="mt-0.5 text-[0.75rem] leading-snug text-muted">{active.spec.description}</p>
             )}
 
             {active.spec.disabledReason && (
-              <p className="mt-1 border-t border-line-soft pt-1 text-[11px] font-medium leading-snug text-accent">
+              <p className="mt-1 border-t border-line-soft pt-1 text-[0.6875rem] font-medium leading-snug text-accent">
                 {active.spec.disabledReason}
               </p>
             )}

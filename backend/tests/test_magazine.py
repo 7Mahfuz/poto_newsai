@@ -158,6 +158,78 @@ def test_html_has_cover_contents_and_stories(wp):
     assert "Read online:" in html
 
 
+def test_qr_code_on_every_story_bottom_right_by_default(wp):
+    html = svc.render_html(svc.build_issue(svc.MagazineOptions(post_ids=[1, 2])))
+    assert html.count('class="qr qr-bottom qr-right"') == 2
+    # the QR block follows the story's text and "Read online" line, inside its article
+    story = html.split('id="a-1"')[1].split("</article>")[0]
+    assert story.index("Read online") < story.index('class="qr ')
+
+
+def test_qr_code_position_and_off_switch(wp):
+    top_left = svc.render_html(svc.build_issue(svc.MagazineOptions(post_ids=[1], qr_vertical="top", qr_horizontal="left")))
+    story = top_left.split('id="a-1"')[1].split("</article>")[0]
+    assert 'class="qr qr-top qr-left"' in story and story.index('class="qr ') < story.index("<h2>")
+    centre = svc.render_html(svc.build_issue(svc.MagazineOptions(post_ids=[1], qr_horizontal="center")))
+    assert "qr-bottom qr-center" in centre
+    off = svc.render_html(svc.build_issue(svc.MagazineOptions(post_ids=[1], qr_code=False)))
+    assert 'class="qr ' not in off
+
+
+def test_qr_png_encodes_the_story_link():
+    png = svc.qr_png("https://potomac24.com/story-1/")
+    assert png and png.startswith(b"\x89PNG")
+    assert svc.qr_png("javascript:alert(1)") is None
+
+
+def test_docx_has_qr_picture_per_story(wp, monkeypatch):
+    monkeypatch.setattr(svc, "_fetch_image", lambda url: None)  # no photos: any picture is a QR code
+    from app.services.magazine_docx import render_docx
+
+    def media(**kw):
+        data = render_docx(svc.build_issue(svc.MagazineOptions(post_ids=[1, 2], **kw)))
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            return [n for n in z.namelist() if n.startswith("word/media/") and n.endswith(".png")]
+
+    with_qr = len(media())
+    assert with_qr - len(media(qr_code=False)) == 2
+
+
+def test_design_defaults_keep_the_classic_look(wp):
+    html = svc.render_html(svc.build_issue(svc.MagazineOptions(post_ids=[1])))
+    assert "--accent: #b24a26" in html and "font-size: 11.0pt" in html
+    assert "Georgia" in html.split("body { font-family:")[-1].split(";")[0]
+
+
+def test_leaf_theme_font_and_size_apply_to_html(wp):
+    o = svc.MagazineOptions(post_ids=[1], design_theme="leaf", font_family="verdana", text_size="large")
+    html = svc.render_html(svc.build_issue(o))
+    assert "--accent: #3b7a4a" in html and "--paper: #f4f8ec" in html
+    assert "body { font-family: Verdana," in html and "font-size: 12.65pt" in html
+    assert "background: #f4f8ec;" in html.split("@page {")[-1].split("@bottom-left")[0]  # PDF pages are tinted
+    small = svc.render_html(svc.build_issue(svc.MagazineOptions(post_ids=[1], text_size="small")))
+    assert "font-size: 10.12pt" in small
+
+
+def test_design_options_reject_unknown_values():
+    with pytest.raises(ValueError):
+        svc.MagazineOptions(post_ids=[1], font_family="comic-sans")
+    with pytest.raises(ValueError):
+        svc.MagazineOptions(post_ids=[1], design_theme="neon")
+
+
+def test_docx_uses_chosen_font_size_and_theme(wp, monkeypatch):
+    monkeypatch.setattr(svc, "_fetch_image", lambda url: None)
+    from app.services.magazine_docx import render_docx
+
+    o = svc.MagazineOptions(post_ids=[1], design_theme="leaf", font_family="arial", text_size="large")
+    with zipfile.ZipFile(io.BytesIO(render_docx(svc.build_issue(o)))) as z:
+        styles = z.read("word/styles.xml").decode()
+        body = z.read("word/document.xml").decode()
+    assert 'w:ascii="Arial"' in styles and 'w:val="25"' in styles  # body 11pt x 1.15 = 12.5pt (25 half-points)
+    assert "3B7A4A" in body and "B24A26" not in body
+
+
 def test_excerpt_mode_uses_summary(wp):
     issue = svc.build_issue(svc.MagazineOptions(post_ids=[2], full_text=False))
     assert issue.articles[0].body_html == "<p>A short summary of the story</p>"

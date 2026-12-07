@@ -120,9 +120,9 @@ export function Sources() {
                 <button className="min-w-0 flex-1 text-left" onClick={() => { setPrefill(null); setEditing(s) }}>
                   <div className="flex items-center gap-2">
                     <span className="font-medium hover:text-accent">{s.name}</span>
-                    <span className="rounded bg-panel-2 px-1.5 py-0.5 text-[11px] text-muted">{s.category}</span>
+                    <span className="rounded bg-panel-2 px-1.5 py-0.5 text-[0.6875rem] text-muted">{s.category}</span>
                   </div>
-                  <div className="mt-0.5 truncate font-mono text-[11px] text-faint">{host(s.url)} · every {s.fetch_interval_min} min · {s.articles_count} articles read</div>
+                  <div className="mt-0.5 truncate font-mono text-[0.6875rem] text-faint">{host(s.url)} · every {s.fetch_interval_min} min · {s.articles_count} articles read</div>
                 </button>
               </Tip>
               <div className="flex w-full items-center gap-4 sm:w-auto">
@@ -134,7 +134,7 @@ export function Sources() {
                   </div>
                   {s.last_error && (
                     <Tip tip={{ title: 'Last fetch error', description: s.last_error }}>
-                      <p className="mt-0.5 truncate text-[11px] text-danger/80">{s.last_error}</p>
+                      <p className="mt-0.5 truncate text-[0.6875rem] text-danger/80">{s.last_error}</p>
                     </Tip>
                   )}
                 </div>
@@ -353,7 +353,7 @@ export function TestPreview({ test, loading }: { test: SourceTest | null; loadin
     <div className="rounded-xl border border-success/25 bg-success/[0.04]">
       <div className="flex items-center justify-between border-b border-line-soft px-4 py-2.5">
         <span className="text-sm text-success">Found {test.items.length} articles</span>
-        <span className="font-mono text-[11px] text-faint">via {test.method}{test.feed_url ? ` · ${host(test.feed_url)}` : ''}</span>
+        <span className="font-mono text-[0.6875rem] text-faint">via {test.method}{test.feed_url ? ` · ${host(test.feed_url)}` : ''}</span>
       </div>
       <ul className="max-h-80 divide-y divide-line-soft overflow-y-auto">
         {test.items.map((i) => (
@@ -387,7 +387,7 @@ function Suggestions({ existing, onPick }: { existing: Source[]; onPick: (s: Sou
                 <span className="text-sm font-medium group-hover:text-accent">{s.name}</span>
                 <Plus className="size-4 text-faint group-hover:text-accent" />
               </div>
-              <span className="mt-1 block truncate font-mono text-[11px] text-faint">{s.category} · {host(s.url)}</span>
+              <span className="mt-1 block truncate font-mono text-[0.6875rem] text-faint">{s.category} · {host(s.url)}</span>
             </button>
           </Tip>
         ))}

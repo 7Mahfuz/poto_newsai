@@ -182,7 +182,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
             <ArrowLeft className="size-4" /> Review queue
           </Link>
         </Tip>
-        <div className="flex items-center gap-3 font-mono text-[11px] text-faint">
+        <div className="flex items-center gap-3 font-mono text-[0.6875rem] text-faint">
           <StatusPill status={article.status} />
           <span>written {ago(article.created_at)}</span>
           {article.model_used && <span className="hidden md:inline">· {article.model_used} · prompt v{article.prompt_version}</span>}
@@ -195,7 +195,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
         <aside className="lg:col-span-2 2xl:sticky 2xl:top-20 2xl:col-span-1 2xl:max-h-[calc(100vh-6rem)] 2xl:overflow-y-auto 2xl:pr-1">
           <div className="mb-3 flex items-baseline justify-between">
             <Eyebrow>Sources · {article.sources.length}</Eyebrow>
-            <span className="text-[11px] text-faint">hover a source or claim to trace it</span>
+            <span className="text-[0.6875rem] text-faint">hover a source or claim to trace it</span>
           </div>
           <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-1">
           {article.sources.map((s) => (
@@ -223,7 +223,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
           {article.image_url ? (
             <figure>
               <SafeImg src={article.image_url} alt="" className="aspect-[16/8] w-full object-cover" />
-              <figcaption className="border-b border-line-soft px-6 py-2 font-mono text-[11px] text-faint sm:px-10">{article.image_credit}</figcaption>
+              <figcaption className="border-b border-line-soft px-6 py-2 font-mono text-[0.6875rem] text-faint sm:px-10">{article.image_credit}</figcaption>
             </figure>
           ) : (
             <div className="flex items-center gap-2 border-b border-dashed border-line px-6 py-3 text-sm text-faint sm:px-10">
@@ -281,7 +281,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
                   <Input value={draft.dek} onChange={(e) => setDraft({ ...draft, dek: e.target.value })} placeholder="One sentence under the headline" />
                 </Field>
                 <Field label="Body" hint="Markdown: blank line between paragraphs, ## for subheads. Saving re-checks the wording against the sources.">
-                  <Textarea value={draft.body_md} onChange={(e) => setDraft({ ...draft, body_md: e.target.value })} rows={22} className="font-serif text-[17px]" />
+                  <Textarea value={draft.body_md} onChange={(e) => setDraft({ ...draft, body_md: e.target.value })} rows={22} className="font-serif text-[1.0625rem]" />
                 </Field>
                 <Field label="Summary">
                   <Textarea value={draft.summary} onChange={(e) => setDraft({ ...draft, summary: e.target.value })} rows={3} placeholder="2–3 sentences" />
@@ -299,7 +299,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
               <>
                 <h1 className="display mt-3 text-3xl font-bold leading-[1.05] sm:text-[2.6rem]">{article.headline}</h1>
                 {article.dek && <p className="mt-4 font-serif text-xl italic leading-snug text-muted">{article.dek}</p>}
-                <div className="prose dark:prose-invert mt-8 max-w-none font-serif text-[18px] leading-[1.75] prose-p:text-ink/90 prose-headings:font-display prose-headings:tracking-tight prose-a:text-accent prose-strong:text-ink prose-blockquote:border-accent/60">
+                <div className="prose dark:prose-invert mt-8 max-w-none font-serif text-[1.125rem] leading-[1.75] prose-p:text-ink/90 prose-headings:font-display prose-headings:tracking-tight prose-a:text-accent prose-strong:text-ink prose-blockquote:border-accent/60">
                   <Markdown>{article.body_md}</Markdown>
                 </div>
                 <p className="mt-8 border-t border-line-soft pt-4 text-sm text-faint">
@@ -397,7 +397,7 @@ function TopicPicker({ value, onChange }: { value: string; onChange: (v: string)
   const Icon = categoryMeta(value).icon
   return (
     <Tip tip={{ title: 'Change topic', description: 'Reassign this story to a different news category.' }}>
-      <label className="relative inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-accent hover:bg-accent/10">
+      <label className="relative inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 font-mono text-[0.6875rem] uppercase tracking-[0.14em] text-accent hover:bg-accent/10">
         <Icon className="size-3.5" />
         {value}
         <ChevronDown className="size-3" />
@@ -443,8 +443,8 @@ function SourceCard({
       <div className="p-4">
         <div className="flex items-center gap-2">
           <span className="size-2.5 rounded-full" style={{ background: ink }} />
-          <span className="text-[13px] font-semibold" style={{ color: ink }}>{source.source.name}</span>
-          <span className="ml-auto font-mono text-[10px] text-faint">{ago(source.published_at ?? source.fetched_at)}</span>
+          <span className="text-[0.8125rem] font-semibold" style={{ color: ink }}>{source.source.name}</span>
+          <span className="ml-auto font-mono text-[0.625rem] text-faint">{ago(source.published_at ?? source.fetched_at)}</span>
         </div>
         {isSubmitted(source) ? (
           <p className="mt-2 text-sm leading-snug">{source.title}</p>
@@ -454,7 +454,7 @@ function SourceCard({
             <ExternalLink className="ml-1 inline size-3 opacity-50 group-hover:opacity-100" />
           </a>
         )}
-        <div className="mt-2 flex items-center justify-between font-mono text-[10px] text-faint">
+        <div className="mt-2 flex items-center justify-between font-mono text-[0.625rem] text-faint">
           <span>
             {isCard(source)
               ? source.author ? `card · ${source.author}` : 'Funding / Pitch card'
@@ -496,7 +496,7 @@ function SourceCard({
           {overlap && overlap.copied_runs.length > 0 && (
             <div>
               <p className="font-medium text-danger">Wording shared with this source:</p>
-              {overlap.copied_runs.map((r, i) => <p key={i} className="mt-1 rounded bg-danger/10 px-2 py-1 font-mono text-[10px] text-danger">…{r}…</p>)}
+              {overlap.copied_runs.map((r, i) => <p key={i} className="mt-1 rounded bg-danger/10 px-2 py-1 font-mono text-[0.625rem] text-danger">…{r}…</p>)}
             </div>
           )}
           <details className="text-faint">
@@ -797,7 +797,7 @@ function AiTools({
         body: (
           <div className="space-y-2">
             {r.summary_of_changes && <p>{r.summary_of_changes}</p>}
-            <p className="font-mono text-[11px] text-faint">{words(article.body_md)} → {words(r.body_md)} words</p>
+            <p className="font-mono text-[0.6875rem] text-faint">{words(article.body_md)} → {words(r.body_md)} words</p>
             <div className="prose prose-sm max-h-72 max-w-none overflow-y-auto rounded-lg border border-line-soft bg-panel-2/40 p-3 text-ink dark:prose-invert">
               <Markdown>{r.body_md}</Markdown>
             </div>
@@ -851,7 +851,7 @@ function AiTools({
                       disabled={!!locked}
                       className="w-full px-3 py-2 text-left transition-colors hover:bg-panel-2 disabled:opacity-50"
                     >
-                      {h.angle && <span className="font-mono text-[10px] uppercase tracking-wider text-faint">{h.angle}</span>}
+                      {h.angle && <span className="font-mono text-[0.625rem] uppercase tracking-wider text-faint">{h.angle}</span>}
                       <span className="block text-sm font-medium leading-snug">{h.headline}</span>
                       {h.dek && <span className="mt-0.5 block text-xs text-muted">{h.dek}</span>}
                     </button>
@@ -1072,14 +1072,14 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
                     className={clsx('group relative aspect-square overflow-hidden rounded-lg border-2 transition-all', active ? 'border-accent' : 'border-transparent hover:border-line')}
                   >
                     <SafeImg src={c.thumb ?? c.url} alt="" loading="lazy" className={clsx('size-full object-cover', !c.safe && 'opacity-50 grayscale')} />
-                    {!c.safe && <span className="absolute inset-x-0 bottom-0 bg-canvas/85 py-0.5 text-center font-mono text-[9px] uppercase text-danger">reference</span>}
+                    {!c.safe && <span className="absolute inset-x-0 bottom-0 bg-canvas/85 py-0.5 text-center font-mono text-[0.5625rem] uppercase text-danger">reference</span>}
                     {active && <span className="absolute right-1 top-1 grid size-5 place-items-center rounded-full bg-accent text-on-accent"><Check className="size-3" /></span>}
                   </button>
                 </Tip>
               )
             })}
           </div>
-          <p className="mt-2 text-[11px] text-faint">Free-licensed images first. Faded ones are the outlets' own photos, shown for reference only.</p>
+          <p className="mt-2 text-[0.6875rem] text-faint">Free-licensed images first. Faded ones are the outlets' own photos, shown for reference only.</p>
         </>
       )}
     </Card>
@@ -1116,7 +1116,7 @@ function Feedback({ article, onSave }: { article: ArticleDetail; onSave: (b: Par
           })}
         </div>
       </div>
-      <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Notes for the team or for tuning prompts" className="mt-3 text-[13px]" />
+      <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Notes for the team or for tuning prompts" className="mt-3 text-[0.8125rem]" />
       {notes !== (article.reviewer_notes ?? '') && (
         <Button
           size="sm"

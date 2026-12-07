@@ -3,13 +3,154 @@ import { clsx } from 'clsx'
 import { ArrowDown, ArrowLeft, ArrowUp, Code2, FileDown, FileText, GripVertical, LoaderCircle, Printer, RefreshCw, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { Button, Card, Empty, Eyebrow, Field, Input, SafeImg, Textarea, Toggle } from '../components/ui'
+import { Button, Card, Empty, Eyebrow, Field, Input, SafeImg, Select, Textarea, Toggle } from '../components/ui'
 import { api } from '../lib/api'
 import { plural } from '../lib/format'
 import { fileStem, saveBlob, storyDate, useDebounced } from '../lib/magazine'
 import type { IssueSettings } from '../lib/magazine'
-import type { MagazineOptions, MagazinePost } from '../lib/types'
+import type { MagazineFont, MagazineOptions, MagazinePost, MagazineTextSize, MagazineTheme, QrHorizontal, QrVertical } from '../lib/types'
 import { MagazineCover } from './MagazineCover'
+
+const DESIGN_THEMES: { id: MagazineTheme; label: string; hint: string; paper: string; accent: string }[] = [
+  { id: 'classic', label: 'Classic', hint: 'Ivory pages, clay accent', paper: '#fbfaf7', accent: '#b24a26' },
+  { id: 'leaf', label: 'Leaf', hint: 'Soft green pages, leaf accent', paper: '#f4f8ec', accent: '#3b7a4a' },
+]
+const DESIGN_FONTS: { id: MagazineFont; label: string; stack: string }[] = [
+  { id: 'georgia', label: 'Georgia (serif)', stack: 'Georgia, serif' },
+  { id: 'times', label: 'Times New Roman (serif)', stack: "'Times New Roman', serif" },
+  { id: 'arial', label: 'Arial (sans-serif)', stack: 'Arial, sans-serif' },
+  { id: 'verdana', label: 'Verdana (wide, easy to read)', stack: 'Verdana, sans-serif' },
+]
+const DESIGN_SIZES: { id: MagazineTextSize; label: string }[] = [
+  { id: 'small', label: 'Small' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'large', label: 'Large' },
+]
+
+/** Colours, typeface and text size of the magazine's inside pages (HTML, PDF and Word). */
+function DesignSetup({ settings, set }: { settings: IssueSettings; set: (patch: Partial<IssueSettings>) => void }) {
+  const font = DESIGN_FONTS.find((f) => f.id === settings.font_family) ?? DESIGN_FONTS[0]
+  return (
+    <Card className="space-y-4 p-5">
+      <Eyebrow>Design</Eyebrow>
+      <div>
+        <span className="text-[0.8125rem] font-medium text-muted">Theme</span>
+        <div role="radiogroup" aria-label="Magazine theme" className="mt-1.5 grid grid-cols-2 gap-2">
+          {DESIGN_THEMES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="radio"
+              aria-checked={settings.design_theme === t.id}
+              onClick={() => set({ design_theme: t.id })}
+              className={clsx(
+                'flex items-center gap-2.5 rounded-lg border p-2 text-left transition-colors',
+                settings.design_theme === t.id ? 'border-accent bg-accent/10' : 'border-line hover:border-faint',
+              )}
+            >
+              <span aria-hidden className="relative h-10 w-8 shrink-0 rounded-sm border border-line" style={{ background: t.paper }}>
+                <span className="absolute left-1 right-1 top-1.5 h-1 rounded-full" style={{ background: t.accent }} />
+                <span className="absolute left-1 right-2 top-4 h-0.5 rounded-full bg-faint/60" />
+                <span className="absolute left-1 right-1 top-5 h-0.5 rounded-full bg-faint/60" />
+              </span>
+              <span className="min-w-0">
+                <span className={clsx('block text-sm', settings.design_theme === t.id ? 'font-medium text-accent' : 'text-ink')}>{t.label}</span>
+                <span className="block text-xs text-faint">{t.hint}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+        <p className="mt-1 text-xs text-faint">Applies to the contents and story pages. The cover keeps its own design and colour.</p>
+      </div>
+      <Field label="Font" hint="Used for the stories and headings. Word uses the font if it is installed on the reader’s computer.">
+        <Select value={settings.font_family} onChange={(e) => set({ font_family: e.target.value as MagazineFont })} style={{ fontFamily: font.stack }}>
+          {DESIGN_FONTS.map((f) => (
+            <option key={f.id} value={f.id} style={{ fontFamily: f.stack }}>
+              {f.label}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <div>
+        <span className="text-[0.8125rem] font-medium text-muted">Text size</span>
+        <div role="radiogroup" aria-label="Magazine text size" className="mt-1.5 grid grid-cols-3 gap-2">
+          {DESIGN_SIZES.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              role="radio"
+              aria-checked={settings.text_size === s.id}
+              onClick={() => set({ text_size: s.id })}
+              className={clsx(
+                'h-9 rounded-lg border text-sm transition-colors',
+                settings.text_size === s.id ? 'border-accent bg-accent/10 font-medium text-accent' : 'border-line text-muted hover:text-ink',
+              )}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+const QR_POSITIONS: { v: QrVertical; h: QrHorizontal }[] = [
+  { v: 'top', h: 'left' }, { v: 'top', h: 'center' }, { v: 'top', h: 'right' },
+  { v: 'bottom', h: 'left' }, { v: 'bottom', h: 'center' }, { v: 'bottom', h: 'right' },
+]
+
+/** QR code of each story's web address: on or off, and where on the story page it sits. */
+function QrSetup({ settings, set }: { settings: IssueSettings; set: (patch: Partial<IssueSettings>) => void }) {
+  const on = settings.qr_code
+  return (
+    <Card className="space-y-4 p-5">
+      <Eyebrow>QR code</Eyebrow>
+      <label className="flex items-center justify-between gap-3 text-sm">
+        <span>
+          QR code on every story
+          <span className="block text-xs text-faint">Scanning it opens the story on potomac24.com.</span>
+        </span>
+        <Toggle checked={on} onChange={(v) => set({ qr_code: v })} label="QR code on every story" />
+      </label>
+      <div className={clsx('transition-opacity', !on && 'opacity-50')}>
+        <span className="text-[0.8125rem] font-medium text-muted">Position</span>
+        <div className="mt-1.5 flex items-center gap-4">
+          <div role="radiogroup" aria-label="QR code position" className="grid h-24 w-[4.5rem] shrink-0 grid-cols-3 grid-rows-2 gap-1 rounded-md border border-line bg-panel p-1">
+            {QR_POSITIONS.map(({ v, h }) => {
+              const selected = settings.qr_vertical === v && settings.qr_horizontal === h
+              return (
+                <button
+                  key={`${v}-${h}`}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  aria-label={`${v} ${h}`}
+                  disabled={!on}
+                  onClick={() => set({ qr_vertical: v, qr_horizontal: h })}
+                  className={clsx(
+                    'rounded-sm border transition-colors disabled:cursor-not-allowed',
+                    selected ? 'border-accent bg-accent/30' : 'border-line-soft bg-line-soft/40 enabled:hover:border-faint',
+                  )}
+                />
+              )
+            })}
+          </div>
+          <div className="min-w-0 flex-1 text-xs text-muted">
+            <p className="text-[0.8125rem] font-medium text-ink">
+              {on ? `${settings.qr_vertical === 'top' ? 'Top' : 'Bottom'} ${settings.qr_horizontal}` : 'QR code is off'}
+            </p>
+            <p className="mt-0.5 text-faint">
+              {on
+                ? 'Top sits above the story’s title; bottom sits after its text. On every story, not on the cover.'
+                : 'Turn the QR code on to choose where it goes.'}
+            </p>
+          </div>
+        </div>
+      </div>
+    </Card>
+  )
+}
 
 type Busy = null | 'html' | 'pdf' | 'docx' | 'print'
 
@@ -141,7 +282,7 @@ export function MagazineBuilder({
           </Field>
 
           <div>
-            <span className="text-[13px] font-medium text-muted">Layout</span>
+            <span className="text-[0.8125rem] font-medium text-muted">Layout</span>
             <div role="radiogroup" aria-label="Layout" className="mt-1.5 grid grid-cols-2 gap-2">
               {([['single', 'One column'], ['columns', 'Two columns']] as const).map(([id, label]) => (
                 <button
@@ -176,6 +317,10 @@ export function MagazineBuilder({
           </label>
         </Card>
 
+        <DesignSetup settings={settings} set={set} />
+
+        <QrSetup settings={settings} set={set} />
+
         <MagazineCover settings={settings} set={set} body={body} picked={picked} />
 
         <Card className="p-5">
@@ -208,11 +353,11 @@ export function MagazineBuilder({
                 )}
               >
                 <GripVertical className="size-4 shrink-0 cursor-grab text-faint" aria-hidden />
-                <span className="w-5 shrink-0 text-right font-mono text-[11px] text-faint">{i + 1}</span>
+                <span className="w-5 shrink-0 text-right font-mono text-[0.6875rem] text-faint">{i + 1}</span>
                 <SafeImg src={p.image ?? undefined} className="h-10 w-14 shrink-0 rounded-md object-cover" />
                 <div className="min-w-0 flex-1">
-                  <p className="line-clamp-2 text-[13px] font-medium leading-snug">{p.title}</p>
-                  <p className="truncate font-mono text-[10px] uppercase tracking-wider text-faint">{p.section} · {storyDate(p.date)}</p>
+                  <p className="line-clamp-2 text-[0.8125rem] font-medium leading-snug">{p.title}</p>
+                  <p className="truncate font-mono text-[0.625rem] uppercase tracking-wider text-faint">{p.section} · {storyDate(p.date)}</p>
                 </div>
                 <div className="flex shrink-0 flex-col">
                   <button type="button" aria-label="Move up" disabled={i === 0} onClick={() => move(i, i - 1)} className="rounded p-0.5 text-faint hover:text-ink disabled:opacity-30">

@@ -1,11 +1,12 @@
 import { clsx } from 'clsx'
-import { Monitor, Moon, Sun } from 'lucide-react'
+import { Leaf, Monitor, Moon, Sun } from 'lucide-react'
 import { useTheme } from '../lib/theme'
 import type { ThemeMode } from '../lib/theme'
 import { Tip } from './Tooltip'
 
 const OPTIONS: { mode: ThemeMode; icon: typeof Sun; label: string; desc: string }[] = [
   { mode: 'light', icon: Sun, label: 'Light theme', desc: 'Warm ivory paper palette for bright desks.' },
+  { mode: 'leaf', icon: Leaf, label: 'Leaf theme', desc: 'Soft green, light and easy on the eyes for long reading.' },
   { mode: 'dark', icon: Moon, label: 'Dark theme', desc: 'Warm charcoal editorial palette.' },
   { mode: 'system', icon: Monitor, label: 'Match system theme', desc: 'Follow your operating system appearance.' },
 ]

@@ -218,7 +218,7 @@ function SpeakersCard({ w, open, setOpen }: { w: Workspace; open: boolean; setOp
                       {s.label && <span className="mr-1 font-mono text-faint">{s.label} →</span>}
                       <span className="font-medium text-ink">{s.name || 'name unknown'}</span>
                       {s.role && <span className="text-muted">, {s.role}</span>}
-                      <span className={clsx('ml-1.5 font-mono text-[10px] uppercase', CONF[s.confidence])}>{s.confidence}</span>
+                      <span className={clsx('ml-1.5 font-mono text-[0.625rem] uppercase', CONF[s.confidence])}>{s.confidence}</span>
                     </div>
                     {s.evidence && <div className="mt-0.5 text-faint">{s.evidence}</div>}
                   </div>
@@ -226,7 +226,7 @@ function SpeakersCard({ w, open, setOpen }: { w: Workspace; open: boolean; setOp
                 </li>
               ))}
             </ul>
-            <p className="mt-2 text-[11px] text-faint">Press Save after choosing.</p>
+            <p className="mt-2 text-[0.6875rem] text-faint">Press Save after choosing.</p>
           </div>
         )}
         {labelled > 0 && saved && (
@@ -363,11 +363,11 @@ function MaterialsCard({ w }: { w: Workspace }) {
               return (
                 <li key={it.id} className={clsx('group rounded-lg border px-2.5 py-2', it.enabled ? 'border-transparent hover:bg-panel-2/50' : 'border-dashed border-line opacity-60')}>
                   <div className="flex items-start gap-2">
-                    <span className="mt-0.5 font-mono text-[10px] text-faint">M{it.n}</span>
+                    <span className="mt-0.5 font-mono text-[0.625rem] text-faint">M{it.n}</span>
                     <KindIcon kind={it.kind} className={clsx('mt-0.5', it.kind === 'transcript' ? 'text-accent' : 'text-muted')} />
                     <button type="button" onClick={() => setViewing(it)} className="min-w-0 flex-1 text-left">
                       <div className="truncate text-sm font-medium">{it.title}</div>
-                      <div className="mt-0.5 font-mono text-[11px] text-faint">
+                      <div className="mt-0.5 font-mono text-[0.6875rem] text-faint">
                         {[
                           KIND_LABEL[it.kind],
                           it.words ? `${it.words.toLocaleString()} words` : null,
@@ -396,7 +396,7 @@ function MaterialsCard({ w }: { w: Workspace }) {
                     </IconButton>
                   </div>
                   {it.status === 'transcribing' && !job && (
-                    <p className="mt-1.5 flex items-start gap-1.5 rounded-md bg-accent/10 px-2 py-1 text-[11px] text-accent">
+                    <p className="mt-1.5 flex items-start gap-1.5 rounded-md bg-accent/10 px-2 py-1 text-[0.6875rem] text-accent">
                       <Pause className="mt-px size-3 shrink-0" />
                       <span>
                         Paused at part {it.meta.parts_done ?? 0} of {it.meta.parts_total ?? '?'}. Add the same file again to carry on, or{' '}
@@ -405,7 +405,7 @@ function MaterialsCard({ w }: { w: Workspace }) {
                     </p>
                   )}
                   {it.meta.warning && (
-                    <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-accent">
+                    <p className="mt-1.5 flex items-start gap-1.5 text-[0.6875rem] text-accent">
                       <CircleAlert className="mt-px size-3 shrink-0" /> {it.meta.warning}
                     </p>
                   )}
@@ -435,7 +435,7 @@ function MediaJobRow({ j }: { j: queue.MediaJob }) {
       {j.partsTotal > 0 && (
         <div className="mt-1.5 flex items-center gap-2">
           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-accent transition-all" style={{ width: `${pct}%` }} /></div>
-          <span className="font-mono text-[10px] text-faint">{j.partsDone}/{j.partsTotal}</span>
+          <span className="font-mono text-[0.625rem] text-faint">{j.partsDone}/{j.partsTotal}</span>
         </div>
       )}
       {(j.message || j.status === 'done' || j.status === 'stopped') && (
@@ -523,7 +523,7 @@ function SavedDialog({ open, wsId, onClose, onAdded }: { open: boolean; wsId: nu
           list.data.map((r) => (
             <button key={r.id} type="button" disabled={add.isPending} onClick={() => add.mutate(r.id)} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-panel-2 disabled:opacity-50">
               <div className="truncate text-sm font-medium">{r.title}</div>
-              <div className="font-mono text-[11px] text-faint">{ago(r.updated_at)} · {r.words.toLocaleString()} words{r.duration_seconds ? ` · ${longDuration(r.duration_seconds)}` : ''}</div>
+              <div className="font-mono text-[0.6875rem] text-faint">{ago(r.updated_at)} · {r.words.toLocaleString()} words{r.duration_seconds ? ` · ${longDuration(r.duration_seconds)}` : ''}</div>
             </button>
           ))
         )}
@@ -555,7 +555,7 @@ function ItemDialog({ item, wsId, onClose, onSaved }: { item: WorkspaceItem | nu
       {item && (
         <div className="space-y-3 p-5">
           {item.upload_url && <img src={item.upload_url} alt={item.title} className="max-h-72 rounded-lg border border-line-soft object-contain" />}
-          <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] text-faint">
+          <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[0.6875rem] text-faint">
             <span>{KIND_LABEL[item.kind]}</span>
             {item.filename && <span>{item.filename}</span>}
             {item.size ? <span>{bytes(item.size)}</span> : null}
@@ -565,7 +565,7 @@ function ItemDialog({ item, wsId, onClose, onSaved }: { item: WorkspaceItem | nu
           {edit ? (
             <>
               <Input value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} maxLength={300} aria-label="Title" />
-              <Textarea value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} rows={18} aria-label="Text" className="font-mono text-[13px]" />
+              <Textarea value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} rows={18} aria-label="Text" className="font-mono text-[0.8125rem]" />
               <div className="flex justify-end gap-2">
                 <Button variant="ghost" onClick={() => setEdit(null)}>Cancel</Button>
                 <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>Save</Button>
@@ -614,7 +614,7 @@ function DraftsCard({ w }: { w: Workspace }) {
                   {d.status === 'failed' ? d.error : d.status === 'queued' ? 'Waiting its turn…' : d.step === 'writing' ? 'AI is writing…' : 'Reading the material…'}
                 </span>
               )}
-              <div className="font-mono text-[11px] text-faint">{ago(d.created_at)}{d.article_status ? ` · ${d.article_status === 'draft' ? 'in review' : d.article_status}` : ''}</div>
+              <div className="font-mono text-[0.6875rem] text-faint">{ago(d.created_at)}{d.article_status ? ` · ${d.article_status === 'draft' ? 'in review' : d.article_status}` : ''}</div>
             </div>
             {d.status === 'failed' && (
               <IconButton label="Try again" onClick={() => retry.mutate(d.job_id)}><RotateCcw className="size-3.5" /></IconButton>

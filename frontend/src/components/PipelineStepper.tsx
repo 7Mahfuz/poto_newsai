@@ -39,7 +39,7 @@ export function PipelineStepper({ run }: { run: Run | undefined }) {
             <div className="flex items-center gap-2">
               <span
                 className={clsx(
-                  'grid size-5 place-items-center rounded-full border text-[10px]',
+                  'grid size-5 place-items-center rounded-full border text-[0.625rem]',
                   active && 'border-accent text-accent',
                   done && !errs && 'border-success/50 bg-success/15 text-success',
                   done && errs > 0 && 'border-accent/50 bg-accent/10 text-accent',
@@ -48,13 +48,13 @@ export function PipelineStepper({ run }: { run: Run | undefined }) {
               >
                 {active ? <span className="size-1.5 animate-pulse-dot rounded-full bg-accent" /> : done ? errs ? <CircleAlert className="size-3" /> : <Check className="size-3" /> : i + 1}
               </span>
-              <span className={clsx('text-[13px] font-medium', active ? 'text-accent' : 'text-muted')}>{step.label}</span>
+              <span className={clsx('text-[0.8125rem] font-medium', active ? 'text-accent' : 'text-muted')}>{step.label}</span>
             </div>
             <div className="mt-3 flex items-baseline gap-2">
               <span className="display text-3xl font-bold tabular-nums">{value ?? (active ? '…' : '—')}</span>
               <span className="text-xs text-faint">{step.unit}</span>
             </div>
-            <div className="mt-1 truncate font-mono text-[11px] text-faint">
+            <div className="mt-1 truncate font-mono text-[0.6875rem] text-faint">
               {step.detail(stats) || (active ? 'working…' : 'waiting')}
               {errs > 0 && <span className="text-accent"> · {errs} issue{errs > 1 ? 's' : ''}</span>}
             </div>

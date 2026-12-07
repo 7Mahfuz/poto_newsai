@@ -86,7 +86,7 @@ function Stepper({ step, count, onStep }: { step: 'pick' | 'build'; count: numbe
             step === it.id ? 'bg-panel font-medium text-ink shadow-sm' : 'text-muted hover:text-ink',
           )}
         >
-          <span className={clsx('grid size-5 place-items-center rounded-full font-mono text-[11px]', step === it.id ? 'bg-accent text-on-accent' : 'bg-panel-2 text-faint')}>
+          <span className={clsx('grid size-5 place-items-center rounded-full font-mono text-[0.6875rem]', step === it.id ? 'bg-accent text-on-accent' : 'bg-panel-2 text-faint')}>
             {it.n}
           </span>
           {it.label}
@@ -169,7 +169,7 @@ function PickStep({
                   } else set({ preset: p.id })
                 }}
                 className={clsx(
-                  'h-8 rounded-lg border px-3 text-[13px] transition-colors',
+                  'h-8 rounded-lg border px-3 text-[0.8125rem] transition-colors',
                   filters.preset === p.id ? 'border-accent/50 bg-accent/10 font-medium text-accent' : 'border-line text-muted hover:border-faint hover:text-ink',
                 )}
               >
@@ -340,7 +340,7 @@ function TermMenu({
     <div className="relative" ref={box}>
       <Button size="md" icon={icon} onClick={() => setOpen((o) => !o)} aria-expanded={open} className={clsx(selected.length > 0 && 'border-accent/50 text-accent')}>
         {label}
-        {selected.length > 0 && <span className="rounded bg-accent/15 px-1.5 font-mono text-[11px]">{selected.length}</span>}
+        {selected.length > 0 && <span className="rounded bg-accent/15 px-1.5 font-mono text-[0.6875rem]">{selected.length}</span>}
         <ChevronDown className={clsx('size-3.5 transition-transform', open && 'rotate-180')} />
       </Button>
       {open && (
@@ -363,13 +363,13 @@ function TermMenu({
                   <input type="checkbox" checked={selected.includes(r.id)} onChange={() => toggle(r.id)} className="size-4 accent-[var(--c-accent)]" />
                   {r.special && <Star className="size-3.5 text-accent" />}
                   <span className={clsx('flex-1 truncate', r.depth === 0 && !find && 'font-medium')}>{r.name}</span>
-                  <span className="font-mono text-[11px] text-faint">{r.count}</span>
+                  <span className="font-mono text-[0.6875rem] text-faint">{r.count}</span>
                 </label>
               ))
             )}
           </div>
           <div className="mt-2 flex items-center justify-between gap-2 border-t border-line-soft px-1 pt-2">
-            <p className="text-[11px] leading-snug text-faint">{help}</p>
+            <p className="text-[0.6875rem] leading-snug text-faint">{help}</p>
             {selected.length > 0 && (
               <Button size="sm" variant="ghost" onClick={() => onChange([])}>Clear</Button>
             )}
@@ -392,7 +392,7 @@ function StoryCard({ post, picked, onToggle }: { post: MagazinePost; picked: boo
           </div>
         )}
         {post.editors_pick && (
-          <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-lg bg-panel/90 px-2 py-1 font-mono text-[11px] text-accent shadow-sm backdrop-blur">
+          <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-lg bg-panel/90 px-2 py-1 font-mono text-[0.6875rem] text-accent shadow-sm backdrop-blur">
             <Star className="size-3" /> Editor's pick
           </span>
         )}
@@ -401,13 +401,13 @@ function StoryCard({ post, picked, onToggle }: { post: MagazinePost; picked: boo
         </label>
       </div>
       <div className="flex flex-1 flex-col p-5">
-        <div className="truncate font-mono text-[11px] uppercase tracking-[0.12em] text-faint">
+        <div className="truncate font-mono text-[0.6875rem] uppercase tracking-[0.12em] text-faint">
           {post.section} · {storyDate(post.date)}
         </div>
         <h3 className="display mt-1 line-clamp-3 text-lg font-semibold leading-snug">{post.title}</h3>
         {post.excerpt && <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-muted">{post.excerpt}</p>}
         <div className="mt-auto flex items-center justify-between gap-2 pt-4">
-          <a href={post.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[13px] text-muted hover:text-accent">
+          <a href={post.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[0.8125rem] text-muted hover:text-accent">
             Open on potomac24.com <ArrowUpRight className="size-3.5" />
           </a>
           <Button size="sm" variant={picked ? 'primary' : 'outline'} icon={picked ? <Check className="size-3.5" /> : <Plus className="size-3.5" />} onClick={onToggle}>

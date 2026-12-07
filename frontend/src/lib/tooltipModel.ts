@@ -144,7 +144,8 @@ export function computeTooltipPosition(
   return { side, x, y, caretOffsetPx }
 }
 
-export function resolveAuraColors(theme: 'light' | 'dark', tone: TooltipTone): AuraColors {
+export function resolveAuraColors(theme: 'light' | 'leaf' | 'dark', tone: TooltipTone): AuraColors {
+  if (theme === 'leaf' && tone !== 'info') return { primary: '#3b7a4a', secondary: '#8fc16a' }
   if (tone === 'info') {
     return theme === 'dark'
       ? { primary: '#7fb2e5', secondary: '#b5a2f2' }

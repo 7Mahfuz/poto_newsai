@@ -198,7 +198,7 @@ export function Opportunities({ kind }: { kind: OpportunityKind }) {
                 {STATUS_COPY[s].tab}
                 <span
                   className={clsx(
-                    'rounded-md px-1.5 font-mono text-[11px]',
+                    'rounded-md px-1.5 font-mono text-[0.6875rem]',
                     s === 'review' && counts.review > 0 ? 'bg-accent/15 text-accent' : 'bg-panel-2 text-faint',
                   )}
                 >
@@ -418,7 +418,7 @@ function OpportunityCard({
             <Icon className="size-10" />
           </div>
         )}
-        <span className={clsx('absolute left-3 top-3 rounded-lg px-2.5 py-1 font-mono text-[11px] font-medium shadow-sm backdrop-blur', TONE_STYLE[due.tone])}>
+        <span className={clsx('absolute left-3 top-3 rounded-lg px-2.5 py-1 font-mono text-[0.6875rem] font-medium shadow-sm backdrop-blur', TONE_STYLE[due.tone])}>
           {due.text}
         </span>
         {canWrite(o) && (
@@ -431,18 +431,18 @@ function OpportunityCard({
       </div>
 
       <div className="flex flex-1 flex-col p-5">
-        {o.organizer && <div className="truncate font-mono text-[11px] uppercase tracking-[0.12em] text-faint">{o.organizer}</div>}
+        {o.organizer && <div className="truncate font-mono text-[0.6875rem] uppercase tracking-[0.12em] text-faint">{o.organizer}</div>}
         <button type="button" onClick={onEdit} className="mt-1 text-left">
           <h3 className="display text-xl font-semibold leading-snug hover:text-accent">{o.title}</h3>
         </button>
         {o.kind === 'event' && o.event_date && (
-          <div className="mt-2 flex items-center gap-1.5 text-[15px] font-semibold">
+          <div className="mt-2 flex items-center gap-1.5 text-[0.9375rem] font-semibold">
             <CalendarDays className="size-4 shrink-0 text-accent" />
             {eventWhen(o.event_date, o.event_time, today)}
           </div>
         )}
         {o.amount && (
-          <div className={clsx('flex items-center gap-1.5 text-[15px] font-semibold text-success', o.kind === 'event' ? 'mt-1' : 'mt-2')}>
+          <div className={clsx('flex items-center gap-1.5 text-[0.9375rem] font-semibold text-success', o.kind === 'event' ? 'mt-1' : 'mt-2')}>
             {o.kind === 'event' ? <Ticket className="size-4 shrink-0" /> : <Icon className="size-4 shrink-0" />}
             {o.amount}
           </div>
@@ -492,7 +492,7 @@ function OpportunityCard({
                   href={o.apply_url}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[13px] font-medium text-on-accent hover:bg-accent-hover"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[0.8125rem] font-medium text-on-accent hover:bg-accent-hover"
                 >
                   {copy.applyButton} <ArrowUpRight className="size-4" />
                 </a>

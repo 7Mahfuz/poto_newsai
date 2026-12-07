@@ -61,12 +61,12 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (v: 
         value={search}
         onValueChange={setSearch}
         placeholder="Search drafts, jump to a page, or collect new articles…"
-        className="h-14 w-full border-b border-line bg-transparent px-5 text-[15px] text-ink placeholder:text-faint focus:outline-none"
+        className="h-14 w-full border-b border-line bg-transparent px-5 text-[0.9375rem] text-ink placeholder:text-faint focus:outline-none"
       />
       <Command.List className="max-h-[360px] overflow-y-auto p-2">
         <Command.Empty className="px-4 py-8 text-center text-sm text-muted">No matches.</Command.Empty>
         {articles.data && articles.data.items.length > 0 && (
-          <Command.Group heading="Drafts" className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-widest [&_[cmdk-group-heading]]:text-faint">
+          <Command.Group heading="Drafts" className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[0.6875rem] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-widest [&_[cmdk-group-heading]]:text-faint">
             {articles.data.items.map((a) => (
               <Item key={a.id} value={`article-${a.id}-${a.headline}`} onSelect={() => go(`/review/${a.id}`)}>
                 <FileText className="size-4 text-faint" />
@@ -75,7 +75,7 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (v: 
             ))}
           </Command.Group>
         )}
-        <Command.Group heading="Go to" className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-widest [&_[cmdk-group-heading]]:text-faint">
+        <Command.Group heading="Go to" className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[0.6875rem] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-widest [&_[cmdk-group-heading]]:text-faint">
           {PAGES.map((p) => (
             <Item key={p.to} value={p.label} onSelect={() => go(p.to)}>
               <p.icon className="size-4 text-faint" />
@@ -83,7 +83,7 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (v: 
             </Item>
           ))}
         </Command.Group>
-        <Command.Group heading="Browse topic" className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-widest [&_[cmdk-group-heading]]:text-faint">
+        <Command.Group heading="Browse topic" className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[0.6875rem] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-widest [&_[cmdk-group-heading]]:text-faint">
           {CATEGORIES.map((c) => (
             <Item key={c.name} value={`topic ${c.name}`} onSelect={() => go(`/queue?status=&category=${encodeURIComponent(c.name)}`)}>
               <c.icon className="size-4 text-faint" />
@@ -91,7 +91,7 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (v: 
             </Item>
           ))}
         </Command.Group>
-        <Command.Group heading="Actions" className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-widest [&_[cmdk-group-heading]]:text-faint">
+        <Command.Group heading="Actions" className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[0.6875rem] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-widest [&_[cmdk-group-heading]]:text-faint">
           <Item
             value="Collect new articles now (run pipeline)"
             onSelect={async () => {

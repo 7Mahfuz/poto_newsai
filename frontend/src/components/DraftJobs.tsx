@@ -178,7 +178,7 @@ function JobRow({ job, onChange }: { job: DraftJob; onChange: () => void }) {
       <div className="flex shrink-0 items-center gap-2">
         {job.status === 'done' && job.article_id && (
           <Tip tip={{ title: 'Review draft', description: 'Open the finished draft to edit, verify checks, and publish.' }}>
-            <Link to={`/review/${job.article_id}`} className="inline-flex h-8 items-center rounded-lg bg-accent px-3 text-[13px] font-medium text-on-accent hover:bg-accent-hover">
+            <Link to={`/review/${job.article_id}`} className="inline-flex h-8 items-center rounded-lg bg-accent px-3 text-[0.8125rem] font-medium text-on-accent hover:bg-accent-hover">
               Review draft
             </Link>
           </Tip>
