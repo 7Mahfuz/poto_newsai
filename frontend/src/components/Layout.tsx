@@ -125,9 +125,9 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
     <div className="press-bg flex min-h-full">
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line-soft bg-canvas/80 px-3 py-5 backdrop-blur lg:flex">
         <Brand />
-        <div className="mt-8 flex flex-1 flex-col">{nav}</div>
+        <div className="-mx-3 mt-8 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 pb-2">{nav}</div>
         <Tip tip={{ title: 'Sign out', description: 'Close your session and return to the login screen.', side: 'right' }}>
-          <button onClick={onLogout} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-faint hover:bg-panel-2/50 hover:text-ink">
+          <button onClick={onLogout} className="mt-2 flex w-full shrink-0 items-center gap-3 rounded-lg border-t border-line-soft px-3 py-2.5 text-sm text-faint hover:bg-panel-2/50 hover:text-ink">
             <LogOut className="size-[18px]" /> Sign out
           </button>
         </Tip>
@@ -143,9 +143,9 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
                 <button aria-label="Close menu" onClick={() => setMobileNav(false)} className="p-2 text-muted"><X className="size-5" /></button>
               </Tip>
             </div>
-            <div className="mt-8 flex flex-1 flex-col">{nav}</div>
+            <div className="-mx-3 mt-8 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 pb-2">{nav}</div>
             <Tip tip={{ title: 'Sign out', description: 'Close your session and return to the login screen.' }}>
-              <button onClick={onLogout} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-faint"><LogOut className="size-[18px]" /> Sign out</button>
+              <button onClick={onLogout} className="mt-2 flex w-full shrink-0 items-center gap-3 rounded-lg border-t border-line-soft px-3 py-2.5 text-sm text-faint"><LogOut className="size-[18px]" /> Sign out</button>
             </Tip>
           </aside>
         </div>
