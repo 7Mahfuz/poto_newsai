@@ -219,3 +219,122 @@ def test_api_reports_site_errors(api, monkeypatch):
     svc.clear_cache()
     r = api.get("/api/magazine/posts")
     assert r.status_code == 502 and "Potomac24" in r.json()["detail"]
+
+
+# --- Covers -------------------------------------------------------------------------------------------------------
+
+from app.services import magazine_covers as covers  # noqa: E402
+
+
+def test_default_cover_is_classic_with_logo_title_and_cover_lines(wp):
+    issue = svc.build_issue(svc.MagazineOptions(post_ids=[1, 2, 3], title="Nov Issue", subtitle="Founders"))
+    html = svc.render_html(issue)
+    assert 'class="cover cover-classic"' in html and "data:image/png;base64," in html  # logo inline
+    assert "Nov Issue" in html and "Founders" in html and "Pitch Night" in html and "{{" not in html
+    assert "p1-1024x683.jpg" in html  # first story's photo
+
+
+def test_every_design_renders_and_accent_colour_applies(wp):
+    opts = svc.MagazineOptions(post_ids=[1, 2], cover_color="#123abc", cover_kicker="Special edition", cover_lines=False)
+    issue = svc.build_issue(opts)
+    for d in covers.DESIGNS:
+        page = svc.render_cover_page(issue, style=d)
+        assert f"cover-{d}" in page and "Special edition" in page and "{{" not in page
+        assert "--cover-accent: #123abc" in page and "cover-lines" not in page.split("</style>")[-1]
+
+
+def test_custom_cover_is_sanitized_and_filled(wp):
+    evil = (
+        "<html><head><style>@import url(x.css); .cv-mine{color:red}</style><script>alert(1)</script></head>"
+        "<body><div class='cv cv-mine' onclick='x()'><h1>{{title}}</h1><a href='javascript:alert(1)'>x</a>"
+        "<img src='https://example.com/a.jpg'><iframe src='https://evil'></iframe></div></body></html>"
+    )
+    clean = covers.sanitize(evil)
+    assert "script" not in clean and "onclick" not in clean and "javascript" not in clean
+    assert "iframe" not in clean and "@import" not in clean and ".cv-mine{color:red}" in clean
+    issue = svc.build_issue(svc.MagazineOptions(post_ids=[1], title="<Mine>", cover_style="custom", cover_html=evil))
+    html = svc.render_html(issue)
+    assert "cover-custom" in html and "&lt;Mine&gt;" in html and "alert(1)" not in html
+    assert "https://example.com/a.jpg" in svc.image_urls(issue)
+    with pytest.raises(covers.CoverHtmlError):
+        covers.sanitize("<script>only</script>")
+
+
+def test_broken_custom_cover_falls_back_to_classic(wp):
+    issue = svc.build_issue(svc.MagazineOptions(post_ids=[1], cover_style="custom", cover_html="<script>x</script>"))
+    assert "cover-classic" in svc.render_html(issue)
+
+
+def _png() -> str:
+    import base64
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (60, 85), (10, 40, 90)).save(buf, "PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def test_uploaded_cover_page_and_photo(api, wp, monkeypatch):
+    up = api.post("/api/uploads", json={"filename": "cover.png", "data_base64": _png()}).json()
+    body = {"post_ids": [1, 2], "cover_style": "upload", "cover_upload_id": up["id"]}
+    html = api.post("/api/magazine/export", json=body).text
+    assert "cover-upload" in html and f"/api/uploads/{up['id']}" in html
+
+    photo = {"post_ids": [1], "cover_style": "bold", "cover_upload_id": up["id"], "cover_upload_role": "photo"}
+    html = api.post("/api/magazine/export", json=photo).text
+    assert "cover-bold" in html and f"/api/uploads/{up['id']}" in html and "p1-1024x683.jpg" not in html.split("</section>")[0]
+
+    # Word: the upload comes from the database, never over HTTP.
+    fetched: list[str] = []
+    monkeypatch.setattr(svc, "_fetch_image", lambda url: fetched.append(url))
+    r = api.post("/api/magazine/export?format=docx", json=body)
+    assert r.status_code == 200 and not any("/api/uploads/" in u for u in fetched)
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        assert any(n.startswith("word/media/") for n in z.namelist())
+
+    missing = {**body, "cover_upload_id": "0" * 32}
+    assert api.post("/api/magazine/export", json=missing).status_code == 422
+    assert api.post("/api/magazine/export", json={"post_ids": [1], "cover_style": "upload"}).status_code == 422
+
+
+def test_cover_gallery_and_clean_endpoints(api, wp):
+    r = api.post("/api/magazine/covers", json={"post_ids": [1, 2], "cover_html": "<div class='cv'>{{title}}</div>"})
+    data = r.json()
+    assert r.status_code == 200 and [d["id"] for d in data["designs"]] == list(covers.DESIGNS)
+    assert all("{{title}}" in d["source"] and "{{" not in d["html"] for d in data["designs"])
+    assert data["custom"] and data["upload"] is None and "photo" in data["placeholders"]
+
+    r = api.post("/api/magazine/cover/clean", json={"html": "<div onload='x'>{{title}}</div><script>1</script>"})
+    assert r.json()["html"] == "<div>{{title}}</div>"
+    assert api.post("/api/magazine/cover/clean", json={"html": "<script>1</script>"}).status_code == 422
+
+
+def test_cover_ai(api, wp, monkeypatch):
+    from app.services.llm import router as llm
+
+    seen = {}
+
+    class Fake:
+        def complete_json(self, task, system, user):
+            seen.update(task=task, system=system, user=user)
+            return {
+                "html": "<style>.cv-mine{background:#0d2f5f}</style><div class='cv cv-mine' onclick='x'>{{title}}</div>",
+                "summary": "Navy background.",
+                "fields": {"subtitle": "New sub", "color": "#AA0000", "bogus": "x", "title": ""},
+            }, "fake:model"
+
+    monkeypatch.setattr(llm, "get_router", lambda: Fake())
+    r = api.post("/api/magazine/cover/ai", json={"options": {"post_ids": [1]}, "instruction": "make it navy"})
+    out = r.json()
+    assert r.status_code == 200 and seen["task"] == "cover_design" and "make it navy" in seen["user"]
+    assert "{{title}}" in seen["user"] and "{{headlines}}" in seen["system"]  # starts from the current template
+    assert "onclick" not in out["html"] and out["fields"] == {"subtitle": "New sub", "color": "#aa0000"}
+
+    class Down:
+        def complete_json(self, *a):
+            raise llm.LLMError("all failed")
+
+    monkeypatch.setattr(llm, "get_router", lambda: Down())
+    r = api.post("/api/magazine/cover/ai", json={"options": {"post_ids": [1]}, "instruction": "make it navy"})
+    assert r.status_code == 503 and "AI" in r.json()["detail"]

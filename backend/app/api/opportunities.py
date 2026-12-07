@@ -1,4 +1,4 @@
-"""Funding programs and pitch competitions: list, add (from a link or by hand), edit, review, search, and write
+"""Funding programs, pitch competitions and events: list, add (from a link or by hand), edit, review, search, and write
 a news draft (one card, or a roundup of several) that goes to the Review queue."""
 
 from datetime import date, datetime, timezone
@@ -23,7 +23,7 @@ from app.services.llm.router import LLMError
 
 router = APIRouter(prefix="/api/opportunities", tags=["opportunities"], dependencies=[Depends(require_admin)])
 
-Kind = Literal["funding", "pitch"]
+Kind = Literal["funding", "pitch", "event"]
 Status = Literal["review", "approved", "hidden"]
 
 
@@ -45,6 +45,7 @@ class OpportunityFields(BaseModel):
     amount: str | None = Field(None, max_length=120)
     deadline: date | None = None
     event_date: date | None = None
+    event_time: str | None = Field(None, max_length=60)
     location: str | None = Field(None, max_length=200)
     region: str | None = Field(None, max_length=40)
     apply_url: str | None = Field(None, max_length=1500)
@@ -57,7 +58,7 @@ class OpportunityFields(BaseModel):
     def _links(cls, v):
         return _url(v)
 
-    @field_validator("title", "organizer", "summary", "details", "eligibility", "amount", "location", "region", "image_credit")
+    @field_validator("title", "organizer", "summary", "details", "eligibility", "amount", "event_time", "location", "region", "image_credit")
     @classmethod
     def _strip(cls, v):
         if v is None:
@@ -86,6 +87,7 @@ class OpportunityPatch(BaseModel):
     amount: str | None = Field(None, max_length=120)
     deadline: date | None = None
     event_date: date | None = None
+    event_time: str | None = Field(None, max_length=60)
     location: str | None = Field(None, max_length=200)
     region: str | None = Field(None, max_length=40)
     apply_url: str | None = Field(None, max_length=1500)
@@ -117,6 +119,7 @@ class OpportunityOut(BaseModel):
     amount: str | None
     deadline: date | None
     event_date: date | None
+    event_time: str | None = None
     location: str | None
     region: str | None
     apply_url: str | None
@@ -169,6 +172,7 @@ class PreviewOut(BaseModel):
     amount: str | None
     deadline: date | None
     event_date: date | None
+    event_time: str | None = None
     location: str | None
     region: str | None
     apply_url: str | None
@@ -196,6 +200,7 @@ class DiscoverOut(BaseModel):
     kind: str
     checked: int
     added: list[OpportunityOut]
+    from_listings: int = 0  # events found on event listings (Meetup, Eventbrite, organizations' calendars)
     not_opportunities: int
     closed: int
     already_known: int

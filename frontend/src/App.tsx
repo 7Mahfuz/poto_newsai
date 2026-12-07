@@ -52,6 +52,7 @@ export default function App() {
             <Route path="sources/potomac24" element={<Potomac24 />} />
             <Route path="funding" element={<Opportunities key="funding" kind="funding" />} />
             <Route path="pitch-competitions" element={<Opportunities key="pitch" kind="pitch" />} />
+            <Route path="events" element={<Opportunities key="event" kind="event" />} />
             <Route path="magazine" element={<Magazine />} />
             <Route path="settings" element={<Settings />} />
             <Route path="*" element={<Navigate to="/" replace />} />

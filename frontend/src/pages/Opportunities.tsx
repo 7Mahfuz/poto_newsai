@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
 import {
-  ArrowUpRight, CalendarClock, Check, Download, EyeOff, FilePenLine, HandCoins, Link2, MapPin, PencilLine, Plus, RotateCcw, Search, Sparkles, Trophy,
+  ArrowUpRight, CalendarClock, CalendarDays, Check, Download, EyeOff, FilePenLine, HandCoins, Link2, MapPin, PencilLine, Plus, RotateCcw, Search, Sparkles,
+  Ticket, Trophy,
 } from 'lucide-react'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
@@ -12,7 +13,7 @@ import { Tip } from '../components/Tooltip'
 import { Button, Card, Empty, Input, PageHeader, SafeImg, Skeleton, StatusPill, Toggle } from '../components/ui'
 import { api } from '../lib/api'
 import { host, plural } from '../lib/format'
-import { KIND_COPY, STATUS_COPY, STATUS_ORDER, deadlineLabel, formatDay, foundVia, opportunitiesCsv, startOfDay } from '../lib/opportunities'
+import { KIND_COPY, STATUS_COPY, STATUS_ORDER, deadlineLabel, eventWhen, formatDay, foundVia, opportunitiesCsv, startOfDay } from '../lib/opportunities'
 import type { DeadlineTone } from '../lib/opportunities'
 import type { DiscoverResult, Opportunity, OpportunityKind, OpportunityStatus } from '../lib/types'
 import { OpportunityDialog } from './OpportunityDialog'
@@ -24,7 +25,7 @@ const MAX_STORY_CARDS = 8
 /** Only Live cards that are still open can be written up: the story uses checked details only. */
 const canWrite = (o: Opportunity) => o.status === 'approved' && !o.is_closed
 
-const KIND_ICON: Record<OpportunityKind, typeof HandCoins> = { funding: HandCoins, pitch: Trophy }
+const KIND_ICON: Record<OpportunityKind, typeof HandCoins> = { funding: HandCoins, pitch: Trophy, event: CalendarDays }
 
 const TONE_STYLE: Record<DeadlineTone, string> = {
   urgent: 'bg-danger text-white',
@@ -34,7 +35,7 @@ const TONE_STYLE: Record<DeadlineTone, string> = {
   none: 'bg-panel/90 text-muted',
 }
 
-/** The Funding and Pitch competitions pages: one component, worded for each. */
+/** The Funding, Pitch competitions and Events pages: one component, worded for each. */
 export function Opportunities({ kind }: { kind: OpportunityKind }) {
   const qc = useQueryClient()
   const copy = KIND_COPY[kind]
@@ -59,10 +60,12 @@ export function Opportunities({ kind }: { kind: OpportunityKind }) {
     onSuccess: (r) => {
       setLastSearch(r)
       const added = r.added.length
+      const isEvent = kind === 'event'
       const parts = [
-        `Checked ${plural(r.checked, 'new link')}.`,
-        r.not_opportunities && `${r.not_opportunities} weren't open ${copy.many}.`,
-        r.closed && `${r.closed} had already closed.`,
+        `Checked ${plural(r.checked, isEvent ? 'new event or link' : 'new link', isEvent ? 'new events and links' : undefined)}.`,
+        !!r.from_listings && `${r.from_listings} came from event listings.`,
+        r.not_opportunities && (isEvent ? `${r.not_opportunities} weren't a fit for Potomac24 readers.` : `${r.not_opportunities} weren't open ${copy.many}.`),
+        r.closed && (isEvent ? `${r.closed} were already over.` : `${r.closed} had already closed.`),
         r.waiting && `${r.waiting} more are waiting: press Find new again.`,
       ].filter(Boolean)
       if (added) toast.success(`Found ${plural(added, copy.one, copy.many)}`, { description: `They're in To review. ${parts.join(' ')}` })
@@ -111,7 +114,7 @@ export function Opportunities({ kind }: { kind: OpportunityKind }) {
     const blob = new Blob([opportunitiesCsv(shown)], { type: 'text/csv;charset=utf-8' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
-    a.download = `potomac24-${kind === 'pitch' ? 'pitch-competitions' : 'funding'}-${STATUS_COPY[activeTab].tab.toLowerCase().replace(/\s+/g, '-')}.csv`
+    a.download = `potomac24-${copy.slug}-${STATUS_COPY[activeTab].tab.toLowerCase().replace(/\s+/g, '-')}.csv`
     a.click()
     URL.revokeObjectURL(a.href)
   }
@@ -122,11 +125,7 @@ export function Opportunities({ kind }: { kind: OpportunityKind }) {
       icon={<Sparkles className="size-4" />}
       loading={find.isPending}
       onClick={() => find.mutate()}
-      tip={{
-        title: 'Find new',
-        description: `Looks through the news NewsAI collected in the last 45 days and runs regional news searches. The AI keeps only open ${copy.many}, which wait in To review. Takes about 30 seconds.`,
-        effect: 'hero',
-      }}
+      tip={{ title: 'Find new', description: copy.findHelp, effect: 'hero' }}
     >
       {find.isPending ? 'Searching…' : 'Find new'}
     </Button>
@@ -136,7 +135,7 @@ export function Opportunities({ kind }: { kind: OpportunityKind }) {
       variant="primary"
       icon={<Link2 className="size-4" />}
       onClick={() => setDialog({ mode: 'link' })}
-      tip={{ title: 'Add from a link', description: `Paste the page of a ${copy.one}. The AI fills in the details for you to check.` }}
+      tip={{ title: 'Add from a link', description: `Paste the page of ${copy.a}. The AI fills in the details for you to check.` }}
     >
       Add from a link
     </Button>
@@ -169,7 +168,9 @@ export function Opportunities({ kind }: { kind: OpportunityKind }) {
         <Card className="mb-6 flex items-center gap-3 px-5 py-4 text-sm text-muted" >
           <Sparkles className="size-4 shrink-0 animate-pulse text-accent" />
           <span role="status">
-            Searching the news for {copy.many}. The AI checks up to 10 new links each time; this takes about 30 seconds. You can keep working.
+            {kind === 'event'
+              ? 'Reading event listings and searching the news for events. The AI screens the listed events and checks up to 10 new links; this takes 1 to 2 minutes. You can keep working.'
+              : `Searching the news for ${copy.many}. The AI checks up to 10 new links each time; this takes about 30 seconds. You can keep working.`}
           </span>
         </Card>
       )}
@@ -221,8 +222,8 @@ export function Opportunities({ kind }: { kind: OpportunityKind }) {
             />
           </div>
           <label className="flex items-center gap-2 text-sm text-muted">
-            <Toggle checked={hideClosed} onChange={setHideClosed} label="Hide closed" />
-            Hide closed
+            <Toggle checked={hideClosed} onChange={setHideClosed} label={`Hide ${copy.closedWord}`} />
+            Hide {copy.closedWord}
           </label>
           <Button
             variant="ghost"
@@ -328,7 +329,12 @@ function EmptyTab({
   const copy = KIND_COPY[kind]
   const Icon = KIND_ICON[kind]
   if (query) return <Empty icon={<Search className="size-6" />} title={`Nothing matches “${query}”`}>Try a shorter word, or look in the other tabs.</Empty>
-  if (hiddenClosed) return <Empty icon={<CalendarClock className="size-6" />} title="Only closed ones here">Turn off “Hide closed” to see them.</Empty>
+  if (hiddenClosed)
+    return (
+      <Empty icon={<CalendarClock className="size-6" />} title={`Only ${copy.closedWord} ones here`}>
+        Turn off “Hide {copy.closedWord}” to see them.
+      </Empty>
+    )
   if (tab === 'approved' && waiting > 0)
     return (
       <Empty icon={<Icon className="size-6" />} title="Nothing live yet" action={<Button variant="primary" onClick={onShowReview}>Review {waiting} waiting</Button>}>
@@ -338,7 +344,7 @@ function EmptyTab({
   if (tab === 'approved')
     return (
       <Empty icon={<Icon className="size-6" />} title={`No ${copy.many} yet`} action={actions}>
-        Add one from its web page, or press Find new and NewsAI will look through the news for open {copy.many} in MD, DC, VA and PA.
+        Add one from its web page, or press Find new and NewsAI will look for {copy.openWord} {copy.many} in MD, DC, VA and PA.
       </Empty>
     )
   if (tab === 'review')
@@ -429,9 +435,15 @@ function OpportunityCard({
         <button type="button" onClick={onEdit} className="mt-1 text-left">
           <h3 className="display text-xl font-semibold leading-snug hover:text-accent">{o.title}</h3>
         </button>
+        {o.kind === 'event' && o.event_date && (
+          <div className="mt-2 flex items-center gap-1.5 text-[15px] font-semibold">
+            <CalendarDays className="size-4 shrink-0 text-accent" />
+            {eventWhen(o.event_date, o.event_time, today)}
+          </div>
+        )}
         {o.amount && (
-          <div className="mt-2 flex items-center gap-1.5 text-[15px] font-semibold text-success">
-            <Icon className="size-4 shrink-0" />
+          <div className={clsx('flex items-center gap-1.5 text-[15px] font-semibold text-success', o.kind === 'event' ? 'mt-1' : 'mt-2')}>
+            {o.kind === 'event' ? <Ticket className="size-4 shrink-0" /> : <Icon className="size-4 shrink-0" />}
             {o.amount}
           </div>
         )}
@@ -445,10 +457,16 @@ function OpportunityCard({
               {o.location ? ` · ${o.location}` : ''}
             </span>
           )}
-          {o.deadline && o.event_date && (
+          {o.kind !== 'event' && o.deadline && o.event_date && (
             <span className="inline-flex items-center gap-1 rounded-md bg-panel-2 px-2 py-0.5">
               <CalendarClock className="size-3" />
               {copy.eventLabel}: {formatDay(o.event_date, today)}
+            </span>
+          )}
+          {o.kind === 'event' && o.deadline && (
+            <span className="inline-flex items-center gap-1 rounded-md bg-panel-2 px-2 py-0.5">
+              <CalendarClock className="size-3" />
+              {copy.deadlineLabel} {formatDay(o.deadline, today)}
             </span>
           )}
         </div>
@@ -469,19 +487,25 @@ function OpportunityCard({
                 Bring back
               </Button>
             ) : o.apply_url ? (
-              <Tip tip={{ title: 'Apply', description: `Opens ${host(o.apply_url)} in a new tab.` }}>
+              <Tip tip={{ title: copy.applyButton, description: `Opens ${host(o.apply_url)} in a new tab.` }}>
                 <a
                   href={o.apply_url}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[13px] font-medium text-on-accent hover:bg-accent-hover"
                 >
-                  Apply <ArrowUpRight className="size-4" />
+                  {copy.applyButton} <ArrowUpRight className="size-4" />
                 </a>
               </Tip>
             ) : (
-              <Button size="sm" variant="outline" icon={<PencilLine className="size-4" />} onClick={onEdit} tip={{ title: 'No apply link yet', description: 'Edit the card to add where people apply.' }}>
-                Add apply link
+              <Button
+                size="sm"
+                variant="outline"
+                icon={<PencilLine className="size-4" />}
+                onClick={onEdit}
+                tip={{ title: `No ${copy.applyLabel.toLowerCase()} yet`, description: `Edit the card to add it. ${copy.applyHint}` }}
+              >
+                Add {copy.applyLabel.toLowerCase()}
               </Button>
             )}
             {o.status === 'approved' && (
@@ -490,7 +514,7 @@ function OpportunityCard({
                 variant="outline"
                 icon={<FilePenLine className="size-4" />}
                 disabled={!canWrite(o)}
-                disabledReason="It has closed, so a story would send readers to a closed program."
+                disabledReason={o.kind === 'event' ? "It's over, so a story would send readers to a past event." : 'It has closed, so a story would send readers to a closed program.'}
                 onClick={onWrite}
                 tip={{ title: 'Write story', description: 'The AI writes a news story from this card and puts it in the Review queue.', effect: 'ai' }}
               >

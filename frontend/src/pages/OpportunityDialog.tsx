@@ -31,6 +31,7 @@ const EMPTY: Omit<OpportunityInput, 'kind'> = {
   amount: null,
   deadline: null,
   event_date: null,
+  event_time: null,
   location: null,
   region: null,
   apply_url: null,
@@ -150,7 +151,7 @@ function LinkStep({
           tone: 'warn',
           text: (
             <>
-              The AI doesn't think this is an open {copy.one}
+              The AI doesn't think this is {kind === 'event' ? 'an upcoming event for Potomac24 readers' : `an open ${copy.one}`}
               {reason ? `: ${reason.charAt(0).toLowerCase()}${reason.slice(1).replace(/\.$/, '')}` : ''}. Check the page. You can
               still save it.
             </>
@@ -159,7 +160,7 @@ function LinkStep({
       else if (p.kind !== kind)
         notice = {
           tone: 'warn',
-          text: `The AI thinks this is a ${KIND_COPY[p.kind].one}, so it will be saved under ${KIND_COPY[p.kind].title}. Change "Type" if that's wrong.`,
+          text: `The AI thinks this is ${KIND_COPY[p.kind].a}, so it will be saved under ${KIND_COPY[p.kind].title}. Change "Type" if that's wrong.`,
         }
       onFilled({ initial: { ...fields, found_via: 'link', ai_model, status: 'approved' }, notice, links: apply_links })
     },
@@ -174,8 +175,8 @@ function LinkStep({
   return (
     <form onSubmit={submit} className="space-y-4 overflow-y-auto px-6 py-5">
       <p className="text-sm text-muted">
-        Paste the web address of {copy.examples}. NewsAI reads the page and fills in the name, amount, deadline, who can
-        apply and the apply link. You check everything before it's saved.
+        Paste the web address of {copy.examples}. NewsAI reads the page and fills in {copy.reads}. You check everything
+        before it's saved.
       </p>
       <Field label="Web address" hint="Starts with https://">
         <Input
@@ -295,7 +296,8 @@ function OpportunityForm({
 
   function problem(): string | null {
     if (!f.title.trim()) return 'Give it a name.'
-    for (const [k, label] of [['apply_url', 'Apply link'], ['source_url', 'Found on'], ['image_url', 'Picture']] as const) {
+    if (f.kind === 'event' && !f.event_date) return 'Add the event day, so it can be listed in date order.'
+    for (const [k, label] of [['apply_url', copy.applyLabel], ['source_url', 'Found on'], ['image_url', 'Picture']] as const) {
       const v = (f[k] ?? '').trim()
       if (v && !isWebLink(v)) return `${label}: use a full web address starting with https://`
     }
@@ -357,6 +359,7 @@ function OpportunityForm({
             options={[
               { value: 'funding', label: 'Funding' },
               { value: 'pitch', label: 'Pitch competition' },
+              { value: 'event', label: 'Event' },
             ]}
             onChange={(v) => set('kind', v)}
           />
@@ -369,7 +372,7 @@ function OpportunityForm({
         </div>
 
         <Field label="Name *">
-          <Input value={f.title} onChange={(e) => set('title', e.target.value)} placeholder={f.kind === 'pitch' ? 'Baltimore Startup Pitch Night' : 'TEDCO Builder Fund'} maxLength={300} />
+          <Input value={f.title} onChange={(e) => set('title', e.target.value)} placeholder={copy.titlePlaceholder} maxLength={300} />
         </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -379,12 +382,28 @@ function OpportunityForm({
           <Field label={copy.amountLabel} hint={copy.amountHint}>
             <Input value={text('amount')} onChange={(e) => set('amount', e.target.value || null)} maxLength={120} />
           </Field>
-          <Field label="Deadline to apply" hint="Leave empty if the page doesn't say.">
-            <Input type="date" value={text('deadline')} onChange={(e) => set('deadline', e.target.value || null)} />
-          </Field>
-          <Field label={copy.eventLabel}>
-            <Input type="date" value={text('event_date')} onChange={(e) => set('event_date', e.target.value || null)} />
-          </Field>
+          {f.kind === 'event' ? (
+            <>
+              <Field label={`${copy.eventLabel} *`} hint="The first day, if it runs several days.">
+                <Input type="date" value={text('event_date')} onChange={(e) => set('event_date', e.target.value || null)} />
+              </Field>
+              <Field label="Time" hint="As written, e.g. “6:00 PM - 8:00 PM”.">
+                <Input value={text('event_time')} onChange={(e) => set('event_time', e.target.value || null)} maxLength={60} />
+              </Field>
+              <Field label={copy.deadlineLabel} hint="Only if registration closes early.">
+                <Input type="date" value={text('deadline')} onChange={(e) => set('deadline', e.target.value || null)} />
+              </Field>
+            </>
+          ) : (
+            <>
+              <Field label={copy.deadlineLabel} hint="Leave empty if the page doesn't say.">
+                <Input type="date" value={text('deadline')} onChange={(e) => set('deadline', e.target.value || null)} />
+              </Field>
+              <Field label={copy.eventLabel}>
+                <Input type="date" value={text('event_date')} onChange={(e) => set('event_date', e.target.value || null)} />
+              </Field>
+            </>
+          )}
         </div>
 
         <div className="space-y-1.5">
@@ -412,11 +431,11 @@ function OpportunityForm({
         </Field>
 
         <div className="space-y-1.5">
-          <Field label="Apply link" hint="Where people apply or register.">
+          <Field label={copy.applyLabel} hint={copy.applyHint}>
             <div className="flex gap-2">
               <Input type="url" value={text('apply_url')} onChange={(e) => set('apply_url', e.target.value || null)} placeholder="https://" />
               {f.apply_url && isWebLink(f.apply_url) && (
-                <Tip tip={{ title: 'Open the apply link', description: 'Check it opens the right page (new tab).' }}>
+                <Tip tip={{ title: `Open the ${copy.applyLabel.toLowerCase()}`, description: 'Check it opens the right page (new tab).' }}>
                   <a href={f.apply_url} target="_blank" rel="noreferrer" className="grid size-10 shrink-0 place-items-center rounded-lg border border-line text-muted hover:text-ink">
                     <ExternalLink className="size-4" />
                   </a>
@@ -428,7 +447,7 @@ function OpportunityForm({
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-faint">
               <span>Links found on the page:</span>
               {applyLinks.map((l) => (
-                <Tip key={l.url} tip={{ title: 'Use as apply link', description: l.url }}>
+                <Tip key={l.url} tip={{ title: `Use as ${copy.applyLabel.toLowerCase()}`, description: l.url }}>
                   <button
                     type="button"
                     onClick={() => set('apply_url', l.url)}
@@ -448,10 +467,10 @@ function OpportunityForm({
         <Field label="Summary" hint="One or two sentences: what it is and who it's for.">
           <Textarea rows={2} value={text('summary')} onChange={(e) => set('summary', e.target.value || null)} maxLength={1200} />
         </Field>
-        <Field label="Who can apply">
+        <Field label={copy.eligibilityLabel}>
           <Textarea rows={2} value={text('eligibility')} onChange={(e) => set('eligibility', e.target.value || null)} maxLength={1500} />
         </Field>
-        <Field label="Details" hint="What applicants get and how it works.">
+        <Field label="Details" hint={copy.detailsHint}>
           <Textarea rows={3} value={text('details')} onChange={(e) => set('details', e.target.value || null)} maxLength={2500} />
         </Field>
 

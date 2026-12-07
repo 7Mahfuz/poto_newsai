@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   daysUntil,
   deadlineLabel,
+  eventWhen,
   isWebLink,
   opportunitiesCsv,
   parseDay,
@@ -47,6 +48,22 @@ test('deadlineLabel speaks plainly', () => {
   // A competition with only a pitch day
   assert.equal(deadlineLabel(o({ kind: 'pitch', event_date: '2026-12-08', closes_on: '2026-12-08' }), TODAY).text, 'Pitch day in 3 days')
   assert.equal(deadlineLabel(o({ kind: 'pitch', event_date: '2026-12-01', closes_on: '2026-12-01' }), TODAY).text, 'Ended Dec 1')
+})
+
+test('events count down to their day, not a registration deadline', () => {
+  const ev = (over: Partial<Opportunity>) => o({ kind: 'event', ...over })
+  assert.deepEqual(deadlineLabel(ev({ event_date: '2026-12-05', closes_on: '2026-12-05' }), TODAY), { text: 'Today', tone: 'urgent' })
+  assert.equal(deadlineLabel(ev({ event_date: '2026-12-06', deadline: '2026-12-01', closes_on: '2026-12-06' }), TODAY).text, 'Tomorrow')
+  assert.deepEqual(deadlineLabel(ev({ event_date: '2026-12-09', closes_on: '2026-12-09' }), TODAY), { text: 'In 4 days', tone: 'soon' })
+  assert.equal(deadlineLabel(ev({ event_date: '2027-01-15', closes_on: '2027-01-15' }), TODAY).text, 'Jan 15, 2027')
+  assert.deepEqual(deadlineLabel(ev({ event_date: '2026-12-01', closes_on: '2026-12-01' }), TODAY), { text: 'Ended Dec 1', tone: 'closed' })
+  assert.deepEqual(deadlineLabel(ev({}), TODAY), { text: 'Date not stated', tone: 'none' })
+})
+
+test('eventWhen shows the weekday, and the time when known', () => {
+  assert.equal(eventWhen('2026-12-12', '6:00 PM', TODAY), 'Sat, Dec 12 · 6:00 PM')
+  assert.equal(eventWhen('2026-12-12', null, TODAY), 'Sat, Dec 12')
+  assert.equal(eventWhen('2027-01-05', null, TODAY), 'Tue, Jan 5, 2027')
 })
 
 test('region helpers round-trip and keep National alone', () => {

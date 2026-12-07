@@ -1,4 +1,4 @@
-"""Funding / pitch competition cards -> a news draft in the Review queue.
+"""Funding / pitch competition / event cards -> a news draft in the Review queue.
 
 One card makes a story about that program; several make one roundup ("Five Maryland grants closing this
 month"). Each card is stored as a "manual" raw article under an internal source, with a fact sheet built
@@ -23,7 +23,7 @@ from app.services.writer import generate_from_sources
 INTERNAL_SOURCE_URL = "internal://opportunities"
 INTERNAL_SOURCE_NAME = "Funding & pitch listings"
 MAX_CARDS = 8
-KIND_WORD = {"funding": "funding program", "pitch": "pitch competition"}
+KIND_WORD = {"funding": "funding program", "pitch": "pitch competition", "event": "event"}
 
 
 class StoryError(ValueError):
@@ -49,8 +49,35 @@ def is_card_source(url: str) -> bool:
     return opportunity_id_from_url(url) is not None
 
 
+def event_fact_lines(o: Opportunity) -> list[str]:
+    lines = [f'"{o.title}" is an upcoming event' + (f" run by {o.organizer}." if o.organizer else ".")]
+    if o.event_date:
+        lines.append(f"It takes place on {_day(o.event_date)}" + (f", starting at {o.event_time}." if o.event_time else "."))
+    if o.location:
+        lines.append(f"Where: {o.location}.")
+    if o.region:
+        lines.append(f"Region: {o.region}.")
+    if o.amount:
+        lines.append(f"Cost to attend: {o.amount}.")
+    if o.deadline:
+        lines.append(f"Registration closes on {_day(o.deadline)}.")
+    if o.eligibility:
+        lines.append(f"Who it is for: {o.eligibility}")
+    if o.summary:
+        lines.append(o.summary)
+    if o.details:
+        lines.append(o.details)
+    if o.apply_url:
+        lines.append(f"Register at: {o.apply_url}")
+    elif o.source_url:
+        lines.append(f"More information: {o.source_url}")
+    return lines
+
+
 def fact_lines(o: Opportunity) -> list[str]:
     """Every fact on the card, one plain sentence each: the only facts the writer may use."""
+    if o.kind == "event":
+        return event_fact_lines(o)
     what = KIND_WORD.get(o.kind, "opportunity")
     lines = [f'"{o.title}" is a {what}' + (f" run by {o.organizer}." if o.organizer else ".")]
     if o.amount:
@@ -83,7 +110,7 @@ def fact_sheet(o: Opportunity) -> dict:
         "headline_topic": o.title,
         "who": [o.organizer] if o.organizer else [],
         "where": o.location or o.region,
-        "when": (_day(o.deadline) if o.deadline else None),
+        "when": (_day(o.event_date) if o.kind == "event" and o.event_date else _day(o.deadline) if o.deadline else None),
         "facts": fact_lines(o),
         "quotes": [],
         "category": "Business",
@@ -117,14 +144,28 @@ def load_cards(db: Session, ids: list[int], today: date | None = None) -> list[O
         raise StoryError(f"Approve these first, so the story only uses checked details: {'; '.join(not_live[:3])}")
     closed = [o.title for o in cards if is_closed(o, today)]
     if closed:
-        raise StoryError(f"These have already closed, so a story would send readers to a closed program: {'; '.join(closed[:3])}")
+        what = "are already over, so a story would send readers to a past event" if all(o.kind == "event" for o in cards) else (
+            "have already closed, so a story would send readers to a closed program"
+        )
+        raise StoryError(f"These {what}: {'; '.join(closed[:3])}")
     return cards
+
+
+def writer_prompt_for(kinds: set[str]) -> str:
+    """Events have their own writer (when, where, how to register); funding and pitch share one."""
+    return "event_writer" if kinds == {"event"} else "opportunity_writer"
 
 
 def roundup_note(count: int, kinds: set[str], style_note: str | None) -> str | None:
     """For several cards, tell the writer it is a roundup; one card needs no extra instruction."""
     if count < 2:
         return style_note
+    if kinds == {"event"}:
+        roundup = (
+            f"This is a ROUNDUP of {count} upcoming events: one short section per event (## subhead with its name), "
+            "soonest first, each saying when and where it is and ending with how to register."
+        )
+        return f"{roundup} {style_note}" if style_note else roundup
     what = "pitch competitions" if kinds == {"pitch"} else "funding programs" if kinds == {"funding"} else "funding programs and pitch competitions"
     roundup = (
         f"This is a ROUNDUP of {count} {what}: one short section per program (## subhead with its name), "
@@ -133,11 +174,19 @@ def roundup_note(count: int, kinds: set[str], style_note: str | None) -> str | N
     return f"{roundup} {style_note}" if style_note else roundup
 
 
+def card_kinds(db: Session, sources: list[RawArticle]) -> set[str]:
+    ids = [i for i in (opportunity_id_from_url(a.url) for a in sources) if i is not None]
+    return set(db.scalars(select(Opportunity.kind).where(Opportunity.id.in_(ids)))) if ids else set()
+
+
 def regenerate_note(db: Session, sources: list[RawArticle], style_note: str | None) -> str | None:
     """The same roundup instruction when an editor rewrites a draft made from cards."""
-    ids = [i for i in (opportunity_id_from_url(a.url) for a in sources) if i is not None]
-    kinds = set(db.scalars(select(Opportunity.kind).where(Opportunity.id.in_(ids)))) if ids else set()
-    return roundup_note(len(sources), kinds, style_note)
+    return roundup_note(len(sources), card_kinds(db, sources), style_note)
+
+
+def regenerate_prompt(db: Session, sources: list[RawArticle]) -> str:
+    """The same writer prompt when an editor rewrites a draft made from cards."""
+    return writer_prompt_for(card_kinds(db, sources))
 
 
 def card_image(o: Opportunity) -> dict | None:
@@ -152,14 +201,14 @@ def card_image(o: Opportunity) -> dict | None:
         "caption": o.title,
         "link": o.source_url or o.image_url,
         "provider": "upload" if uploaded else "listing",
-        "license": "Provided to Potomac24" if uploaded else "From the program's page: check you may use it",
+        "license": "Provided to Potomac24" if uploaded else ("From the event's page: check you may use it" if o.kind == "event" else "From the program's page: check you may use it"),
         "safe": uploaded,
     }
 
 
 def draft_from_cards(db: Session, ids: list[int], *, style_note: str | None = None) -> GeneratedArticle:
     cards = load_cards(db, ids)
-    cards.sort(key=lambda o: (closes_on(o) or date.max, o.id))  # roundups read soonest-closing first
+    cards.sort(key=lambda o: (closes_on(o) or date.max, o.id))  # roundups read soonest-closing (or soonest event) first
     src = internal_source(db)
     batch = uuid.uuid4().hex[:12]
     sources: list[RawArticle] = []
@@ -180,7 +229,11 @@ def draft_from_cards(db: Session, ids: list[int], *, style_note: str | None = No
     db.flush()
     images = [img for img in (card_image(o) for o in cards) if img]
     return generate_from_sources(
-        db, sources, style_note=roundup_note(len(cards), {o.kind for o in cards}, style_note), writer_prompt="opportunity_writer", provided_images=images
+        db,
+        sources,
+        style_note=roundup_note(len(cards), {o.kind for o in cards}, style_note),
+        writer_prompt=writer_prompt_for({o.kind for o in cards}),
+        provided_images=images,
     )
 
 

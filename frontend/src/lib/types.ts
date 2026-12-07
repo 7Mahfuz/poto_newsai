@@ -443,9 +443,9 @@ export interface ReadArticle {
 }
 
 /** A photo attached on the "From transcript" page (stored by the API, public URL). */
-// ---- Funding & pitch competitions ----
+// ---- Funding, pitch competitions & events ----
 
-export type OpportunityKind = 'funding' | 'pitch'
+export type OpportunityKind = 'funding' | 'pitch' | 'event'
 /** review = waiting for an editor · approved = live · hidden = not shown */
 export type OpportunityStatus = 'review' | 'approved' | 'hidden'
 
@@ -458,8 +458,10 @@ export interface OpportunityFields {
   amount: string | null
   /** YYYY-MM-DD */
   deadline: string | null
-  /** YYYY-MM-DD: pitch day, demo day or info session */
+  /** YYYY-MM-DD: pitch day, demo day, info session, or the day of an event */
   event_date: string | null
+  /** Start time as written, e.g. "6:00 PM" (events) */
+  event_time?: string | null
   location: string | null
   /** "MD, DC" or "National" */
   region: string | null
@@ -474,7 +476,7 @@ export interface Opportunity extends OpportunityFields {
   kind: OpportunityKind
   status: OpportunityStatus
   found_via: 'link' | 'search' | 'manual'
-  /** The deadline, or for a competition without one, its event day. */
+  /** The deadline, or for a competition without one, its event day. For an event: its day. */
   closes_on: string | null
   is_closed: boolean
   /** News drafts already written from this card, newest first. */
@@ -516,6 +518,8 @@ export interface DiscoverResult {
   kind: OpportunityKind
   checked: number
   added: Opportunity[]
+  /** Events found on event listings (Meetup, Eventbrite, organizations' calendars) */
+  from_listings?: number
   not_opportunities: number
   closed: number
   already_known: number
@@ -630,4 +634,45 @@ export interface MagazineOptions {
   group_by_section: boolean
   full_text: boolean
   cover_post_id: number | null
+  /** A built-in design, the editor's own HTML template, or an uploaded image as the whole cover. */
+  cover_style: CoverStyle
+  /** Small label on the cover ("Special edition"); empty shows the month. */
+  cover_kicker: string
+  /** Accent colour (#rrggbb), or null for the design's own. */
+  cover_color: string | null
+  /** Show up to four lead headlines on the cover. */
+  cover_lines: boolean
+  /** The custom cover template (HTML with {{placeholders}}), used when cover_style is "custom". */
+  cover_html: string
+  /** An uploaded image: the whole cover (cover_style "upload") or the cover photo of the design. */
+  cover_upload_id: string | null
+  /** "page": the upload is the whole cover; "photo": it replaces the photo in the chosen design. */
+  cover_upload_role: 'page' | 'photo'
+}
+
+export type CoverDesignId = 'classic' | 'bold' | 'minimal' | 'mosaic' | 'split'
+export type CoverStyle = CoverDesignId | 'custom' | 'upload'
+
+export interface CoverDesign {
+  id: CoverDesignId
+  name: string
+  description: string
+  /** The cover filled with this issue, as a page of its own. */
+  html: string
+  /** The design's HTML template, to copy and edit. */
+  source: string
+}
+
+export interface CoverGallery {
+  designs: CoverDesign[]
+  custom: string | null
+  upload: string | null
+  placeholders: Record<string, string>
+}
+
+export interface CoverAIResult {
+  html: string
+  summary: string
+  fields: { title?: string; subtitle?: string; kicker?: string; color?: string }
+  model: string
 }

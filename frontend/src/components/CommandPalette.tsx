@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Command } from 'cmdk'
-import { BookOpenText, FileText, HandCoins, Layers, LayoutDashboard, Mic, Newspaper, Play, Rss, ScrollText, Settings, Trophy } from 'lucide-react'
+import { BookOpenText, CalendarDays, FileText, HandCoins, Layers, LayoutDashboard, Mic, Newspaper, Play, Rss, ScrollText, Settings, Trophy } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -16,6 +16,7 @@ const PAGES = [
   { to: '/sources', label: 'Sources', icon: Rss },
   { to: '/funding', label: 'Funding', icon: HandCoins },
   { to: '/pitch-competitions', label: 'Pitch competitions', icon: Trophy },
+  { to: '/events', label: 'Events', icon: CalendarDays },
   { to: '/magazine', label: 'Magazine setup', icon: BookOpenText },
   { to: '/settings', label: 'Settings & prompts', icon: Settings },
 ]

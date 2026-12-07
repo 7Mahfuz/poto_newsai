@@ -71,6 +71,13 @@ export const defaultSettings = (): IssueSettings => ({
   group_by_section: false,
   full_text: true,
   cover_post_id: null,
+  cover_style: 'classic',
+  cover_kicker: '',
+  cover_color: null,
+  cover_lines: true,
+  cover_html: '',
+  cover_upload_id: null,
+  cover_upload_role: 'page',
 })
 
 export function storyDate(iso: string | null): string {

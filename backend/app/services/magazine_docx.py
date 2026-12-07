@@ -210,9 +210,50 @@ class _Writer:
                 self.block(child)
 
 
+def _cover(doc, w: _Writer, issue: Issue, images: dict[str, tuple[bytes, str]]) -> None:
+    """Word can't reproduce the HTML cover designs, so it gets a clean branded cover: the Potomac24 logo top left,
+    the cover label, photo, title, subtitle and cover lines. An uploaded cover image fills the first page instead."""
+    from app.services.magazine_covers import MAX_LINES, logo_bytes
+
+    o = issue.options
+    accent = RGBColor.from_string(o.cover_color[1:].upper()) if o.cover_color else ACCENT
+    upload = images.get(issue.cover_upload_url or "") if o.cover_style == "upload" else None
+    if upload:
+        from PIL import Image
+
+        try:
+            im = Image.open(io.BytesIO(upload[0]))
+            # The page's text area is 170 × 261 mm: as large as fits without spilling onto a second page.
+            width = min(TEXT_WIDTH_MM, 255 * im.width / max(1, im.height))
+            p = doc.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.add_run().add_picture(io.BytesIO(upload[0]), width=Mm(width))
+            return
+        except Exception:  # noqa: BLE001  (unreadable upload: fall back to the branded cover)
+            pass
+
+    p = doc.add_paragraph()
+    p.add_run().add_picture(io.BytesIO(logo_bytes("color")), width=Mm(58))
+    d = issue.issue_date
+    _sans(doc.add_paragraph().add_run((o.cover_kicker.strip() or f"{d:%B} {d.year}").upper()), 9, accent, bold=True)
+    w.picture(issue.cover_image)
+    doc.add_paragraph(safe_text(o.title), style="Title")
+    if o.subtitle:
+        _sans(doc.add_paragraph().add_run(safe_text(o.subtitle)), 14, MUTED)
+    n = len(issue.articles)
+    _sans(doc.add_paragraph().add_run(f"{long_date(d)}  ·  {n} {'story' if n == 1 else 'stories'}".upper()), 9, MUTED)
+    if o.cover_lines:
+        for a in issue.articles[:MAX_LINES]:
+            p = doc.add_paragraph()
+            p.paragraph_format.space_after = Pt(2)
+            _sans(p.add_run(f"{a.section.upper()}   "), 7.5, accent, bold=True)
+            p.add_run(safe_text(a.title)).bold = True
+
+
 def render_docx(issue: Issue) -> bytes:
     o = issue.options
     images = fetch_images(image_urls(issue))
+    images.update(issue.preloaded_images())
     doc = Document()
     _style_doc(doc)
     _page_number_footer(doc)
@@ -221,15 +262,7 @@ def render_docx(issue: Issue) -> bytes:
     doc.core_properties.subject = o.subtitle or "Potomac24 magazine"
     doc.core_properties.author = "Potomac24"
 
-    # Cover
-    p = doc.add_paragraph()
-    _sans(p.add_run("POTOMAC24"), 10, ACCENT, bold=True)
-    w.picture(issue.cover_image)
-    doc.add_paragraph(safe_text(o.title), style="Title")
-    if o.subtitle:
-        _sans(doc.add_paragraph().add_run(safe_text(o.subtitle)), 14, MUTED)
-    n = len(issue.articles)
-    _sans(doc.add_paragraph().add_run(f"{long_date(issue.issue_date)}  ·  {n} {'story' if n == 1 else 'stories'}".upper()), 9, MUTED)
+    _cover(doc, w, issue, images)
     doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
 
     # Contents

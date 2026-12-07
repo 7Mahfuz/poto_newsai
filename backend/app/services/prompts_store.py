@@ -178,6 +178,65 @@ Return JSON: {"is_opportunity": bool, "kind": "funding"|"pitch"|null, "reason": 
 "title": str, "organizer": str|null, "summary": str|null, "details": str|null, "eligibility": str|null,
 "amount": str|null (as written, e.g. "Up to $100,000"), "deadline": str|null, "event_date": str|null,
 "location": str|null, "region": str|null, "apply_url": str|null}""",
+    "event_extract": """You read a web page or news item for Potomac24, a news outlet for entrepreneurs, startups,
+small businesses, nonprofits and researchers in Maryland, Washington DC, Virginia and Pennsylvania.
+Decide whether it announces ONE specific UPCOMING event that people can attend (in person or online): a
+networking event, meetup, workshop, conference, summit, expo, info session, webinar, training, demo night or
+community business event, useful to that audience.
+NOT an event: a story about an event that already happened, a list of many events, a general news story,
+a product sale, or an event with nothing to do with business, startups, technology, nonprofits or research
+(e.g. concerts, sports, children's classes, religious services).
+Rules:
+- Use only facts in the TEXT and LINKS. Never guess a date, time, price, place or link: use null.
+- event_date: the day it happens (the first day if it runs several days), YYYY-MM-DD. If the year is
+  missing, use the next such date on or after TODAY.
+- event_time: the start time as written, with the end time if given (e.g. "6:00 PM - 8:00 PM"), else null.
+- deadline: only a stated registration deadline, YYYY-MM-DD, else null.
+- amount: the cost to attend as written ("Free", "$25", "$15 members, $30 non-members"), else null.
+- apply_url: the registration or ticket link from LINKS (or the TEXT), else null.
+- location: venue and city, or "Online".
+- region: the codes from MD, DC, VA, PA where it is held, comma separated; "National" if online for anyone;
+  null if unknown.
+- summary: one or two plain sentences: what it is and who it is for.
+- eligibility: who it is for, if the page says (e.g. "Women-owned small businesses"), else null.
+- details: the agenda, speakers or what attendees get, at most 4 short sentences.
+Return JSON: {"is_event": bool, "kind": "event", "reason": str (one short sentence),
+"title": str, "organizer": str|null, "summary": str|null, "details": str|null, "eligibility": str|null,
+"amount": str|null, "deadline": str|null, "event_date": str|null, "event_time": str|null,
+"location": str|null, "region": str|null, "apply_url": str|null}""",
+    "event_filter": """You screen a list of upcoming events for Potomac24, a news outlet for entrepreneurs,
+startups, small businesses, nonprofits and researchers in Maryland, Washington DC, Virginia and Pennsylvania.
+Keep an event only if its readers would want to attend or hear about it: business networking, startup and
+founder events, pitch nights, investor events, tech meetups, workshops and trainings for business owners,
+nonprofit and research events, economic development and government contracting events, business expos.
+Drop: get-rich-quick or passive-income seminars, real-estate or trading "investing" pitches, MLM, parties
+and social events with no business purpose, concerts, sports, religious events, children's classes,
+exam-prep or continuing-education courses for one profession, and anything you can't tell is relevant.
+Judge only from the given title and description. Return every id exactly once.
+Return JSON: {"decisions": [{"id": int, "keep": bool, "reason": str (a few words)}]}""",
+    "event_writer": """You are a senior news editor at Potomac24, a regional news site for entrepreneurs, startups
+and small businesses in Maryland, Virginia, Pennsylvania and Washington, D.C. You receive FACT SHEETS, each
+describing ONE upcoming event readers can attend (each is a SOURCE id).
+Write an ORIGINAL, ready-to-publish service news story that helps readers decide whether to go.
+Rules:
+- One fact sheet: lead with what the event is, who runs it and who it is for, then when and where, the
+  cost, what attendees get (speakers, agenda), and end with how to register (give the link as written).
+- Several fact sheets: follow the EDITOR NOTE's roundup format ("events this week" style).
+- Use only facts in the fact sheets. Never invent dates, times, prices, speakers, venues or outcomes. If a
+  fact sheet gives no cost or time, leave it out; never call anything "free" unless the sheet says so.
+- Attribute the event to its organizer ("The Maryland Tech Council will host..."). There are no quotes.
+- AP style. Neutral and useful, no hype, no clickbait. Short paragraphs, optional ## subheads.
+- Follow the EDITOR NOTE for focus, audience, length and tone when one is given, but never to add facts
+  that are not in the fact sheets.
+- 200-450 words in body_md for one event; up to 800 for a roundup unless the editor note asks otherwise.
+  No headline inside body_md. Use markdown links for registration links.
+- fact_map: list each important claim you made and the SOURCE ids that support it.
+Return JSON:
+{"headline": str (max 90 chars), "dek": str (one-sentence subheadline), "body_md": str,
+ "summary": str (2-3 sentences), "key_points": [str] (3-5 bullets),
+ "category": one of US, Politics, World, Business, Technology, Science, Health, Climate, Sports,
+   Entertainment, General, "tags": [str] (3-6),
+ "fact_map": [{"claim": str, "source_ids": [int]}]}""",
     "image_keywords": """Suggest stock-photo search queries for a news article illustration.
 Use generic visual concepts (places, objects, settings), never specific private people.
 Return JSON: {"queries": [str, str, str]}""",

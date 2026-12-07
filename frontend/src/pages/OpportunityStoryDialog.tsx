@@ -7,7 +7,7 @@ import { Tip } from '../components/Tooltip'
 import { Button, Field, Select, Textarea } from '../components/ui'
 import { api } from '../lib/api'
 import { friendlyAiError, plural } from '../lib/format'
-import { deadlineLabel } from '../lib/opportunities'
+import { deadlineLabel, eventWhen } from '../lib/opportunities'
 import type { Opportunity, Tone } from '../lib/types'
 
 /** Write a news draft from Live cards: one card makes a story about it, several make one roundup.
@@ -31,6 +31,7 @@ export function OpportunityStoryDialog({
   const [tone, setTone] = useState<Tone>('neutral')
   const [note, setNote] = useState('')
   const roundup = cards.length > 1
+  const events = cards.every((o) => o.kind === 'event')
   const written = cards.filter((o) => o.stories.length > 0)
 
   const write = useMutation({
@@ -80,9 +81,13 @@ export function OpportunityStoryDialog({
               {roundup ? `Write a roundup of ${plural(cards.length, 'card')}` : 'Write a news story'}
             </h2>
             <p className="mt-1 text-sm text-muted">
-              {roundup
-                ? 'The AI writes one story with a short section for each, soonest deadline first, each ending with how to apply.'
-                : 'The AI writes a short news story: what is on offer, for whom, the deadline and how to apply.'}{' '}
+              {events
+                ? roundup
+                  ? 'The AI writes one story with a short section for each event, soonest first, each saying when and where and ending with how to register.'
+                  : 'The AI writes a short news story: what the event is, who it is for, when and where, the cost and how to register.'
+                : roundup
+                  ? 'The AI writes one story with a short section for each, soonest deadline first, each ending with how to apply.'
+                  : 'The AI writes a short news story: what is on offer, for whom, the deadline and how to apply.'}{' '}
               It uses only the details on the {roundup ? 'cards' : 'card'}, so check them first. The draft goes to the Review queue;
               nothing is published until you approve it.
             </p>
@@ -105,7 +110,9 @@ export function OpportunityStoryDialog({
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{o.title}</span>
                 <span className="block truncate text-xs text-faint">
-                  {[o.organizer, o.amount, deadlineLabel(o, today).text].filter(Boolean).join(' · ')}
+                  {[o.organizer, o.amount, o.kind === 'event' ? eventWhen(o.event_date, o.event_time, today) : deadlineLabel(o, today).text]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </span>
               </span>
               {cards.length > 1 && (

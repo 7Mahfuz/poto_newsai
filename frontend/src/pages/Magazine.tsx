@@ -21,7 +21,9 @@ const PAGE_SIZE = 24
 export function Magazine() {
   const [step, setStep] = useSessionState<'pick' | 'build'>('magazine.step', 'pick')
   const [picked, setPicked] = useSessionState<MagazinePost[]>('magazine.picked', [])
-  const [settings, setSettings] = useSessionState<IssueSettings>('magazine.settings', defaultSettings)
+  const [savedSettings, setSettings] = useSessionState<IssueSettings>('magazine.settings', defaultSettings)
+  // Settings saved before a field existed (e.g. the cover options) get its default.
+  const settings = useMemo(() => ({ ...defaultSettings(), ...savedSettings }), [savedSettings])
   const activeStep = picked.length === 0 ? 'pick' : step
 
   const toggle = (post: MagazinePost) =>

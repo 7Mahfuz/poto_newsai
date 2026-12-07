@@ -3,12 +3,13 @@ import { clsx } from 'clsx'
 import { ArrowDown, ArrowLeft, ArrowUp, Code2, FileDown, FileText, GripVertical, LoaderCircle, Printer, RefreshCw, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { Button, Card, Empty, Eyebrow, Field, Input, Select, SafeImg, Textarea, Toggle } from '../components/ui'
+import { Button, Card, Empty, Eyebrow, Field, Input, SafeImg, Textarea, Toggle } from '../components/ui'
 import { api } from '../lib/api'
 import { plural } from '../lib/format'
 import { fileStem, saveBlob, storyDate, useDebounced } from '../lib/magazine'
 import type { IssueSettings } from '../lib/magazine'
 import type { MagazineOptions, MagazinePost } from '../lib/types'
+import { MagazineCover } from './MagazineCover'
 
 type Busy = null | 'html' | 'pdf' | 'docx' | 'print'
 
@@ -121,8 +122,6 @@ export function MagazineBuilder({
     )
   }
 
-  const withPhotos = picked.filter((p) => p.image)
-
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(320px,400px)_1fr]">
       <div className="space-y-6">
@@ -139,14 +138,6 @@ export function MagazineBuilder({
           </Field>
           <Field label="Editor's note" hint="Optional, shown above the contents.">
             <Textarea rows={3} maxLength={3000} value={settings.intro} onChange={(e) => set({ intro: e.target.value })} />
-          </Field>
-          <Field label="Cover photo">
-            <Select value={settings.cover_post_id ?? ''} onChange={(e) => set({ cover_post_id: e.target.value ? Number(e.target.value) : null })}>
-              <option value="">First story with a photo</option>
-              {withPhotos.map((p) => (
-                <option key={p.id} value={p.id}>{p.title.slice(0, 80)}</option>
-              ))}
-            </Select>
           </Field>
 
           <div>
@@ -184,6 +175,8 @@ export function MagazineBuilder({
             <Toggle checked={settings.full_text} onChange={(v) => set({ full_text: v })} label="Full stories" />
           </label>
         </Card>
+
+        <MagazineCover settings={settings} set={set} body={body} picked={picked} />
 
         <Card className="p-5">
           <div className="mb-3 flex items-center justify-between gap-2">

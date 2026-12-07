@@ -1,4 +1,4 @@
-"""Funding programs and pitch competitions for the Funding / Pitch competitions pages.
+"""Funding programs, pitch competitions and events for the Funding / Pitch competitions / Events pages.
 
 Three ways in:
   * from a link: read the page, the AI fills in the facts, the editor checks them and saves;
@@ -8,6 +8,8 @@ Three ways in:
   * by hand.
 
 The AI may only copy facts from the page: an amount, deadline or link it can't find stays empty.
+Events also come from event listings (Potomac24 organizations' event feeds, Meetup, Eventbrite): see
+app.services.event_finder.
 """
 
 from __future__ import annotations
@@ -24,13 +26,15 @@ import trafilatura
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import AppSetting, Opportunity, RawArticle
+from app.models import AppSetting, Opportunity, RawArticle, Source
 from app.services.fetch.http import Blocked, client, is_public_http_url, polite_get, reset_breakers
 from app.services.llm.router import LLMError, get_router
 from app.services.prompts_store import get_active
 from app.services.sources import fetch_source
 
-KINDS = ("funding", "pitch")
+KINDS = ("funding", "pitch", "event")
+# The AI prompt (and router task) that reads a page for each kind.
+PROMPT_KEY = {"funding": "opportunity_extract", "pitch": "opportunity_extract", "event": "event_extract"}
 STATUSES = ("review", "approved", "hidden")
 REGION_CODES = ("MD", "DC", "VA", "PA")
 SEEN_KEY = "opportunity_seen_urls"  # links the AI already ruled out, so a search doesn't pay to read them twice
@@ -59,6 +63,14 @@ SEARCHES: dict[str, list[str]] = {
         '"pitch competition" Pennsylvania',
         '"startup competition" Maryland',
     ],
+    "event": [
+        '"networking event" Maryland',
+        '"business expo" Maryland',
+        '"small business" workshop Maryland',
+        '"tech meetup" Washington DC',
+        '"entrepreneurs" event Virginia',
+        '"business conference" Pennsylvania',
+    ],
 }
 
 # What makes a collected article worth showing to the AI.
@@ -71,6 +83,12 @@ KEYWORDS: dict[str, re.Pattern] = {
     "pitch": re.compile(
         r"\b(pitch (competition|night|event|contest|day|off)|pitch-off|startup competition"
         r"|business plan competition|demo day|shark tank)",
+        re.IGNORECASE,
+    ),
+    "event": re.compile(
+        r"\b(networking (event|night|breakfast|lunch|mixer|reception)|meetups?|workshops?|webinars?|summits?"
+        r"|(?<!press )(?<!news )conferences?|expos?|info(rmation(al)?)? sessions?|open house|mixers?|hackathons?"
+        r"|demo night|register (now|today|here|by)|rsvp|upcoming events?)\b",
         re.IGNORECASE,
     ),
 }
@@ -226,9 +244,17 @@ def clean_url(value) -> str | None:
     return s if s and is_public_http_url(s) else None
 
 
+def is_real(data: dict) -> bool:
+    """The AI's verdict: the funding/pitch prompt answers is_opportunity, the event prompt is_event."""
+    return bool(data.get("is_opportunity") or data.get("is_event"))
+
+
 def clean_fields(data: dict, kind_hint: str | None = None) -> dict:
     """The AI's answer as safe, trimmed opportunity fields."""
-    kind = data.get("kind") if data.get("kind") in KINDS else (kind_hint if kind_hint in KINDS else "funding")
+    if kind_hint == "event":
+        kind = "event"  # the event prompt was used: whatever it calls it, it was read as an event
+    else:
+        kind = data.get("kind") if data.get("kind") in ("funding", "pitch") else (kind_hint if kind_hint in KINDS else "funding")
     return {
         "kind": kind,
         "title": _text(data.get("title"), 300) or "Untitled opportunity",
@@ -239,6 +265,7 @@ def clean_fields(data: dict, kind_hint: str | None = None) -> dict:
         "amount": _text(data.get("amount"), 120),
         "deadline": parse_day(data.get("deadline")),
         "event_date": parse_day(data.get("event_date")),
+        "event_time": _text(data.get("event_time"), 60),
         "location": _text(data.get("location"), 200),
         "region": clean_region(data.get("region")),
         "apply_url": clean_url(data.get("apply_url")),
@@ -246,10 +273,29 @@ def clean_fields(data: dict, kind_hint: str | None = None) -> dict:
 
 
 def closes_on(o) -> date | None:
-    """The day after which it's no longer open: the deadline, or for a competition without one, its event day."""
-    deadline = o["deadline"] if isinstance(o, dict) else o.deadline
-    event_day = o["event_date"] if isinstance(o, dict) else o.event_date
+    """The day after which it's no longer open: the deadline, or for a competition without one, its event day.
+    An event is over after its day (a registration deadline only matters when no day is known)."""
+    get = o.get if isinstance(o, dict) else lambda k: getattr(o, k, None)
+    deadline, event_day = get("deadline"), get("event_date")
+    if get("kind") == "event":
+        return event_day or deadline
     return deadline or event_day
+
+
+def event_key(title: str | None, day: date | None) -> tuple | None:
+    """Two listings of one event: the same day and the same first words ("PitchMasters Pitch Prep Workshop")."""
+    if not day or not title:
+        return None
+    words = re.sub(r"[^a-z0-9 ]+", " ", title.lower()).split()
+    return (day, " ".join(words[:4]))
+
+
+def event_keys(db: Session, today: date) -> set[tuple]:
+    """Keys of the upcoming events already saved (in any tab), so a search doesn't add them twice."""
+    rows = db.execute(
+        select(Opportunity.title, Opportunity.event_date).where(Opportunity.kind == "event", Opportunity.event_date >= today)
+    ).all()
+    return {k for k in (event_key(t, d) for t, d in rows) if k}
 
 
 def is_closed(o, today: date | None = None) -> bool:
@@ -263,14 +309,15 @@ def is_closed(o, today: date | None = None) -> bool:
 def ask_ai(db: Session, *, url: str, title: str | None, text: str, links: list[tuple[str, str]], kind_hint: str | None,
            today: date | None = None, system: str | None = None) -> tuple[dict, str]:
     """(raw AI answer, model). `system` lets a search reuse one prompt read across threads."""
-    system = system or get_active(db, "opportunity_extract").system
+    key = PROMPT_KEY.get(kind_hint or "", "opportunity_extract")
+    system = system or get_active(db, key).system
     link_lines = "\n".join(f"- {t or '(no text)'} -> {u}" for t, u in links) or "(none found)"
     user = (
         f"TODAY: {(today or date.today()).isoformat()}\n"
         f"EDITOR EXPECTS: {kind_hint or 'either'} (a hint only; trust the text)\n"
         f"URL: {url}\nPAGE TITLE: {title or '(none)'}\n\nLINKS:\n{link_lines}\n\nTEXT:\n{text[:MAX_PAGE_CHARS]}"
     )
-    return get_router().complete_json("opportunity_extract", system, user)
+    return get_router().complete_json(key, system, user)
 
 
 def image_credit_for(url: str | None) -> str | None:
@@ -289,7 +336,7 @@ def preview_from_link(db: Session, url: str, kind_hint: str | None) -> dict:
         "source_url": url,
         "image_url": clean_url(page.image_url),
         "image_credit": image_credit_for(page.image_url) if page.image_url else None,
-        "is_opportunity": bool(data.get("is_opportunity")),
+        "is_opportunity": is_real(data),
         "reason": _text(data.get("reason"), 300),
         "ai_model": model,
         "apply_links": [{"text": t, "url": u} for t, u in page.links[:8]],
@@ -306,7 +353,7 @@ class Candidate:
     summary: str | None = None
     text: str | None = None
     image_url: str | None = None
-    origin: str = "news search"
+    origin: str = "news search"  # news search | collected news | event listing
 
 
 def _norm(url: str) -> str:
@@ -333,18 +380,20 @@ def remember_seen(db: Session, urls: list[str]) -> None:
 
 
 def collected_candidates(db: Session, kind: str, now: datetime | None = None) -> list[Candidate]:
-    """Recently collected articles whose headline or summary mentions the kind of opportunity."""
+    """Recently collected articles whose headline or summary mentions the kind of opportunity. For events,
+    everything collected from an event page or calendar source counts too."""
     since = (now or datetime.now(timezone.utc)) - timedelta(days=COLLECTED_DAYS)
     rows = db.execute(
-        select(RawArticle.url, RawArticle.title, RawArticle.feed_summary, RawArticle.text, RawArticle.image_url)
+        select(RawArticle.url, RawArticle.title, RawArticle.feed_summary, RawArticle.text, RawArticle.image_url, Source.type)
+        .join(Source, Source.id == RawArticle.source_id)
         .where(RawArticle.fetched_at >= since, RawArticle.status != "manual")  # not transcripts or our own cards
         .order_by(RawArticle.fetched_at.desc())
         .limit(3000)
     ).all()
     pattern = KEYWORDS[kind]
     out = []
-    for url, title, summary, text, image in rows:
-        if pattern.search(f"{title} {summary or ''}"):
+    for url, title, summary, text, image, source_type in rows:
+        if (kind == "event" and source_type in ("events", "calendar")) or pattern.search(f"{title} {summary or ''}"):
             out.append(Candidate(url=url, title=title, summary=summary, text=text, image_url=image, origin="collected news"))
     return out
 
@@ -398,13 +447,26 @@ def discover(db: Session, kind: str, today: date | None = None) -> dict:
     known |= {_norm(u) for u in load_seen(db)}
 
     reset_breakers()
+    listed = None
+    taken = event_keys(db, today) if kind == "event" else set()  # events already saved, by day and name
     with client() as http:
-        found, errors = search_candidates(kind, http)
+        errors: list[str] = []
+        listing_pages: list[Candidate] = []
+        seen_now: set[str] = set()
+        if kind == "event":
+            from app.services import event_finder  # imported here: event_finder builds on this module
+
+            listed = event_finder.from_listings(db, known, today, http, taken)
+            errors += listed.errors
+            listing_pages = listed.pages
+            seen_now |= listed.handled
+        found, search_errors = search_candidates(kind, http)
+        errors += search_errors
         candidates: list[Candidate] = []
         skipped_known = 0
-        seen_now: set[str] = set()
-        # Articles NewsAI already collected come first (their text is already here), then the news searches.
-        for c in collected_candidates(db, kind) + found:
+        # Event pages from the listings come first, then articles NewsAI already collected (their text is
+        # already here), then the news searches.
+        for c in listing_pages + collected_candidates(db, kind) + found:
             key = _norm(c.url)
             if key in seen_now:
                 continue
@@ -415,7 +477,7 @@ def discover(db: Session, kind: str, today: date | None = None) -> dict:
             candidates.append(c)
         to_check, later = candidates[:SEARCH_AI_LIMIT], candidates[SEARCH_AI_LIMIT:]
 
-        system = get_active(db, "opportunity_extract").system
+        system = get_active(db, PROMPT_KEY[kind]).system
         with ThreadPoolExecutor(max_workers=WORKERS) as pool:
             results = list(pool.map(lambda c: _check(db, c, kind, system, today, http), to_check))
 
@@ -427,13 +489,23 @@ def discover(db: Session, kind: str, today: date | None = None) -> dict:
         if r.error or r.data is None:
             continue
         fields = clean_fields(r.data, kind)
-        if not r.data.get("is_opportunity"):
+        if not is_real(r.data):
             ruled_out.append(r.candidate.url)
+            continue
+        if kind == "event" and not fields["event_date"]:
+            ruled_out.append(r.candidate.url)  # an event without a day can't go on the calendar
             continue
         if is_closed(fields, today):
             closed += 1
             ruled_out.append(r.candidate.url)
             continue
+        if kind == "event":
+            key = event_key(fields["title"], fields["event_date"])
+            if key in taken:
+                skipped_known += 1
+                ruled_out.append(r.candidate.url)  # the same event from another page
+                continue
+            taken.add(key)
         image = clean_url((r.page.image_url if r.page else None) or r.candidate.image_url)
         o = Opportunity(
             **fields,
@@ -446,18 +518,22 @@ def discover(db: Session, kind: str, today: date | None = None) -> dict:
         )
         db.add(o)
         added.append(o)
-    remember_seen(db, ruled_out)
+    remember_seen(db, ruled_out + (listed.dropped if listed else []))
     db.commit()
 
-    if to_check and len(ai_errors) == len(to_check):
+    listed_added = listed.added if listed else []
+    if to_check and len(ai_errors) == len(to_check) and not listed_added:
         raise LLMError(ai_errors[0])
+    if ai_errors:
+        errors.append(f"The AI couldn't read {len(ai_errors)} link(s); they'll be tried again next time.")
     return {
         "kind": kind,
-        "checked": len(to_check) - len(ai_errors),
-        "added": added,
-        "not_opportunities": len(ruled_out) - closed,
+        "checked": len(to_check) - len(ai_errors) + (listed.screened if listed else 0),
+        "added": listed_added + added,
+        "from_listings": len(listed_added),
+        "not_opportunities": len(ruled_out) - closed + (len(listed.dropped) if listed else 0),
         "closed": closed,
-        "already_known": skipped_known,
-        "waiting": len(later),
-        "errors": (errors + [f"The AI couldn't read {len(ai_errors)} link(s); they'll be tried again next time."] if ai_errors else errors),
+        "already_known": skipped_known + (listed.known if listed else 0),
+        "waiting": len(later) + (listed.waiting if listed else 0),
+        "errors": errors,
     }

@@ -85,6 +85,8 @@ def parse_ics(
         name = name.upper()
         if name in ("DTSTART", "DTEND"):
             cur[name] = _when(value, params)
+            if name == "DTSTART":
+                cur["ALL_DAY"] = params.get("VALUE") == "DATE" or bool(re.fullmatch(r"\d{8}", value.strip()))
         elif name in ("SUMMARY", "DESCRIPTION", "LOCATION", "URL", "UID", "STATUS"):
             cur[name] = _unescape(value)
 
@@ -109,7 +111,13 @@ def parse_ics(
             url=link or f"{base_url}#{uid}",
             title=title,
             summary=summary,
-            extra={"event_start": start.isoformat(), "event_region": region, "event_location": location or None},
+            extra={
+                "event_start": start.isoformat(),
+                "event_region": region,
+                "event_location": location or None,
+                "event_all_day": bool(ev.get("ALL_DAY")),
+                "event_description": desc[:1500] or None,
+            },
         )))
     items.sort(key=lambda x: x[0])
     return [i for _, i in items[:limit]]

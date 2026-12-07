@@ -123,7 +123,15 @@ def parse_events(html_text: str, limit: int = 20, regions: set[str] | None = DEF
                 title=name,
                 summary=summary or None,
                 image_url=normalize_image_url(image, url) if isinstance(image, str) else None,
-                extra={"event_start": start.isoformat() if start else None, "event_region": region},
+                extra={
+                    "event_start": start.isoformat() if start else None,
+                    "event_region": region,
+                    # A date with no time ("2026-12-12") is an all-day listing, not midnight UTC.
+                    "event_all_day": isinstance(ev.get("startDate"), str) and len(ev["startDate"].strip()) <= 10,
+                    "event_location": place or ("Online" if online else None),
+                    "event_organizer": org["name"] if isinstance(org, dict) and isinstance(org.get("name"), str) else None,
+                    "event_description": desc or None,
+                },
             )
         )
         if len(items) >= limit:

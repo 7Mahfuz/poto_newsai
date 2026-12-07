@@ -25,6 +25,8 @@ import type {
   SourceListOrg,
   HeadlineIdea,
   MagazineOptions,
+  CoverAIResult,
+  CoverGallery,
   MagazinePostPage,
   MagazineTaxonomy,
   PolishAction,
@@ -150,6 +152,10 @@ export const api = {
     request<string>('/api/magazine/export?format=html', { method: 'POST', body: json(body) }),
   magazineFile: (body: MagazineOptions, format: 'pdf' | 'docx') =>
     request<Blob>(`/api/magazine/export?format=${format}`, { method: 'POST', body: json(body) }),
+  magazineCovers: (body: MagazineOptions) => request<CoverGallery>('/api/magazine/covers', { method: 'POST', body: json(body) }),
+  magazineCoverAI: (options: MagazineOptions, instruction: string) =>
+    request<CoverAIResult>('/api/magazine/cover/ai', { method: 'POST', body: json({ options, instruction }) }),
+  magazineCleanCover: (html: string) => request<{ html: string }>('/api/magazine/cover/clean', { method: 'POST', body: json({ html }) }),
 
   opportunities: (kind: OpportunityKind) => request<OpportunityList>(`/api/opportunities${qs({ kind })}`),
   previewOpportunity: (url: string, kind: OpportunityKind) =>

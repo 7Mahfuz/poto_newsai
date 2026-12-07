@@ -212,23 +212,24 @@ class DraftJob(Base):
 
 
 class Opportunity(Base):
-    """A regional funding program or pitch competition people can apply to (Funding / Pitch competitions pages).
+    """A regional funding program, pitch competition or event (Funding / Pitch competitions / Events pages).
 
-    Found from a pasted link, by a search of news and collected articles, or typed in by an editor. Nothing
-    is "live" until an editor approves it."""
+    Found from a pasted link, by a search (news, collected articles and, for events, the Potomac24
+    organizations' event feeds), or typed in by an editor. Nothing is "live" until an editor approves it."""
 
     __tablename__ = "opportunities"
     id: Mapped[int] = mapped_column(primary_key=True)
-    kind: Mapped[str] = mapped_column(String(20), index=True)  # funding | pitch
+    kind: Mapped[str] = mapped_column(String(20), index=True)  # funding | pitch | event
     status: Mapped[str] = mapped_column(String(20), default="review", index=True)  # review | approved | hidden
     title: Mapped[str] = mapped_column(String(300))
     organizer: Mapped[str | None] = mapped_column(String(200))
     summary: Mapped[str | None] = mapped_column(Text)
     details: Mapped[str | None] = mapped_column(Text)
     eligibility: Mapped[str | None] = mapped_column(Text)
-    amount: Mapped[str | None] = mapped_column(String(120))  # as written: "Up to $100,000", "$10,000 first prize"
+    amount: Mapped[str | None] = mapped_column(String(120))  # as written: "Up to $100,000", "$10,000 first prize"; events: cost ("Free")
     deadline: Mapped[date | None] = mapped_column(Date, index=True)
-    event_date: Mapped[date | None] = mapped_column(Date)  # pitch day / demo day
+    event_date: Mapped[date | None] = mapped_column(Date, index=True)  # pitch day / demo day / the event's day
+    event_time: Mapped[str | None] = mapped_column(String(60))  # as written: "6:00 PM", "9 AM - 1 PM"
     location: Mapped[str | None] = mapped_column(String(200))
     region: Mapped[str | None] = mapped_column(String(40))  # "MD, DC" | "National"
     apply_url: Mapped[str | None] = mapped_column(String(1500))

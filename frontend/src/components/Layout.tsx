@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { BookOpenText, HandCoins, Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, Mic, Newspaper, Rss, ScrollText, Search, Settings, Trophy, X } from 'lucide-react'
+import { BookOpenText, CalendarDays, HandCoins, Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, Mic, Newspaper, Rss, ScrollText, Search, Settings, Trophy, X } from 'lucide-react'
 import { Fragment, Suspense, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
@@ -24,6 +24,7 @@ const NAV: NavItem[] = [
   { to: '/sources/potomac24', label: 'Potomac24 news', icon: ListChecks, desc: 'Scan Potomac24 organizations and inspect feed coverage.' },
   { to: '/funding', label: 'Funding', icon: HandCoins, section: 'community', desc: 'Grants, loans and investment programs in MD, DC, VA and PA, with apply links.' },
   { to: '/pitch-competitions', label: 'Pitch competitions', icon: Trophy, section: 'community', desc: 'Pitch competitions, demo days and startup contests in the region, with prizes and how to enter.' },
+  { to: '/events', label: 'Events', icon: CalendarDays, section: 'community', desc: 'Upcoming networking events, meetups, workshops and conferences in the region, from Potomac24 organizations, Meetup and Eventbrite.' },
   { to: '/magazine', label: 'Magazine setup', icon: BookOpenText, section: 'publish', desc: 'Pick published Potomac24 stories by date, section and topic, then export them as a magazine (HTML, PDF or Word).' },
   { to: '/settings', label: 'Settings', icon: Settings, section: 'setup', desc: 'Edit versioned AI prompts and check API connections.' },
 ]

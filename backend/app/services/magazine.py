@@ -375,6 +375,15 @@ class MagazineOptions(BaseModel):
     group_by_section: bool = False
     full_text: bool = True
     cover_post_id: int | None = None
+    # Cover: a built-in design, the editor's own HTML template, or an uploaded image as the whole page.
+    cover_style: Literal["classic", "bold", "minimal", "mosaic", "split", "custom", "upload"] = "classic"
+    cover_kicker: str = Field("", max_length=60)
+    cover_color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+    cover_lines: bool = True
+    cover_html: str = Field("", max_length=60_000)
+    # An image uploaded through /api/uploads: the whole cover (cover_style "upload") or the cover photo.
+    cover_upload_id: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
+    cover_upload_role: Literal["page", "photo"] = "page"
 
 
 @dataclass
@@ -396,6 +405,21 @@ class Issue:
     articles: list[Article]
     cover_image: str | None
     missing: list[int] = field(default_factory=list)
+    # The uploaded cover image: public URL (for HTML) and its bytes (for PDF and Word, never fetched over HTTP).
+    cover_upload_url: str | None = None
+    cover_upload_data: bytes | None = None
+
+    def attach_upload(self, url: str, data: bytes) -> None:
+        """Use an uploaded image: as the whole cover, or (role "photo") as the cover photo of the chosen design."""
+        self.cover_upload_url, self.cover_upload_data = url, data
+        if self.options.cover_style != "upload" and self.options.cover_upload_role == "photo":
+            self.cover_image = url
+
+    def preloaded_images(self) -> dict[str, tuple[bytes, str]]:
+        if not (self.cover_upload_url and self.cover_upload_data):
+            return {}
+        hit = normalize_image(self.cover_upload_data)
+        return {self.cover_upload_url: hit} if hit else {}
 
     @property
     def issue_date(self) -> date:
@@ -470,15 +494,14 @@ a { color: var(--accent); text-decoration: none; }
 img { max-width: 100%; height: auto; }
 .sheet { max-width: 210mm; margin: 24px auto; background: var(--paper); box-shadow: 0 10px 30px rgba(0,0,0,.12); }
 
-/* Cover */
-.cover { position: relative; min-height: 270mm; display: flex; flex-direction: column; background: #121110; color: #fff; }
-.cover .photo { flex: 1 1 auto; min-height: 150mm; background: #2a2622 center / cover no-repeat; }
-.cover .cover-text { padding: 14mm 16mm 16mm; }
-.masthead { font-size: 10pt; letter-spacing: .32em; text-transform: uppercase; color: #f0b79f; font-weight: 700; }
-.cover h1 { font-size: 40pt; line-height: 1.05; margin: 6mm 0 4mm; font-weight: 700; }
-.cover .sub { font-size: 14pt; margin: 0 0 6mm; color: #e9e4dc; }
-.cover .issue { font-size: 9.5pt; letter-spacing: .18em; text-transform: uppercase; color: #bdb5aa; }
-.cover .count { margin-top: 2mm; font-size: 9.5pt; color: #bdb5aa; }
+/* Cover: one A4 page; the design inside it (built-in or custom) is a .cv block filling the page. */
+.cover { position: relative; width: 100%; height: 297mm; overflow: hidden; background: #fff; }
+.cover .cv { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow: hidden; }
+.cover .cv * { box-sizing: border-box; }
+.cover-upload { background: #111; }
+.cover-upload img { display: block; width: 100%; height: 100%; max-width: none; object-fit: cover; }
+body.cover-only { background: #fff; }
+.cover-only .sheet { margin: 0; box-shadow: none; max-width: 210mm; }
 
 /* Contents */
 .contents { padding: 18mm 18mm 14mm; }
@@ -514,7 +537,7 @@ img { max-width: 100%; height: auto; }
 .layout-columns .body { column-count: 2; column-gap: 8mm; column-rule: 1px solid var(--rule); }
 .layout-columns .body h2, .layout-columns .body h3 { column-span: none; }
 .readmore { font-size: 9pt; color: var(--muted); margin-top: 6mm; padding-top: 3mm; border-top: 1px solid var(--rule); word-break: break-all; }
-.cover, .cover .photo, .section-band { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.cover, .cover *, .section-band { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .colophon { text-align: center; font-size: 8.5pt; color: var(--muted); padding: 10mm 18mm 14mm; }
 
 @page { size: A4; margin: 16mm 16mm 18mm;
@@ -541,25 +564,33 @@ def _e(s: str | None) -> str:
     return htmlmod.escape(s or "", quote=True)
 
 
+def _head(title: str) -> str:
+    return (
+        '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"<title>{_e(title)}</title><style>{CSS}</style></head>"
+    )
+
+
+def render_cover_page(issue: Issue, *, style: str | None = None, custom_html: str | None = None) -> str:
+    """Just the cover, as a page of its own (gallery thumbnails, and the starting point for custom designs)."""
+    from app.services.magazine_covers import cover_section
+
+    return (
+        f'{_head(issue.options.title)}<body class="cover-only"><div class="sheet">'
+        f"{cover_section(issue, style=style, custom_html=custom_html)}</div></body></html>"
+    )
+
+
 def render_html(issue: Issue) -> str:
     o = issue.options
     layout = "columns" if o.layout == "columns" else "single"
-    n = len(issue.articles)
-    cover_style = f' style="background-image:url(&quot;{_e(issue.cover_image)}&quot;)"' if issue.cover_image else ""
+    from app.services.magazine_covers import cover_section
+
     parts: list[str] = [
-        "<!DOCTYPE html>",
-        '<html lang="en"><head><meta charset="utf-8">',
-        '<meta name="viewport" content="width=device-width, initial-scale=1">',
-        f"<title>{_e(o.title)}</title><style>{CSS}</style></head>",
+        _head(o.title),
         f'<body class="layout-{layout}"><div class="sheet">',
-        '<section class="cover">',
-        f'<div class="photo"{cover_style}></div>',
-        '<div class="cover-text"><div class="masthead">Potomac24</div>',
-        f"<h1>{_e(o.title)}</h1>",
-        f'<p class="sub">{_e(o.subtitle)}</p>' if o.subtitle else "",
-        f'<div class="issue">{_e(long_date(issue.issue_date))}</div>',
-        f'<div class="count sans">{n} {"story" if n == 1 else "stories"}</div>',
-        "</div></section>",
+        cover_section(issue),
         '<section class="contents"><h2>In this issue</h2>',
         f'<p class="intro">{_e(o.intro)}</p>' if o.intro.strip() else "",
         '<ol class="toc">',
@@ -631,14 +662,34 @@ def normalize_image(data: bytes) -> tuple[bytes, str] | None:
 
 
 def image_urls(issue: Issue) -> list[str]:
+    from app.services.magazine_covers import remote_images
+
     urls: list[str] = []
-    if issue.cover_image:
+    if issue.cover_image and issue.cover_image != issue.cover_upload_url:
         urls.append(issue.cover_image)
+    if issue.options.cover_style == "custom":
+        urls += remote_images(issue.options.cover_html)
     for a in issue.articles:
         if a.image:
             urls.append(a.image)
         urls += [m.get("src") for m in BeautifulSoup(a.body_html, "lxml").find_all("img") if m.get("src")]
     return list(dict.fromkeys(urls))[:MAX_IMAGES]
+
+
+def data_uri(url: str) -> tuple[bytes, str] | None:
+    """(bytes, media type) of a base64 or URL-encoded data: URI, or None when it can't be read."""
+    import base64
+    from urllib.parse import unquote_to_bytes
+
+    head, sep, payload = url[5:].partition(",")
+    if not sep:
+        return None
+    mime = head.split(";")[0] or "text/plain"
+    try:
+        data = base64.b64decode(payload) if head.endswith(";base64") else unquote_to_bytes(payload)
+    except ValueError:
+        return None
+    return data, mime
 
 
 def fetch_images(urls: list[str]) -> dict[str, tuple[bytes, str]]:
@@ -659,11 +710,18 @@ def render_pdf(issue: Issue) -> bytes:
             "or deploy with the updated Dockerfile."
         ) from e
     images = fetch_images(image_urls(issue))
+    images.update(issue.preloaded_images())
 
     class Prefetched(URLFetcher):
-        """Serves only the photos downloaded above (in parallel, size-checked, SSRF-guarded); nothing else."""
+        """Serves only the photos downloaded above (in parallel, size-checked, SSRF-guarded) and inline data: images
+        (the logo); nothing else."""
 
         def fetch(self, url, headers=None):
+            if url.startswith("data:"):
+                inline = data_uri(url)
+                if inline is None:
+                    raise ValueError("unreadable data: URI")
+                return URLFetcherResponse(url, inline[0], {"Content-Type": inline[1]})
             hit = images.get(url)
             if hit is None:
                 raise ValueError(f"not prefetched: {url[:120]}")  # WeasyPrint skips it with a warning
