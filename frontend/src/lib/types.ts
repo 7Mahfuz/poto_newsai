@@ -650,8 +650,7 @@ export interface MagazineOptions {
   cover_upload_role: 'page' | 'photo'
   /** A QR code on every story page that opens the story on potomac24.com. */
   qr_code: boolean
-  qr_vertical: QrVertical
-  qr_horizontal: QrHorizontal
+  qr_position: QrPosition
   /** Colours of the inside pages (the cover keeps its own design), typeface and text size. */
   design_theme: MagazineTheme
   font_family: MagazineFont
@@ -662,8 +661,8 @@ export type MagazineTheme = 'classic' | 'leaf'
 export type MagazineFont = 'georgia' | 'times' | 'arial' | 'verdana'
 export type MagazineTextSize = 'small' | 'medium' | 'large'
 
-export type QrVertical = 'top' | 'bottom'
-export type QrHorizontal = 'left' | 'center' | 'right'
+/** The QR code is set into the story's text on the right: at the start of the text or beside its last paragraph. */
+export type QrPosition = 'top-right' | 'bottom-right'
 
 export type CoverDesignId = 'classic' | 'bold' | 'minimal' | 'mosaic' | 'split'
 export type CoverStyle = CoverDesignId | 'custom' | 'upload'

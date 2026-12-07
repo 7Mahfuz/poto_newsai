@@ -8,7 +8,7 @@ import { api } from '../lib/api'
 import { plural } from '../lib/format'
 import { fileStem, saveBlob, storyDate, useDebounced } from '../lib/magazine'
 import type { IssueSettings } from '../lib/magazine'
-import type { MagazineFont, MagazineOptions, MagazinePost, MagazineTextSize, MagazineTheme, QrHorizontal, QrVertical } from '../lib/types'
+import type { MagazineFont, MagazineOptions, MagazinePost, MagazineTextSize, MagazineTheme, QrPosition } from '../lib/types'
 import { MagazineCover } from './MagazineCover'
 
 const DESIGN_THEMES: { id: MagazineTheme; label: string; hint: string; paper: string; accent: string }[] = [
@@ -95,12 +95,12 @@ function DesignSetup({ settings, set }: { settings: IssueSettings; set: (patch: 
   )
 }
 
-const QR_POSITIONS: { v: QrVertical; h: QrHorizontal }[] = [
-  { v: 'top', h: 'left' }, { v: 'top', h: 'center' }, { v: 'top', h: 'right' },
-  { v: 'bottom', h: 'left' }, { v: 'bottom', h: 'center' }, { v: 'bottom', h: 'right' },
+const QR_OPTIONS: { id: QrPosition; label: string; hint: string }[] = [
+  { id: 'top-right', label: 'Top right', hint: 'Beside the first lines of the story' },
+  { id: 'bottom-right', label: 'Bottom right', hint: 'Beside the last paragraph' },
 ]
 
-/** QR code of each story's web address: on or off, and where on the story page it sits. */
+/** QR code of each story's web address: on or off, and top or bottom right of the story text. */
 function QrSetup({ settings, set }: { settings: IssueSettings; set: (patch: Partial<IssueSettings>) => void }) {
   const on = settings.qr_code
   return (
@@ -108,45 +108,47 @@ function QrSetup({ settings, set }: { settings: IssueSettings; set: (patch: Part
       <Eyebrow>QR code</Eyebrow>
       <label className="flex items-center justify-between gap-3 text-sm">
         <span>
-          QR code on every story
-          <span className="block text-xs text-faint">Scanning it opens the story on potomac24.com.</span>
+          QR code in every story
+          <span className="block text-xs text-faint">Small, set into the text. Scanning it opens the story on potomac24.com.</span>
         </span>
-        <Toggle checked={on} onChange={(v) => set({ qr_code: v })} label="QR code on every story" />
+        <Toggle checked={on} onChange={(v) => set({ qr_code: v })} label="QR code in every story" />
       </label>
       <div className={clsx('transition-opacity', !on && 'opacity-50')}>
         <span className="text-[0.8125rem] font-medium text-muted">Position</span>
-        <div className="mt-1.5 flex items-center gap-4">
-          <div role="radiogroup" aria-label="QR code position" className="grid h-24 w-[4.5rem] shrink-0 grid-cols-3 grid-rows-2 gap-1 rounded-md border border-line bg-panel p-1">
-            {QR_POSITIONS.map(({ v, h }) => {
-              const selected = settings.qr_vertical === v && settings.qr_horizontal === h
-              return (
-                <button
-                  key={`${v}-${h}`}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  aria-label={`${v} ${h}`}
-                  disabled={!on}
-                  onClick={() => set({ qr_vertical: v, qr_horizontal: h })}
-                  className={clsx(
-                    'rounded-sm border transition-colors disabled:cursor-not-allowed',
-                    selected ? 'border-accent bg-accent/30' : 'border-line-soft bg-line-soft/40 enabled:hover:border-faint',
-                  )}
-                />
-              )
-            })}
-          </div>
-          <div className="min-w-0 flex-1 text-xs text-muted">
-            <p className="text-[0.8125rem] font-medium text-ink">
-              {on ? `${settings.qr_vertical === 'top' ? 'Top' : 'Bottom'} ${settings.qr_horizontal}` : 'QR code is off'}
-            </p>
-            <p className="mt-0.5 text-faint">
-              {on
-                ? 'Top sits above the story’s title; bottom sits after its text. On every story, not on the cover.'
-                : 'Turn the QR code on to choose where it goes.'}
-            </p>
-          </div>
+        <div role="radiogroup" aria-label="QR code position" className="mt-1.5 grid grid-cols-2 gap-2">
+          {QR_OPTIONS.map((o) => {
+            const selected = settings.qr_position === o.id
+            return (
+              <button
+                key={o.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                disabled={!on}
+                onClick={() => set({ qr_position: o.id })}
+                className={clsx(
+                  'flex items-center gap-2.5 rounded-lg border p-2 text-left transition-colors disabled:cursor-not-allowed',
+                  selected ? 'border-accent bg-accent/10' : 'border-line enabled:hover:border-faint',
+                )}
+              >
+                <span aria-hidden className="relative h-11 w-8 shrink-0 rounded-sm border border-line bg-panel">
+                  <span className="absolute left-1 top-1.5 h-0.5 w-3 rounded-full bg-faint/60" />
+                  <span className="absolute left-1 top-3 h-0.5 w-3 rounded-full bg-faint/60" />
+                  <span className="absolute left-1 top-[1.15rem] h-0.5 w-3 rounded-full bg-faint/60" />
+                  <span className="absolute left-1 top-[1.65rem] h-0.5 w-3 rounded-full bg-faint/60" />
+                  <span className={clsx('absolute right-1 size-2.5 rounded-[2px]', o.id === 'top-right' ? 'top-1' : 'bottom-1', selected ? 'bg-accent' : 'bg-ink/70')} />
+                </span>
+                <span className="min-w-0">
+                  <span className={clsx('block text-sm', selected ? 'font-medium text-accent' : 'text-ink')}>{o.label}</span>
+                  <span className="block text-xs text-faint">{o.hint}</span>
+                </span>
+              </button>
+            )
+          })}
         </div>
+        <p className="mt-1.5 text-xs text-faint">
+          {on ? 'The story text wraps around it, like the large first letter. Not on the cover.' : 'Turn the QR code on to choose where it goes.'}
+        </p>
       </div>
     </Card>
   )

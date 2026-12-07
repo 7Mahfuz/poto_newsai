@@ -158,22 +158,36 @@ def test_html_has_cover_contents_and_stories(wp):
     assert "Read online:" in html
 
 
-def test_qr_code_on_every_story_bottom_right_by_default(wp):
+def _article(body: str, link: str = "https://potomac24.com/story-1/") -> svc.Article:
+    return svc.Article(id=1, title="T", section="News", date=None, link=link, image=None, image_alt="", excerpt="", body_html=body)
+
+
+def test_qr_code_is_set_into_each_story_text_bottom_right_by_default(wp):
     html = svc.render_html(svc.build_issue(svc.MagazineOptions(post_ids=[1, 2])))
-    assert html.count('class="qr qr-bottom qr-right"') == 2
-    # the QR block follows the story's text and "Read online" line, inside its article
-    story = html.split('id="a-1"')[1].split("</article>")[0]
-    assert story.index("Read online") < story.index('class="qr ')
+    assert html.count('<div class="qr">') == 2
+    body = html.split('id="a-1"')[1].split("</article>")[0].split('<div class="body">')[1].split('<p class="readmore">')[0]
+    assert '<div class="qr">' in body  # inside the story text, not a row of its own after it
+    assert ".qr { float: right;" in html
 
 
-def test_qr_code_position_and_off_switch(wp):
-    top_left = svc.render_html(svc.build_issue(svc.MagazineOptions(post_ids=[1], qr_vertical="top", qr_horizontal="left")))
-    story = top_left.split('id="a-1"')[1].split("</article>")[0]
-    assert 'class="qr qr-top qr-left"' in story and story.index('class="qr ') < story.index("<h2>")
-    centre = svc.render_html(svc.build_issue(svc.MagazineOptions(post_ids=[1], qr_horizontal="center")))
-    assert "qr-bottom qr-center" in centre
-    off = svc.render_html(svc.build_issue(svc.MagazineOptions(post_ids=[1], qr_code=False)))
-    assert 'class="qr ' not in off
+def test_qr_top_right_goes_before_the_first_paragraph_and_bottom_right_before_the_last():
+    o = svc.MagazineOptions(post_ids=[1])
+    body = "<p>First.</p><p>Middle.</p><p>Last.</p>"
+    top = svc.body_with_qr(_article(body), o.model_copy(update={"qr_position": "top-right"}))
+    assert top.startswith('<div class="qr">') and top.endswith(body)
+    bottom = svc.body_with_qr(_article(body), o)
+    assert bottom.index("Middle.") < bottom.index('<div class="qr">') < bottom.index("<p>Last.</p>")
+    assert bottom.count('<div class="qr">') == 1
+    only_list = svc.body_with_qr(_article("<ul><li>a</li></ul>"), o)
+    assert only_list.endswith("</div>") and '<div class="qr">' in only_list
+
+
+def test_qr_off_or_no_web_link_leaves_the_text_alone():
+    body = "<p>One.</p><p>Two.</p>"
+    assert svc.body_with_qr(_article(body), svc.MagazineOptions(post_ids=[1], qr_code=False)) == body
+    assert svc.body_with_qr(_article(body, link=""), svc.MagazineOptions(post_ids=[1])) == body
+    with pytest.raises(ValueError):
+        svc.MagazineOptions(post_ids=[1], qr_position="bottom-left")
 
 
 def test_qr_png_encodes_the_story_link():
@@ -193,6 +207,24 @@ def test_docx_has_qr_picture_per_story(wp, monkeypatch):
 
     with_qr = len(media())
     assert with_qr - len(media(qr_code=False)) == 2
+
+
+def test_docx_qr_floats_inside_the_text_on_the_right(wp, monkeypatch):
+    monkeypatch.setattr(svc, "_fetch_image", lambda url: None)
+    from docx import Document
+
+    from app.services.magazine_docx import render_docx
+
+    for position in ("top-right", "bottom-right"):
+        data = render_docx(svc.build_issue(svc.MagazineOptions(post_ids=[1, 2], qr_position=position)))
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            xml = z.read("word/document.xml").decode()
+        assert xml.count("<wp:anchor") == 2 and xml.count("<wp:inline") == 1  # a floating QR per story; the cover logo is the only inline picture
+        assert xml.count("<wp:wrapSquare") == 2 and "<wp:align>right</wp:align>" in xml
+        # the picture sits in a paragraph that has text (the text wraps around it), not in a row of its own
+        doc = Document(io.BytesIO(data))
+        holders = [p for p in doc.paragraphs if "<wp:anchor" in p._p.xml]
+        assert len(holders) == 2 and all(p.text.strip() for p in holders)
 
 
 def test_design_defaults_keep_the_classic_look(wp):

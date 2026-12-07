@@ -384,10 +384,10 @@ class MagazineOptions(BaseModel):
     # An image uploaded through /api/uploads: the whole cover (cover_style "upload") or the cover photo.
     cover_upload_id: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
     cover_upload_role: Literal["page", "photo"] = "page"
-    # A QR code on every story page that opens the story on potomac24.com, and where on the page it sits.
+    # A small QR code set into the story's text (like a drop cap) that opens the story on potomac24.com:
+    # at the start of the text (top right) or beside its last paragraph (bottom right).
     qr_code: bool = True
-    qr_vertical: Literal["top", "bottom"] = "bottom"
-    qr_horizontal: Literal["left", "center", "right"] = "right"
+    qr_position: Literal["top-right", "bottom-right"] = "bottom-right"
     # Look of the inside pages (the cover keeps its own design): colours, typeface and text size.
     design_theme: Literal["classic", "leaf"] = "classic"
     font_family: Literal["georgia", "times", "arial", "verdana"] = "georgia"
@@ -501,17 +501,26 @@ def qr_png(url: str) -> bytes | None:
     return buf.getvalue()
 
 
-def qr_block(a: Article, o: MagazineOptions) -> str:
-    """The QR code of a story as an HTML block, aligned as the editor chose; empty when off or the story has no link."""
+def body_with_qr(a: Article, o: MagazineOptions) -> str:
+    """The story's text with its QR code floated to the right inside it, so the text wraps around the code (as around
+    a drop cap). Top right: before the first paragraph. Bottom right: before the last paragraph, so the code ends up
+    beside the closing lines. Unchanged when the code is off or the story has no web link."""
     qr = qr_for(a.link) if o.qr_code else None
     if qr is None:
-        return ""
+        return a.body_html
     uri = qr.svg_data_uri(scale=4, border=1, dark="#1c1a17", light="#ffffff")
-    return (
-        f'<div class="qr qr-{o.qr_vertical} qr-{o.qr_horizontal}"><div class="qr-box">'
-        f'<img src="{_e(uri)}" alt="QR code: read this story online">'
-        '<span class="qr-cap">Scan to read online</span></div></div>'
-    )
+    code = f'<div class="qr"><img src="{_e(uri)}" alt="QR code: read this story online"></div>'
+    if o.qr_position == "top-right":
+        return code + a.body_html
+    soup = BeautifulSoup(a.body_html, "lxml")
+    root = soup.body or soup
+    paragraphs = root.find_all("p", recursive=False)
+    marker = BeautifulSoup(code, "lxml").div
+    if paragraphs:
+        paragraphs[-1].insert_before(marker)
+    else:
+        root.append(marker)
+    return root.decode_contents()
 
 
 def long_date(d: date | datetime | None) -> str:
@@ -577,14 +586,10 @@ body.cover-only { background: #fff; }
 .layout-columns .body { column-count: 2; column-gap: 8mm; column-rule: 1px solid var(--rule); }
 .layout-columns .body h2, .layout-columns .body h3 { column-span: none; }
 .readmore { font-size: 9pt; color: var(--muted); margin-top: 6mm; padding-top: 3mm; border-top: 1px solid var(--rule); word-break: break-all; }
-/* QR code of the story's web address: top or bottom of the story, left, centre or right. */
-.qr { break-inside: avoid; }
-.qr-bottom { margin-top: 6mm; }
-.qr-top { margin-bottom: 5mm; }
-.qr-left { text-align: left; } .qr-center { text-align: center; } .qr-right { text-align: right; }
-.qr-box { display: inline-block; text-align: center; }
-.qr-box img { display: block; width: 24mm; height: 24mm; max-width: none; margin: 0 auto; }
-.qr-cap { display: block; margin-top: 1mm; font: 7pt 'Helvetica Neue', Arial, 'Liberation Sans', 'DejaVu Sans', sans-serif; color: var(--muted); }
+/* QR code of the story's web address: a small float inside the text, which wraps around it. */
+.body { display: flow-root; }
+.qr { float: right; width: 20mm; margin: 1mm 0 2mm 5mm; break-inside: avoid; }
+.qr img { display: block; width: 20mm; height: 20mm; max-width: none; margin: 0; }
 .cover, .cover *, .section-band { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .colophon { text-align: center; font-size: 8.5pt; color: var(--muted); padding: 10mm 18mm 14mm; }
 
@@ -702,17 +707,14 @@ def render_html(issue: Issue) -> str:
     for section, arts in runs:
         for i, a in enumerate(arts):
             band = o.group_by_section and i == 0
-            qr = qr_block(a, o)
             parts += [
                 f'<article class="story" id="a-{a.id}">',
-                qr if o.qr_vertical == "top" else "",
                 f'<div class="section-band">{_e(section)}</div>' if band else f'<div class="kicker">{_e(a.section)}</div>',
                 f"<h2>{_e(a.title)}</h2>",
                 f'<div class="meta">{_e(long_date(a.date))}</div>',
                 f'<figure class="hero"><img src="{_e(a.image)}" alt="{_e(a.image_alt)}"></figure>' if a.image else "",
-                f'<div class="body">{a.body_html}</div>',
+                f'<div class="body">{body_with_qr(a, o)}</div>',
                 f'<p class="readmore">Read online: <a href="{_e(a.link)}" target="_blank" rel="noopener">{_e(a.link)}</a></p>' if a.link else "",
-                qr if o.qr_vertical == "bottom" else "",
                 "</article>",
             ]
     parts += [

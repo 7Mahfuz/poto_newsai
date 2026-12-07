@@ -253,22 +253,57 @@ def _cover(doc, w: _Writer, issue: Issue, images: dict[str, tuple[bytes, str]]) 
             p.add_run(safe_text(a.title)).bold = True
 
 
-QR_ALIGN = {"left": WD_ALIGN_PARAGRAPH.LEFT, "center": WD_ALIGN_PARAGRAPH.CENTER, "right": WD_ALIGN_PARAGRAPH.RIGHT}
+QR_SIZE_MM = 20
 
 
-def _qr(doc, issue: Issue, link: str) -> None:
-    """The story's QR code in its own paragraph, aligned as the editor chose, with a small caption."""
+def _float_qr(paragraph, png: bytes) -> None:
+    """The QR code as a picture anchored in `paragraph`, pinned to the right margin with the text wrapping around it
+    (a picture 'in line with text' would take a whole row)."""
+    shape = paragraph.add_run().add_picture(io.BytesIO(png), width=Mm(QR_SIZE_MM))
+    inline = shape._inline  # noqa: SLF001  (python-docx offers no floating pictures; rebuild the inline as an anchor)
+    anchor = OxmlElement("wp:anchor")
+    for name, value in (
+        ("distT", "0"), ("distB", str(Mm(2))), ("distL", str(Mm(4))), ("distR", "0"), ("simplePos", "0"),
+        ("relativeHeight", "251658240"), ("behindDoc", "0"), ("locked", "0"), ("layoutInCell", "1"), ("allowOverlap", "0"),
+    ):
+        anchor.set(name, value)
+    simple = OxmlElement("wp:simplePos")
+    simple.set("x", "0")
+    simple.set("y", "0")
+    pos_h = OxmlElement("wp:positionH")
+    pos_h.set("relativeFrom", "margin")
+    align = OxmlElement("wp:align")
+    align.text = "right"
+    pos_h.append(align)
+    pos_v = OxmlElement("wp:positionV")
+    pos_v.set("relativeFrom", "paragraph")
+    offset = OxmlElement("wp:posOffset")
+    offset.text = "0"
+    pos_v.append(offset)
+    effect = OxmlElement("wp:effectExtent")
+    for edge in ("l", "t", "r", "b"):
+        effect.set(edge, "0")
+    wrap = OxmlElement("wp:wrapSquare")
+    wrap.set("wrapText", "bothSides")
+    parts = [simple, pos_h, pos_v, inline.find(qn("wp:extent")), effect, wrap, inline.find(qn("wp:docPr"))]
+    frame = inline.find(qn("wp:cNvGraphicFramePr"))
+    if frame is not None:
+        parts.append(frame)
+    parts.append(inline.find(qn("a:graphic")))
+    for part in parts:
+        anchor.append(part)
+    inline.getparent().replace(inline, anchor)
+
+
+def _place_qr(issue: Issue, link: str, body_paragraphs: list, fallback) -> None:
+    """Set the story's QR code into its first (top right) or last (bottom right) paragraph of text."""
     o = issue.options
     png = qr_png(link) if o.qr_code and link else None
     if not png:
         return
-    p = doc.add_paragraph()
-    p.alignment = QR_ALIGN[o.qr_horizontal]
-    p.paragraph_format.keep_with_next = True
-    p.add_run().add_picture(io.BytesIO(png), width=Mm(24))
-    cap = doc.add_paragraph()
-    cap.alignment = QR_ALIGN[o.qr_horizontal]
-    _sans(cap.add_run("Scan to read online"), 7, MUTED)
+    plain = [p for p in body_paragraphs if p.text.strip() and p.style.name == "Normal"]
+    target = (plain[0] if o.qr_position == "top-right" else plain[-1]) if plain else fallback
+    _float_qr(target, png)
 
 
 def render_docx(issue: Issue) -> bytes:
@@ -309,21 +344,21 @@ def render_docx(issue: Issue) -> bytes:
         for i, a in enumerate(arts):
             doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
             kicker = section if (o.group_by_section and i == 0) else a.section
-            if o.qr_vertical == "top":
-                _qr(doc, issue, a.link)
             _sans(doc.add_paragraph().add_run(kicker.upper()), 8.5, accent, bold=True)
             doc.add_heading(safe_text(a.title), level=1)
             _sans(doc.add_paragraph().add_run(long_date(a.date)), 9, MUTED)
             w.picture(a.image)
+            first_body = len(doc.paragraphs)
             soup = BeautifulSoup(a.body_html, "lxml")
             for node in list((soup.body or soup).children):
                 w.block(node)
+            body_paragraphs = doc.paragraphs[first_body:]
+            read_online = None
             if a.link:
-                p = doc.add_paragraph()
-                _sans(p.add_run("Read online: "), 9, MUTED)
-                add_hyperlink(p, a.link, a.link, color=theme["accent"][1:].upper())
-            if o.qr_vertical == "bottom":
-                _qr(doc, issue, a.link)
+                read_online = doc.add_paragraph()
+                _sans(read_online.add_run("Read online: "), 9, MUTED)
+                add_hyperlink(read_online, a.link, a.link, color=theme["accent"][1:].upper())
+            _place_qr(issue, a.link, body_paragraphs, read_online)
 
     buf = io.BytesIO()
     doc.save(buf)
