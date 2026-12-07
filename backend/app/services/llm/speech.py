@@ -9,6 +9,7 @@ work as they do for text calls.
 from __future__ import annotations
 
 import logging
+import re
 
 from app.config import get_settings
 from app.services.llm.router import LLMError, RateLimited, call_with_keys, get_router
@@ -41,6 +42,70 @@ GEMINI_INSTRUCTION = """Transcribe this audio recording word for word.
   "Speaker 1:". Use a real name only when a speaker says it or is introduced by it.
 - Use normal punctuation and start a new paragraph when the topic changes.
 - Mark words you cannot make out as [inaudible]. Return the transcript text only, with no comments."""
+
+
+GEMINI_SPEAKERS = """
+- Start every change of speaker on a new line as "[M:SS] Label: words", where M:SS is the time from the
+  start of THIS clip and Label is the speaker's name when known, otherwise "Speaker 1", "Speaker 2" ...
+- Keep the same label for the same voice for the whole clip."""
+
+# A new timed paragraph after this long a pause, or once a paragraph runs this long.
+PAUSE_BREAK = 2.5
+PARAGRAPH_SECONDS = 60
+# Whisper "hears" words in music, applause and silence ("Thank you." stretched over 30 seconds). People speak
+# 2-3 words a second; a long segment with almost no words, or punctuation only, is not speech.
+FILLER_MIN_SECONDS = 10.0
+FILLER_MAX_WORDS_PER_SECOND = 0.2
+_TIME = re.compile(r"\[(\d{1,2}):(\d{2})(?::(\d{2}))?\]")
+
+
+def clock(seconds: float) -> str:
+    """0:04:12 (always with hours, so times from different parts line up)."""
+    s = max(0, int(seconds))
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+
+def is_filler(seg: dict) -> bool:
+    """A segment Whisper made up over a stretch without speech (see FILLER_MIN_SECONDS)."""
+    text = str(seg.get("text") or "").strip()
+    if not re.search(r"\w", text):
+        return True
+    s0, s1 = float(seg.get("start") or 0.0), float(seg.get("end") or 0.0)
+    span = s1 - s0
+    return span >= FILLER_MIN_SECONDS and len(text.split()) / span < FILLER_MAX_WORDS_PER_SECOND
+
+
+def paragraphs_from_segments(segments: list[dict], offset: float = 0.0) -> str:
+    """Whisper segments -> paragraphs that each start with their time, e.g. "[0:10:05] We opened ..."."""
+    out: list[str] = []
+    buf: list[str] = []
+    start = last_end = None
+    for seg in segments:
+        text = str(seg.get("text") or "").strip()
+        if not text or is_filler(seg):
+            continue
+        s0 = float(seg.get("start") or 0.0)
+        if buf and (s0 - (last_end or s0) >= PAUSE_BREAK or s0 - start >= PARAGRAPH_SECONDS):
+            out.append(f"[{clock(start + offset)}] " + " ".join(buf))
+            buf = []
+        if not buf:
+            start = s0
+        buf.append(text)
+        last_end = float(seg.get("end") or s0)
+    if buf:
+        out.append(f"[{clock(start + offset)}] " + " ".join(buf))
+    return "\n\n".join(out)
+
+
+def shift_times(text: str, offset: float) -> str:
+    """Times Gemini wrote from the start of a clip -> times from the start of the whole recording."""
+
+    def sub(m: re.Match) -> str:
+        a, b, c = m.group(1), m.group(2), m.group(3)
+        secs = int(a) * 3600 + int(b) * 60 + int(c) if c is not None else int(a) * 60 + int(b)
+        return f"[{clock(secs + offset)}]"
+
+    return _TIME.sub(sub, text)
 
 
 class SpeechError(LLMError):
@@ -80,7 +145,9 @@ def _hint(vocabulary: list[str]) -> str | None:
     return ", ".join(words) or None
 
 
-def _groq(audio: bytes, filename: str, mime: str, hint: str | None, language: str | None) -> tuple[str, str]:
+def _groq(
+    audio: bytes, filename: str, mime: str, hint: str | None, language: str | None, timed: bool = False, offset: float = 0.0
+) -> tuple[str, str]:
     provider = get_router().providers.get("groq")
     if provider is None or not provider.available():
         raise SpeechError("groq: not configured")
@@ -95,8 +162,17 @@ def _groq(audio: bytes, filename: str, mime: str, hint: str | None, language: st
         if language:
             kwargs["language"] = language
         resp = client.audio.transcriptions.create(
-            file=(_filename_for(mime, filename), audio), model=model, response_format="json", temperature=0.0, **kwargs
+            file=(_filename_for(mime, filename), audio),
+            model=model,
+            response_format="verbose_json" if timed else "json",
+            temperature=0.0,
+            **kwargs,
         )
+        if timed:
+            data = resp.to_dict() if hasattr(resp, "to_dict") else resp.model_dump()
+            segments = data.get("segments") or []
+            if segments:
+                return paragraphs_from_segments(segments, offset)
         return (getattr(resp, "text", None) or "").strip()
 
     from app.services.llm.groq_provider import _is_429
@@ -104,7 +180,15 @@ def _groq(audio: bytes, filename: str, mime: str, hint: str | None, language: st
     return call_with_keys(provider.pool, call, _is_429), f"groq:{model}"
 
 
-def _gemini(audio: bytes, mime: str, hint: str | None, language: str | None) -> tuple[str, str]:
+def _gemini(
+    audio: bytes,
+    mime: str,
+    hint: str | None,
+    language: str | None,
+    timed: bool = False,
+    offset: float = 0.0,
+    context: str | None = None,
+) -> tuple[str, str]:
     provider = get_router().providers.get("gemini")
     if provider is None or not provider.available():
         raise SpeechError("gemini: not configured")
@@ -113,7 +197,9 @@ def _gemini(audio: bytes, mime: str, hint: str | None, language: str | None) -> 
     from app.services.llm.gemini import _is_429
 
     model = get_settings().gemini_model
-    instruction = GEMINI_INSTRUCTION
+    instruction = GEMINI_INSTRUCTION + (GEMINI_SPEAKERS if timed else "")
+    if context:
+        instruction += f"\n{context}"
     if hint:
         instruction += f"\nNames and terms that may be spoken (spell them exactly like this): {hint}"
     if language:
@@ -125,13 +211,28 @@ def _gemini(audio: bytes, mime: str, hint: str | None, language: str | None) -> 
         resp = provider._client(slot).models.generate_content(model=model, contents=contents, config=config)
         return (resp.text or "").strip()
 
-    return call_with_keys(provider.pool, call, _is_429), f"gemini:{model}"
+    text = call_with_keys(provider.pool, call, _is_429)
+    return (shift_times(text, offset) if timed else text), f"gemini:{model}"
 
 
 def transcribe(
-    audio: bytes, filename: str, mime: str, vocabulary: list[str] | None = None, language: str | None = None
+    audio: bytes,
+    filename: str,
+    mime: str,
+    vocabulary: list[str] | None = None,
+    language: str | None = None,
+    *,
+    timed: bool = False,
+    offset_seconds: float = 0.0,
+    speakers: bool = False,
+    speaker_context: str | None = None,
 ) -> tuple[str, str]:
-    """(transcript text, "provider:model"). Raises SpeechError when no provider could transcribe it."""
+    """(transcript text, "provider:model"). Raises SpeechError when no provider could transcribe it.
+
+    timed: start paragraphs with their time ("[0:10:05] ..."), counted from `offset_seconds` (where this
+    part starts in the whole recording). speakers: Gemini goes first, because it labels who is speaking
+    (Whisper can't); `speaker_context` tells it the names and the end of the previous part, so the labels
+    stay the same from part to part."""
     if not audio:
         raise BadAudio("The recording is empty.")
     if len(audio) > MAX_AUDIO_BYTES:
@@ -141,10 +242,13 @@ def transcribe(
         )
     hint = _hint(vocabulary or [])
     errors: list[str] = []
-    for name, run in (
-        ("groq", lambda: _groq(audio, filename, mime, hint, language)),
-        ("gemini", lambda: _gemini(audio, mime, hint, language)),
-    ):
+    order = [
+        ("groq", lambda: _groq(audio, filename, mime, hint, language, timed, offset_seconds)),
+        ("gemini", lambda: _gemini(audio, mime, hint, language, timed, offset_seconds, speaker_context if speakers else None)),
+    ]
+    if speakers:
+        order.reverse()
+    for name, run in order:
         try:
             text, model = run()
         except SpeechError as e:

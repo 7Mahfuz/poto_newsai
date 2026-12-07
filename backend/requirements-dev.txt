@@ -1,2 +1,4 @@
 -r requirements.txt
 pytest==9.2.0
+# An ffmpeg binary for tests and local runs (production installs ffmpeg in the Dockerfile)
+imageio-ffmpeg==0.8.2

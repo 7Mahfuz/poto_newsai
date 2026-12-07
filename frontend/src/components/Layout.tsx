@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { BookOpenText, CalendarDays, HandCoins, Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, Mic, Newspaper, Rss, ScrollText, Search, Settings, Trophy, X } from 'lucide-react'
+import { BookOpenText, CalendarDays, HandCoins, Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, MessagesSquare, Mic, Newspaper, Rss, ScrollText, Search, Settings, Trophy, X } from 'lucide-react'
 import { Fragment, Suspense, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
@@ -20,6 +20,7 @@ const NAV: NavItem[] = [
   { to: '/stories', label: 'Stories', icon: Layers, desc: 'Multi-outlet story clusters and cross-source composition.' },
   { to: '/write', label: 'From transcript', icon: ScrollText, desc: 'Turn meeting transcripts and photos into a ready-to-review draft.' },
   { to: '/record', label: 'Record & transcribe', icon: Mic, live: true, desc: 'Record or upload audio, get a clean transcript, polish it with AI and save it.' },
+  { to: '/workspace', label: 'Workspace', icon: MessagesSquare, desc: 'Chat with the AI per event or interview: attach documents and hours-long recordings, find speakers, pull quotes, write and revise the article. Includes the recordings inbox.' },
   { to: '/sources', label: 'Sources', icon: Rss, end: true, desc: 'Manage followed feeds and scan public US news wires.' },
   { to: '/sources/potomac24', label: 'Potomac24 news', icon: ListChecks, desc: 'Scan Potomac24 organizations and inspect feed coverage.' },
   { to: '/funding', label: 'Funding', icon: HandCoins, section: 'community', desc: 'Grants, loans and investment programs in MD, DC, VA and PA, with apply links.' },

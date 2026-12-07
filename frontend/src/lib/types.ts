@@ -422,7 +422,7 @@ export interface DraftJob {
   /** Articles (or Funding / Pitch competition cards) picked. */
   picked: number
   /** picks = articles from a scan · cards = Funding / Pitch competition cards */
-  origin: 'picks' | 'cards'
+  origin: 'picks' | 'cards' | 'workspace'
   skipped: { url: string; title: string; reason: string }[] | null
   error: string | null
   created_at: string

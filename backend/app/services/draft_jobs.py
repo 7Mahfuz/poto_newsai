@@ -38,7 +38,9 @@ def _now() -> datetime:
 def create(db: Session, request: dict, title: str | None = None) -> DraftJob:
     items = request.get("items") or []
     title = title or (items[0]["title"] if items else "Story")
-    job = DraftJob(title=title[:800], status="queued", request=request, used=0, dismissed=False)
+    job = DraftJob(
+        title=title[:800], status="queued", request=request, used=0, dismissed=False, workspace_id=request.get("workspace_id")
+    )
     db.add(job)
     db.commit()
     start(job.id)
@@ -68,6 +70,9 @@ def run(job_id: int) -> None:
         db.commit()
         try:
             req = job.request
+            if req.get("workspace_id"):
+                _run_workspace(db, job_id, req)
+                return
             if req.get("opportunity_ids"):
                 _run_cards(db, job_id, req)
                 return
@@ -101,7 +106,17 @@ def run(job_id: int) -> None:
         except Exception as e:  # noqa: BLE001 - a job must always end, or the UI spins forever
             log.exception("Draft job %s failed", job_id)
             db.rollback()
-            _fail(db, db.get(DraftJob, job_id), f"Something went wrong: {type(e).__name__}: {e}"[:500])
+            _fail(db, db.get(DraftJob, job_id), _unexpected(e))
+
+
+def _unexpected(e: Exception) -> str:
+    """A crash the editor can act on: plain words, no SQL or stack details (those are in the server log)."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    if isinstance(e, SQLAlchemyError):
+        return "The database was busy or out of reach while saving the draft. Press Retry in a minute."
+    first = str(e).strip().splitlines()[0][:200] if str(e).strip() else ""
+    return f"Something went wrong ({type(e).__name__}{': ' + first if first else ''}). Press Retry; if it happens again, the details are in the server log."
 
 
 def _run_cards(db: Session, job_id: int, req: dict) -> None:
@@ -119,6 +134,64 @@ def _run_cards(db: Session, job_id: int, req: dict) -> None:
     job.status, job.step, job.finished_at = "done", None, _now()
     job.article_id, job.headline = gen.id, gen.headline[:500]
     db.commit()
+
+
+def create_for_workspace(db: Session, workspace_id: int, title: str, request: dict) -> DraftJob:
+    job = DraftJob(
+        title=title[:800], status="queued", request={**request, "workspace_id": workspace_id}, used=0, dismissed=False,
+        workspace_id=workspace_id,
+    )
+    db.add(job)
+    db.commit()
+    start(job.id)
+    return job
+
+
+def _run_workspace(db: Session, job_id: int, req: dict) -> None:
+    """A story from an editorial workspace: its transcripts and documents, its speakers, the house style."""
+    from app.models import Workspace
+    from app.services import workspace as ws_svc
+    from app.services.transcript import draft_from_sections
+
+    ws = db.get(Workspace, req["workspace_id"])
+    if ws is None:
+        _fail(db, db.get(DraftJob, job_id), "The workspace was deleted, so there's nothing to write from.")
+        return
+    try:
+        sections = ws_svc.article_sections(db, ws)
+    except ws_svc.WorkspaceError as e:
+        _fail(db, db.get(DraftJob, job_id), str(e))
+        return
+    job = db.get(DraftJob, job_id)
+    job.used = len(sections)
+    db.commit()
+
+    def on_step(step: str) -> None:
+        # A separate session: committing this one would also commit the half-written draft's parts.
+        # Only a progress note, so it never stops the draft (SQLite, for one, locks while the draft is mid-write).
+        try:
+            with session_factory() as other:
+                j = other.get(DraftJob, job_id)
+                if j is not None:
+                    j.step = "writing" if step == "writing" else "reading"
+                    other.commit()
+        except Exception as e:  # noqa: BLE001
+            log.info("Draft job %s: progress not saved (%s); carrying on", job_id, type(e).__name__)
+
+    gen = draft_from_sections(
+        db,
+        sections,
+        event=ws_svc.event_of(ws),
+        style_note=ws_svc.style_note(db, req.get("tone", "neutral"), req.get("note")),
+        provided_images=ws_svc.provided_images(db, ws, req.get("base_url") or ""),
+        extra_facts=ws_svc.speaker_facts(ws),
+        on_step=on_step,
+    )
+    job = db.get(DraftJob, job_id)
+    job.status, job.step, job.finished_at = "done", None, _now()
+    job.article_id, job.headline = gen.id, gen.headline[:500]
+    db.commit()
+    ws_svc.record_article(db, req["workspace_id"], gen)
 
 
 def _fail(db: Session, job: DraftJob, error: str) -> None:

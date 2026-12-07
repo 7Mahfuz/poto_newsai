@@ -156,9 +156,9 @@ def internal_source(db: Session) -> Source:
     return src
 
 
-def _extract_part_facts(db: Session, part: str, n: int, total: int, event: EventDetails) -> dict:
+def _extract_part_facts(db: Session, part: str, n: int, total: int, event: EventDetails, label: str = "TRANSCRIPT PART") -> dict:
     prompt = get_active(db, "transcript_facts")
-    header = f"TRANSCRIPT PART {n} of {total}\n"
+    header = f"{label} {n} of {total}\n"
     if event.describe():
         header += f"EVENT: {event.describe()}\n"
     facts, model = get_router().complete_json("facts", prompt.system, f"{header}\n{part}")
@@ -180,17 +180,33 @@ def draft_from_transcript(
     parts = split_parts(text)
     if len(parts) > MAX_PARTS:  # only possible with pathological line lengths; check_length covers the norm
         raise TranscriptError("The transcript is too long. Trim it to the part you want covered.")
+    name = event.title or "Transcript"
+    sections = [(name if len(parts) == 1 else f"{name} (part {i} of {len(parts)})", part) for i, part in enumerate(parts, 1)]
+    return draft_from_sections(db, sections, event=event, style_note=style_note, provided_images=provided_images)
 
+
+def draft_from_sections(
+    db: Session,
+    sections: list[tuple[str, str]],
+    *,
+    event: EventDetails,
+    style_note: str | None = None,
+    provided_images: list[dict] | None = None,
+    extra_facts: list[str] | None = None,
+    on_step=None,
+) -> GeneratedArticle:
+    """Write a draft from (title, text) sections, each at most PART_CHARS long: transcript parts and, from a
+    workspace, event documents too. Each section becomes a stored "manual" source with its own fact sheet;
+    `extra_facts` (event details, confirmed speakers) join the first fact sheet so the fact check can trace them."""
     src = internal_source(db)
     batch = uuid.uuid4().hex[:12]
     when = datetime.combine(event.event_date, time(12), tzinfo=timezone.utc) if event.event_date else None
-    name = event.title or "Transcript"
     articles: list[RawArticle] = []
-    for i, part in enumerate(parts, start=1):
+    for i, (title, part) in enumerate(sections, start=1):
         a = RawArticle(
             source_id=src.id,
             url=f"{INTERNAL_SOURCE_URL}/{batch}/part-{i}",
-            title=name if len(parts) == 1 else f"{name} (part {i} of {len(parts)})",
+            title=title[:500],
             author=event.organization,
             published_at=when,
             text=part,
@@ -201,14 +217,19 @@ def draft_from_transcript(
         articles.append(a)
     db.flush()
 
+    facts_first = [f for f in [event.describe(), *(extra_facts or [])] if f]
     try:
         for i, a in enumerate(articles, start=1):
+            if on_step:
+                on_step(f"reading part {i} of {len(articles)}")
             facts = _extract_part_facts(db, a.text or "", i, len(articles), event)
-            if i == 1 and event.describe():
+            if i == 1 and facts_first:
                 # Event details are facts too: the fact check must be able to trace them to a source.
-                facts["facts"] = [event.describe(), *(facts.get("facts") or [])]
+                facts["facts"] = [*facts_first, *(facts.get("facts") or [])]
             a.facts = facts
         db.flush()
+        if on_step:
+            on_step("writing")
         return generate_from_sources(
             db, articles, style_note=style_note, writer_prompt="transcript_writer", provided_images=provided_images
         )

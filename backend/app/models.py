@@ -201,6 +201,8 @@ class DraftJob(Base):
     step: Mapped[str | None] = mapped_column(String(20))  # reading | writing (while running)
     request: Mapped[dict] = mapped_column(JSON)  # {"items": [...], "tone": str, "note": str | None}
     article_id: Mapped[int | None] = mapped_column(ForeignKey("generated_articles.id", ondelete="SET NULL"))
+    # Set when the story is written from an editorial workspace, so the workspace can list its drafts.
+    workspace_id: Mapped[int | None] = mapped_column(ForeignKey("workspaces.id", ondelete="SET NULL"), index=True)
     headline: Mapped[str | None] = mapped_column(String(500))
     used: Mapped[int] = mapped_column(Integer, default=0)
     skipped: Mapped[list | None] = mapped_column(JSON)
@@ -254,3 +256,112 @@ class Recording(Base):
     duration_seconds: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, index=True)
+
+
+class Workspace(Base):
+    """An editorial workspace: one conversation with the AI about one event, interview or project, with
+    everything attached to it (documents, pictures, transcripts) and the drafts written from it."""
+
+    __tablename__ = "workspaces"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(300))
+    # Event details, used by the AI and as facts for the article.
+    event_title: Mapped[str | None] = mapped_column(String(300))
+    organization: Mapped[str | None] = mapped_column(String(300))
+    event_date: Mapped[date | None] = mapped_column(Date)
+    location: Mapped[str | None] = mapped_column(String(300))
+    notes: Mapped[str | None] = mapped_column(Text)  # the editor's brief: angle, audience, what matters
+    # Confirmed speakers: [{"label": "Speaker 1", "name": "Jane Doe", "role": "CEO, TEDCO"}]
+    speakers: Mapped[list | None] = mapped_column(JSON)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, index=True)
+
+
+class WorkspaceItem(Base):
+    """Something attached to a workspace. Only the text is kept (plus pictures, which articles can use):
+    original documents, audio and video stay with the editor, so the free database doesn't fill up."""
+
+    __tablename__ = "workspace_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    # document | image | transcript | note
+    kind: Mapped[str] = mapped_column(String(20))
+    title: Mapped[str] = mapped_column(String(300))
+    filename: Mapped[str | None] = mapped_column(String(300))
+    mime_type: Mapped[str | None] = mapped_column(String(100))
+    size: Mapped[int | None] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text, default="")
+    # ready | transcribing (a long recording whose parts are still coming in) | failed
+    status: Mapped[str] = mapped_column(String(20), default="ready")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)  # switched off = the AI doesn't read it
+    upload_id: Mapped[str | None] = mapped_column(ForeignKey("uploads.id", ondelete="SET NULL"))
+    recording_id: Mapped[int | None] = mapped_column(ForeignKey("recordings.id", ondelete="SET NULL"))
+    # Extra facts: pages, parts_total, parts_done, duration_seconds, warning, transcribed_with ...
+    meta: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class WorkspaceMessage(Base):
+    """One turn of the workspace chat."""
+
+    __tablename__ = "workspace_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(20))  # user | assistant
+    # chat | quotes | speakers | revision | article | note
+    kind: Mapped[str] = mapped_column(String(20), default="chat")
+    content: Mapped[str] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(String(200))
+    article_id: Mapped[int | None] = mapped_column(ForeignKey("generated_articles.id", ondelete="SET NULL"))
+    # quotes: [...]; revision: {"before": ..., "after": ...}; chat: {"trimmed": [...]} ...
+    meta: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class IngestToken(Base):
+    """A key a recorder, phone app or automation uses to send recordings to the inbox. Only its hash is kept."""
+
+    __tablename__ = "ingest_tokens"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    prefix: Mapped[str] = mapped_column(String(16))  # first characters, so the editor can tell keys apart
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class InboxRecording(Base):
+    """A recording that arrived by itself (ingest API, Google Drive folder or email) and is transcribed
+    in the background, waiting for an editor to move it into a workspace."""
+
+    __tablename__ = "inbox_recordings"
+    __table_args__ = (UniqueConstraint("source", "source_ref", name="uq_inbox_source_ref"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(300))
+    source: Mapped[str] = mapped_column(String(20))  # api | drive | email
+    source_ref: Mapped[str | None] = mapped_column(String(500))  # Drive file id / Message-ID / URL: never imported twice
+    sender: Mapped[str | None] = mapped_column(String(200))  # the key's name, or the email sender
+    filename: Mapped[str | None] = mapped_column(String(300))
+    mime_type: Mapped[str | None] = mapped_column(String(100))
+    size: Mapped[int | None] = mapped_column(Integer)
+    # The audio, kept only until it is transcribed (Drive and URL recordings are downloaded again instead).
+    data: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    audio_url: Mapped[str | None] = mapped_column(Text)
+    # queued | transcribing | done | failed
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
+    step: Mapped[str | None] = mapped_column(String(120))
+    text: Mapped[str] = mapped_column(Text, default="")
+    # Long recordings are transcribed in parts; a retry after a limit or restart carries on after parts_done.
+    parts_done: Mapped[int] = mapped_column(Integer, default=0)
+    parts_total: Mapped[int | None] = mapped_column(Integer)
+    error: Mapped[str | None] = mapped_column(Text)
+    duration_seconds: Mapped[int | None] = mapped_column(Integer)
+    transcribed_with: Mapped[str | None] = mapped_column(String(200))
+    workspace_id: Mapped[int | None] = mapped_column(ForeignKey("workspaces.id", ondelete="SET NULL"))
+    item_id: Mapped[int | None] = mapped_column(ForeignKey("workspace_items.id", ondelete="SET NULL"))
+    recorded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

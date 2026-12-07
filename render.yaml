@@ -36,6 +36,12 @@ services:
         sync: false
       - key: MAGAZINE_WP_BASE # optional: defaults to https://potomac24.com/wp-json/wp/v2
         sync: false
+      - key: DRIVE_INBOX_FOLDER_ID # optional: Google Drive folder the recordings inbox reads
+        sync: false
+      - key: DRIVE_SERVICE_ACCOUNT_JSON # the service account key (JSON); share the folder with its email
+        sync: false
+      - key: RECORDINGS_IMAP_FOLDER # optional: mailbox folder recordings are emailed into (uses NEWSLETTER_IMAP_* login)
+        sync: false
       - key: GITHUB_TOKEN
         sync: false
       - key: GITHUB_REPO

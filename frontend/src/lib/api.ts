@@ -77,7 +77,7 @@ export const auth = {
   },
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json')
   if (auth.token) headers.set('authorization', `Bearer ${auth.token}`)
@@ -103,7 +103,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (type.includes('application/json') ? res.json() : res.text()) as Promise<T>
 }
 
-const json = (body: unknown) => JSON.stringify(body)
+export const json = (body: unknown) => JSON.stringify(body)
 const qs = (params: Record<string, string | number | undefined | null>) => {
   const p = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') p.set(k, String(v))

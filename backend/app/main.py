@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import articles, dashboard, magazine, opportunities, pipeline, recordings, settings, sources, stories, transcripts
+from app.api import articles, dashboard, inbox, magazine, opportunities, pipeline, recordings, settings, sources, stories, transcripts, workspaces
 from app.auth import check_credentials, client_key, create_token, insecure_settings, login_throttle
 from app.config import get_settings
 from app.db import init_db
@@ -31,6 +31,12 @@ async def lifespan(_: FastAPI):
     with SessionLocal() as db:
         if n := recover_interrupted(db):
             log.warning("Marked %s interrupted story-writing job(s) as failed", n)
+        from app.services import inbox as inbox_svc
+
+        if n := inbox_svc.recover(db):
+            log.info("Carrying on with %s inbox recording(s) left from before the restart", n)
+    if inbox_svc.start_auto_check():
+        log.info("Recordings inbox: checking Drive / email every hour")
     yield
 
 
@@ -67,6 +73,7 @@ def login(body: LoginIn, request: Request):
     return TokenOut(token=create_token(body.email), email=body.email)
 
 
-for module in (sources, articles, stories, pipeline, dashboard, settings, transcripts, recordings, opportunities, magazine):
+for module in (sources, articles, stories, pipeline, dashboard, settings, transcripts, recordings, opportunities, magazine, workspaces, inbox):
     app.include_router(module.router)
 app.include_router(transcripts.public)
+app.include_router(inbox.public)

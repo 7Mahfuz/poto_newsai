@@ -177,6 +177,8 @@ def compose_story(body: ComposeIn, db: Session = Depends(get_db)):
 def _job_out(job: DraftJob) -> DraftJobOut:
     req = job.request
     cards = req.get("opportunity_ids") or []
+    if req.get("workspace_id"):  # written from an editorial workspace: "picked" = parts of material read
+        return DraftJobOut.model_validate(job).model_copy(update={"picked": job.used, "origin": "workspace"})
     return DraftJobOut.model_validate(job).model_copy(
         update={"picked": len(cards) or len(req.get("items", [])), "origin": "cards" if cards else "picks"}
     )

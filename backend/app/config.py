@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     gemini_api_keys: str = ""
     groq_api_keys: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.8-flash"
     gemini_embedding_model: str = "gemini-embedding-001"
     groq_model_fast: str = "openai/gpt-oss-20b"
     groq_model_smart: str = "openai/gpt-oss-120b"
@@ -62,6 +62,23 @@ class Settings(BaseSettings):
     # Public base URL of this API (e.g. https://newsai-api.onrender.com), used to build links to uploaded
     # photos. When empty it is taken from the request (X-Forwarded-Proto / Host).
     public_api_url: str = ""
+    # Editorial workspace: how much material (characters) the AI reads per chat answer. Gemini takes far more,
+    # but staying near 300k characters (~75k tokens) keeps free-tier answers quick and inside token limits.
+    workspace_context_chars: int = 300_000
+    # Recordings inbox. ffmpeg cuts long recordings into parts on the server (installed in the Dockerfile);
+    # leave empty to find it on PATH. Without it, only recordings up to 19 MB can arrive through the inbox.
+    ffmpeg_path: str = ""
+    # Google Drive folder the team (or Zapier) saves recordings into. Share the folder with the service
+    # account's email; paste the service account key JSON (or a path to it) here.
+    drive_inbox_folder_id: str = ""
+    drive_service_account_json: str = ""
+    # Mailbox folder recordings are emailed into. Host, user and password default to NEWSLETTER_IMAP_*.
+    recordings_imap_host: str = ""
+    recordings_imap_port: int = 993
+    recordings_imap_user: str = ""
+    recordings_imap_password: str = ""
+    recordings_imap_folder: str = ""
+
     # Magazine setup reads published stories from this WordPress REST API (the one the Potomac24 app uses).
     # Point it at a mirror of the API if the site's firewall ever blocks this server.
     magazine_wp_base: str = "https://potomac24.com/wp-json/wp/v2"

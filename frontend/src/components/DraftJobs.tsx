@@ -146,7 +146,7 @@ function JobRow({ job, onChange }: { job: DraftJob; onChange: () => void }) {
     onSettled: onChange,
   })
 
-  const more = job.picked > 1 ? ` + ${plural(job.picked - 1, job.origin === 'cards' ? 'more card' : 'more article')}` : ''
+  const more = job.origin === 'workspace' ? ' (workspace)' : job.picked > 1 ? ` + ${plural(job.picked - 1, job.origin === 'cards' ? 'more card' : 'more article')}` : ''
   const icon =
     job.status === 'done' ? <CircleCheck className="size-5 text-success" />
     : job.status === 'failed' ? <CircleAlert className="size-5 text-danger" />
@@ -188,7 +188,7 @@ function JobRow({ job, onChange }: { job: DraftJob; onChange: () => void }) {
             size="sm"
             icon={<RotateCcw className="size-3.5" />}
             loading={retry.isPending}
-            tip={{ title: 'Retry writing', description: `Write this story again from the same ${job.origin === 'cards' ? 'cards' : 'articles'}.`, effect: 'ai' }}
+            tip={{ title: 'Retry writing', description: `Write this story again from the same ${job.origin === 'cards' ? 'cards' : job.origin === 'workspace' ? 'workspace material' : 'articles'}.`, effect: 'ai' }}
             onClick={() => retry.mutate()}
           >
             Try again
@@ -211,14 +211,14 @@ function JobRow({ job, onChange }: { job: DraftJob; onChange: () => void }) {
 }
 
 function StatusLine({ job }: { job: DraftJob }) {
-  const noun = job.origin === 'cards' ? 'Funding / Pitch card' : 'article'
+  const noun = job.origin === 'cards' ? 'Funding / Pitch card' : job.origin === 'workspace' ? 'part of material' : 'article'
   if (job.status === 'queued') return <>Waiting its turn (two stories are written at a time) · <Since iso={job.created_at} /></>
   if (job.status === 'running')
     return job.step === 'writing'
       ? <>AI is writing from {plural(job.used, noun)}… · <Since iso={job.started_at ?? job.created_at} /></>
-      : <>Reading {plural(job.picked, 'article')} in full… · <Since iso={job.started_at ?? job.created_at} /></>
+      : <>Reading {job.origin === 'workspace' ? plural(job.used, 'part of material', 'parts of material') : `${plural(job.picked, 'article')} in full`}… · <Since iso={job.started_at ?? job.created_at} /></>
   if (job.status === 'failed') return <>{job.error ?? "It couldn't be written."}</>
-  return <>Ready · written from {plural(job.used, noun)} in {took(job)}</>
+  return <>Ready · written from {plural(job.used, noun, job.origin === 'workspace' ? 'parts of material' : undefined)} in {took(job)}</>
 }
 
 function took(job: DraftJob): string {

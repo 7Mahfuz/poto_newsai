@@ -209,6 +209,8 @@ Code: `backend/app/services/fetch/calendar.py`
 |---|------|--------|
 | 16 | Export a drafted (AI-generated) article as PDF | ✅ 👀 |
 | 17 | Record & transcribe page: record, transcribe, polish, AI edits, master corrections, save | ✅ 👀 |
+| 18 | Editorial workspace: chat per event, attachments, long audio/video, speakers, quotes, articles and revisions | ✅ 🔑 |
+| 19 | Recordings inbox: Google Drive folder, email folder, API keys for apps | ✅ 🔑 |
 
 ## 16. PDF export
 
@@ -235,6 +237,24 @@ A new page, **Record & transcribe** (`/record`), sits under From transcript in t
 - Speech to text uses Groq Whisper (`GROQ_WHISPER_MODEL`, default `whisper-large-v3-turbo`), with Gemini as the fallback, both from the existing key pools. The polish and edit prompts (`transcript_polish`, `transcript_revise`) can be edited in Settings.
 
 API: `/api/recordings` (list, get, create, update, delete), `/api/recordings/transcribe`, `/polish`, `/revise`, `/corrections` (GET/PUT), `/corrections/apply`. New table `recordings` (migration `0005_recordings`). Code: `backend/app/services/recordings.py`, `backend/app/services/llm/speech.py`, `frontend/src/pages/RecordTranscribe.tsx`, `frontend/src/lib/recorder.ts`.
+
+## 18–19. Editorial workspace and recordings inbox
+
+Built on 7 December 2026 from the client's request. The full description, the free-service limits and the deploy steps are in [EDITORIAL_WORKSPACE.md](EDITORIAL_WORKSPACE.md) under "What is built".
+
+Checks: 256 backend tests and 24 frontend tests pass; `tsc`, `oxlint` and `vite build` are clean. It was also run end to end in a browser on a local copy with the real free AI keys.
+
+🔑 Before deploying:
+- On Render, set `GEMINI_MODEL=gemini-3.8-flash` (or delete the setting so the new default is used).
+- Migration `0008_workspace` was run on the live database on 7 Dec 2026.
+- The Drive folder and the email folder are optional. When one is set up, the API checks it every hour by itself (no GitHub Actions).
+
+API: `/api/workspaces/...`, `/api/inbox/...`, and the public `/api/ingest/recordings` (needs an API key). New tables (migration `0008_workspace`): `workspaces`, `workspace_items`, `workspace_messages`, `ingest_tokens`, `inbox_recordings`.
+
+Code:
+- `backend/app/services/workspace.py`, `inbox.py`, `documents.py`, `llm/vision.py`
+- `frontend/src/pages/Workspace.tsx`, `frontend/src/pages/workspace/`
+- `frontend/src/lib/mediaQueue.ts`, which cuts media in the browser with `mediabunny`
 
 ---
 

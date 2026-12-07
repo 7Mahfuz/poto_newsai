@@ -1,6 +1,6 @@
 """One interface for all LLM calls, with per-task provider order, free-tier pacing and fallback.
 
-    router.complete_json("writer", system, user)  -> (dict, "gemini:gemini-2.5-flash")
+    router.complete_json("writer", system, user)  -> (dict, "gemini:gemini-3.8-flash")
 
 Each task lists providers in preference order. If a provider is not configured, is rate-limited
 (429) or errors, the next one is tried. Calls are paced with a simple per-provider rate limiter
@@ -103,6 +103,9 @@ ROUTES: dict[str, Route] = {
     "event_extract": Route(["gemini_web", "groq", "gemini"], "fast", 0.1),
     "event_filter": Route(["gemini_web", "groq", "gemini"], "fast", 0.0),
     "cover_design": Route(["gemini_web", "gemini", "groq"], "smart", 0.5),
+    # Editorial workspace: long material, so Gemini's long context goes before Groq.
+    "workspace_chat": Route(["gemini_web", "gemini", "groq"], "smart", 0.4),
+    "workspace_extract": Route(["gemini_web", "gemini", "groq"], "smart", 0.1),
 }
 
 
@@ -130,6 +133,13 @@ class LLMRouter:
         self.max_attempts = max_attempts
 
     def complete_json(self, task: str, system: str, user: str) -> tuple[dict, str]:
+        return self._complete(task, system, user, json_mode=True)
+
+    def complete_text(self, task: str, system: str, user: str) -> tuple[str, str]:
+        """A free-text answer (markdown), for chat. Same provider order, pacing and fallback as JSON calls."""
+        return self._complete(task, system, user, json_mode=False)
+
+    def _complete(self, task: str, system: str, user: str, *, json_mode: bool):
         route = ROUTES[task]
         errors: list[str] = []
         for pname in route.providers:
@@ -143,9 +153,15 @@ class LLMRouter:
                     limiter.wait()
                 try:
                     raw = provider.complete(
-                        system, user, model_tier=route.model_tier, json_mode=True, temperature=route.temperature
+                        system, user, model_tier=route.model_tier, json_mode=json_mode, temperature=route.temperature
                     )
-                    return parse_json(raw), f"{pname}:{getattr(provider, 'last_model', route.model_tier)}"
+                    model = f"{pname}:{getattr(provider, 'last_model', route.model_tier)}"
+                    if json_mode:
+                        return parse_json(raw), model
+                    text = (raw or "").strip()
+                    if not text:
+                        raise ValueError("empty answer")
+                    return text, model
                 except RateLimited as e:
                     errors.append(f"{pname}: rate limited ({e})")
                     pool = getattr(provider, "pool", None)
@@ -156,7 +172,7 @@ class LLMRouter:
                         continue
                     break  # give the next provider a go
                 except (json.JSONDecodeError, ValueError) as e:
-                    errors.append(f"{pname}: bad JSON ({e})")
+                    errors.append(f"{pname}: bad {'JSON' if json_mode else 'answer'} ({e})")
                     continue  # retry same provider once more
                 except Exception as e:  # noqa: BLE001 - provider SDK errors vary
                     errors.append(f"{pname}: {type(e).__name__}: {e}")
