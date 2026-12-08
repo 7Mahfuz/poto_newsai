@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { BookOpenText, CalendarDays, HandCoins, Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, MessagesSquare, Mic, Newspaper, Rss, ScrollText, Search, Settings, Trophy, X } from 'lucide-react'
+import { BookOpenText, CalendarDays, HandCoins, Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, MessagesSquare, Mic, Network, Newspaper, Radar, Radio, Rss, ScrollText, Search, Settings, Trophy, X } from 'lucide-react'
 import { Fragment, Suspense, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
@@ -23,6 +23,9 @@ const NAV: NavItem[] = [
   { to: '/workspace', label: 'Workspace', icon: MessagesSquare, desc: 'Chat with the AI per event or interview: attach documents and hours-long recordings, find speakers, pull quotes, write and revise the article. Includes the recordings inbox.' },
   { to: '/sources', label: 'Sources', icon: Rss, end: true, desc: 'Manage followed feeds and scan public US news wires.' },
   { to: '/sources/potomac24', label: 'Potomac24 news', icon: ListChecks, desc: 'Scan Potomac24 organizations and inspect feed coverage.' },
+  { to: '/radar', label: 'Scoop Radar', icon: Radar, section: 'intel', desc: 'Funding rounds (SEC Form D) and federal SBIR/STTR awards in the region, from public records, often before any press release. Write a brief in one click.' },
+  { to: '/ecosystem', label: 'Ecosystem Map', icon: Network, section: 'intel', desc: "Who's who in the region's innovation scene: companies, founders, investors and programs, and how they connect. Ask it questions." },
+  { to: '/live', label: 'Live Event Desk', icon: Radio, section: 'intel', desc: 'Record an event and watch the AI flag announcements, numbers and quotes as they happen. The story is one click away when it ends.' },
   { to: '/funding', label: 'Funding', icon: HandCoins, section: 'community', desc: 'Grants, loans and investment programs in MD, DC, VA and PA, with apply links.' },
   { to: '/pitch-competitions', label: 'Pitch competitions', icon: Trophy, section: 'community', desc: 'Pitch competitions, demo days and startup contests in the region, with prizes and how to enter.' },
   { to: '/events', label: 'Events', icon: CalendarDays, section: 'community', desc: 'Upcoming networking events, meetups, workshops and conferences in the region, from Potomac24 organizations, Meetup and Eventbrite.' },
@@ -39,10 +42,10 @@ type NavItem = {
   badge?: 'draft'
   live?: boolean
   /** Menu group; items without one belong to the newsroom group at the top. */
-  section?: 'community' | 'publish' | 'setup'
+  section?: 'intel' | 'community' | 'publish' | 'setup'
 }
 
-const SECTION_TITLE: Record<NonNullable<NavItem['section']>, string | null> = { community: 'Community', publish: 'Publish', setup: null }
+const SECTION_TITLE: Record<NonNullable<NavItem['section']>, string | null> = { intel: 'Intelligence', community: 'Community', publish: 'Publish', setup: null }
 
 export function Layout({ onLogout }: { onLogout: () => void }) {
   const [palette, setPalette] = useState(false)

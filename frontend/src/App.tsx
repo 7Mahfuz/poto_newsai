@@ -19,6 +19,9 @@ const Workspace = lazy(() => import('./pages/Workspace').then((m) => ({ default:
 const Potomac24 = lazy(() => import('./pages/Potomac24').then((m) => ({ default: m.Potomac24 })))
 const Magazine = lazy(() => import('./pages/Magazine').then((m) => ({ default: m.Magazine })))
 const Opportunities = lazy(() => import('./pages/Opportunities').then((m) => ({ default: m.Opportunities })))
+const Radar = lazy(() => import('./pages/Radar').then((m) => ({ default: m.Radar })))
+const Ecosystem = lazy(() => import('./pages/Ecosystem').then((m) => ({ default: m.Ecosystem })))
+const LiveDesk = lazy(() => import('./pages/LiveDesk').then((m) => ({ default: m.LiveDesk })))
 
 export default function App() {
   const qc = useQueryClient()
@@ -53,6 +56,10 @@ export default function App() {
             <Route path="workspace/:id" element={<Workspace />} />
             <Route path="sources" element={<Sources />} />
             <Route path="sources/potomac24" element={<Potomac24 />} />
+            <Route path="radar" element={<Radar />} />
+            <Route path="ecosystem" element={<Ecosystem />} />
+            <Route path="live" element={<LiveDesk />} />
+            <Route path="live/:id" element={<LiveDesk />} />
             <Route path="funding" element={<Opportunities key="funding" kind="funding" />} />
             <Route path="pitch-competitions" element={<Opportunities key="pitch" kind="pitch" />} />
             <Route path="events" element={<Opportunities key="event" kind="event" />} />

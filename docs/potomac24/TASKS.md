@@ -258,6 +258,52 @@ Code:
 
 ---
 
+# Round 4: Intelligence (8 December 2026)
+
+A new **Intelligence** group in the sidebar. Nothing is committed yet.
+
+| # | Task | Status |
+|---|------|--------|
+| 20 | Scoop Radar: new SEC Form D filings and SBIR/STTR awards in MD, VA and DC | ✅ 👀 |
+| 21 | Ecosystem Map: who funds, leads and runs what, plus "Ask the ecosystem" | ✅ 👀 |
+| 22 | Live Event Desk: record an event, get quotes and key moments as it happens | ✅ 👀 |
+| 23 | One-click social pack: LinkedIn, X, newsletter and Instagram slides from a draft | ✅ 👀 |
+
+Checks: 284 backend tests pass (17 new); `tsc`, `oxlint` and `vite build` are clean. All four were run end to end on a local copy (scratch SQLite) with the real free AI keys and real SEC, USAspending and Potomac24 data. The pages have not yet been tried in a browser.
+
+🔑 Before deploying:
+- Migration `0009_radar_map_social` runs on deploy (new tables `signals`, `entities`, `entity_aliases`, `entity_links`, `entity_mentions`, `graph_sources`, and a `social_pack` column on articles).
+- The five new prompts (`scoop_writer`, `social_pack`, `graph_extract`, `ecosystem_ask`, `live_moments`) are added automatically and can be edited in Settings.
+- The radar checks by itself every 3 hours. Set `RADAR_AUTO_CHECK=false` on Render to turn that off.
+- Recommended: set `BOT_CONTACT` to a newsroom email. The SEC asks automated readers to say who they are.
+
+## 20. Scoop Radar
+- Reads SEC EDGAR Form D filings (companies and funds raising money) and SBIR/STTR awards from USAspending for the states you choose. The SBIR.gov API blocks automated readers, so it is not used.
+- Each record shows the company, the amount, the date and its people. Companies Potomac24 already covers or has written about are marked.
+- Real-estate deals are hidden by default. Funds can be filtered.
+- Tick one record, or up to 6 for a roundup, and press **Write story**. The writer only says "raised" for money already sold, and names the filing as its source.
+- Tested: 44 real records in 10 days. A story on a $124.5M raise passed the fact check.
+
+## 21. Ecosystem Map
+- Builds a network of companies, people, investors, programs and agencies from the radar, the Funding and Pitch listings, workspaces and Potomac24 stories. **Read more stories** sends the next batch to the AI, newest first, and each story is read only once.
+- Click a dot to see its connections and its timeline. You can rename, merge duplicates (the old name keeps working) or hide a dot.
+- **Ask the ecosystem** answers in plain language and cites the records it used.
+- Tested: 8 real stories read in under 3 minutes, making 210 entities and 210 links. "What has TEDCO funded recently?" correctly answered Neurava ($500,000) and named its CEO and COO.
+
+## 22. Live Event Desk
+- Records in the browser in 45-second parts. Each part is transcribed and checked for quotes, numbers, announcements and claims.
+- Quotes are checked word for word against the transcript. Star the moments you want, then **Write story** uses them.
+- **Practice run** feeds a pasted transcript in, so it can be tried without a live event.
+- Tested: a practice event became a draft. The fact check flagged 2 lines the writer added that the transcript does not support. The editor sees these in Review as usual.
+
+## 23. Social pack
+- On the Review page: LinkedIn post, 3 X posts (each fits 280 characters with the link), a newsletter blurb and Instagram slides (1080×1350 PNG, Potomac24 colors). All the text can be edited.
+- Takes about 2 minutes. Quote cards are only kept when the quote is in the article.
+
+Code: `backend/app/services/radar.py`, `ecosystem.py`, `live.py`, `social.py`, `fetch/edgar.py`, `fetch/usaspending.py`; `frontend/src/pages/Radar.tsx`, `Ecosystem.tsx`, `LiveDesk.tsx`, `components/ForceGraph.tsx`, `components/SocialPack.tsx`, `lib/liveRecorder.ts`.
+
+---
+
 ## Ideas for later
 - Mark the old published article as "superseded" when its update is published.
 - Quick edits on a selected paragraph only, not just the whole draft.

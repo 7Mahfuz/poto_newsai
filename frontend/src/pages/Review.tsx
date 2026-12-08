@@ -25,6 +25,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Markdown from 'react-markdown'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
+import { SocialPackCard } from '../components/SocialPack'
 import { Tip } from '../components/Tooltip'
 import { Button, Card, Chip, Eyebrow, Field, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
 import { api } from '../lib/api'
@@ -366,6 +367,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
             onUseHeadline={(h) => save.mutate({ headline: h.headline, ...(h.dek ? { dek: h.dek } : {}) })}
             onUseBody={(body_md) => saveText.mutate({ body_md })}
           />
+          <SocialPackCard articleId={article.id} headline={article.headline} />
           <Checks article={article} inks={inks} onRecheck={() => recheck.mutate()} rechecking={recheck.isPending} />
           <Card className="p-5">
             <Eyebrow>Summary</Eyebrow>

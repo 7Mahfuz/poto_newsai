@@ -79,6 +79,9 @@ class Settings(BaseSettings):
     recordings_imap_password: str = ""
     recordings_imap_folder: str = ""
 
+    # Scoop Radar checks SEC Form D filings and federal SBIR/STTR awards every 3 hours while the API is awake.
+    radar_auto_check: bool = True
+
     # Magazine setup reads published stories from this WordPress REST API (the one the Potomac24 app uses).
     # Point it at a mirror of the API if the site's firewall ever blocks this server.
     magazine_wp_base: str = "https://potomac24.com/wp-json/wp/v2"

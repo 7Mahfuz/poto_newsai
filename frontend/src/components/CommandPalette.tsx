@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Command } from 'cmdk'
-import { BookOpenText, CalendarDays, FileText, HandCoins, Layers, LayoutDashboard, Mic, Newspaper, Play, Rss, ScrollText, Settings, Trophy } from 'lucide-react'
+import { BookOpenText, CalendarDays, FileText, HandCoins, Layers, LayoutDashboard, Mic, Network, Newspaper, Play, Radar, Radio, Rss, ScrollText, Settings, Trophy } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -14,6 +14,9 @@ const PAGES = [
   { to: '/write', label: 'From transcript', icon: ScrollText },
   { to: '/record', label: 'Record & transcribe', icon: Mic },
   { to: '/sources', label: 'Sources', icon: Rss },
+  { to: '/radar', label: 'Scoop Radar', icon: Radar },
+  { to: '/ecosystem', label: 'Ecosystem Map', icon: Network },
+  { to: '/live', label: 'Live Event Desk', icon: Radio },
   { to: '/funding', label: 'Funding', icon: HandCoins },
   { to: '/pitch-competitions', label: 'Pitch competitions', icon: Trophy },
   { to: '/events', label: 'Events', icon: CalendarDays },

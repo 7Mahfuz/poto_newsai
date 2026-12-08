@@ -76,6 +76,9 @@ def run(job_id: int) -> None:
             if req.get("opportunity_ids"):
                 _run_cards(db, job_id, req)
                 return
+            if req.get("signal_ids"):
+                _run_signals(db, job_id, req)
+                return
             picks = [
                 Pick(
                     url=i["url"], title=i["title"], outlet=i["outlet"], feed_url=i.get("feed_url"),
@@ -127,6 +130,25 @@ def _run_cards(db: Session, job_id: int, req: dict) -> None:
     try:
         gen = draft_from_cards(db, req["opportunity_ids"], style_note=style_note_for(req.get("tone", "neutral"), req.get("note")))
     except StoryError as e:  # a card was deleted, hidden or closed since the job was queued
+        db.rollback()
+        _fail(db, db.get(DraftJob, job_id), str(e))
+        return
+    job = db.get(DraftJob, job_id)
+    job.status, job.step, job.finished_at = "done", None, _now()
+    job.article_id, job.headline = gen.id, gen.headline[:500]
+    db.commit()
+
+
+def _run_signals(db: Session, job_id: int, req: dict) -> None:
+    """A story from Scoop Radar records: the filing's or award's facts, straight to the scoop writer."""
+    from app.services.radar import RadarError, draft_from_signals
+
+    job = db.get(DraftJob, job_id)
+    job.used, job.step = len(req["signal_ids"]), "writing"
+    db.commit()
+    try:
+        gen = draft_from_signals(db, req["signal_ids"], style_note=style_note_for(req.get("tone", "neutral"), req.get("note")))
+    except RadarError as e:
         db.rollback()
         _fail(db, db.get(DraftJob, job_id), str(e))
         return

@@ -568,8 +568,8 @@ def add_part(ws_id: int, item_id: int, body: PartIn, request: Request, db: Sessi
             f"No speaker labels in {which}: the AI that tells voices apart was busy, so the faster service "
             "transcribed it (with times, without names). Ask the chat who said what, or add it again later for labels."
         )
-    if body.n >= int(meta.get("parts_total") or 0):
-        it.status = "ready"
+    if not meta.get("live") and body.n >= int(meta.get("parts_total") or 0):
+        it.status = "ready"  # a live recording has no known length: it stays open until the editor ends it
     it.meta = meta
     _touch(ws)
     db.commit()

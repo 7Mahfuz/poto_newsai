@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse, Response
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -21,7 +22,7 @@ from app.schemas import (
 )
 from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
-from app.services import editorial, images, pdf_export
+from app.services import editorial, images, pdf_export, radar, social
 from app.services.opportunity_story import is_card_source, regenerate_note, regenerate_prompt
 from app.services.writer import (
     fact_check,
@@ -169,6 +170,10 @@ def regenerate_article(article_id: int, body: RegenerateIn, db: Session = Depend
                 photos = [c for c in a.image_candidates or [] if c.get("provider") in ("upload", "listing")]
                 extra = {"writer_prompt": regenerate_prompt(db, sources), "provided_images": photos}
                 note = regenerate_note(db, sources, note)
+            elif all(s.url.startswith(radar.INTERNAL_SOURCE_URL + "/") for s in sources):
+                # Written from Scoop Radar records (SEC filings, federal awards): the scoop writer's rules again.
+                extra = {"writer_prompt": "scoop_writer"}
+                note = radar.roundup_note(len(sources), note)
             elif all(s.status == "manual" for s in sources):
                 # Written from a submitted transcript: keep its writer prompt and the editor's own photos.
                 photos = [c for c in a.image_candidates or [] if c.get("provider") == "upload"]
@@ -228,6 +233,61 @@ def search_images(article_id: int, body: ImageSearchIn, db: Session = Depends(ge
     a.image_candidates = [c for c in found if c["url"] not in known] + existing
     db.commit()
     return _get(db, article_id)
+
+
+# ---- One-click social pack ----------------------------------------------------------------------------------
+
+
+class SocialIn(BaseModel):
+    note: str | None = Field(None, max_length=500)
+
+
+class SocialCard(BaseModel):
+    kind: str = "fact"
+    title: str = ""
+    text: str = ""
+    big: str = ""
+    credit: str = ""
+
+
+class SocialNewsletter(BaseModel):
+    headline: str = ""
+    blurb: str = ""
+
+
+class SocialPatch(BaseModel):
+    linkedin: str | None = Field(None, max_length=3000)
+    x_thread: list[str] | None = Field(None, max_length=6)
+    newsletter: SocialNewsletter | None = None
+    instagram_caption: str | None = Field(None, max_length=2200)
+    cards: list[SocialCard] | None = Field(None, max_length=6)
+
+
+@router.get("/{article_id}/social")
+def get_social(article_id: int, db: Session = Depends(get_db)):
+    """The article's social pack, or null when none was made yet."""
+    return _get(db, article_id).social_pack
+
+
+@router.post("/{article_id}/social")
+def make_social(article_id: int, body: SocialIn, db: Session = Depends(get_db)):
+    """Write (or rewrite) the social pack from the article as it is now."""
+    a = _get(db, article_id)
+    if not (a.body_md or "").strip():
+        raise HTTPException(409, "The article has no text yet, so there's nothing to post about.")
+    try:
+        return social.build(db, a, body.note)
+    except LLMError as e:
+        raise HTTPException(503, str(e)) from e
+
+
+@router.patch("/{article_id}/social")
+def edit_social(article_id: int, body: SocialPatch, db: Session = Depends(get_db)):
+    a = _get(db, article_id)
+    try:
+        return social.save_edits(db, a, body.model_dump(exclude_unset=True))
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
 
 
 @router.delete("/{article_id}", status_code=204)

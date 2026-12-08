@@ -106,6 +106,12 @@ ROUTES: dict[str, Route] = {
     # Editorial workspace: long material, so Gemini's long context goes before Groq.
     "workspace_chat": Route(["gemini_web", "gemini", "groq"], "smart", 0.4),
     "workspace_extract": Route(["gemini_web", "gemini", "groq"], "smart", 0.1),
+    # Social pack, Scoop Radar answers, Ecosystem Map and the Live Event Desk.
+    "social_pack": Route(["gemini_web", "gemini", "groq"], "smart", 0.6),
+    "graph_extract": Route(["gemini_web", "groq", "gemini"], "fast", 0.0),
+    "ecosystem_ask": Route(["gemini_web", "gemini", "groq"], "smart", 0.2),
+    # Live moments must come back fast while the event is still going: Groq first.
+    "live_moments": Route(["gemini_web", "groq", "gemini"], "fast", 0.1),
 }
 
 

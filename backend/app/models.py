@@ -128,6 +128,8 @@ class GeneratedArticle(Base):
     prompt_version: Mapped[int | None] = mapped_column(Integer)
     reviewer_notes: Mapped[str | None] = mapped_column(Text)
     rating: Mapped[int | None] = mapped_column(Integer)  # +1 / -1 admin feedback
+    # Social pack (LinkedIn post, X thread, newsletter blurb, Instagram cards) written from this article.
+    social_pack: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -365,3 +367,99 @@ class InboxRecording(Base):
     recorded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Signal(Base):
+    """Scoop Radar: a public record that can be an early story. An SEC Form D (a company in the region
+    raising money) or a federal SBIR/STTR award. Nothing is written until an editor asks for a draft."""
+
+    __tablename__ = "signals"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), index=True)  # form_d | award
+    source_ref: Mapped[str] = mapped_column(String(200), unique=True)  # SEC accession number / award id
+    company: Mapped[str] = mapped_column(String(300))
+    city: Mapped[str | None] = mapped_column(String(120))
+    state: Mapped[str | None] = mapped_column(String(10), index=True)
+    amount: Mapped[float | None] = mapped_column(Float)  # US dollars: amount raised so far / award amount
+    amount_text: Mapped[str | None] = mapped_column(String(120))
+    filed_on: Mapped[date | None] = mapped_column(Date, index=True)
+    title: Mapped[str] = mapped_column(String(500))  # one line: "Treseder AI raised $1.2M (SAFEs)"
+    url: Mapped[str] = mapped_column(String(1500))  # the filing or award on sec.gov / usaspending.gov
+    is_fund: Mapped[bool] = mapped_column(Boolean, default=False)  # a pooled investment fund, not a company
+    is_amendment: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Everything else from the record: people, industry, securities, agency, award description ...
+    details: Mapped[dict | None] = mapped_column(JSON)
+    # What NewsAI already knows about the company: [{"kind": "org" | "story", "name": str, "id": ..., "url": ...}]
+    matched: Mapped[list | None] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20), default="new", index=True)  # new | drafted | dismissed
+    article_id: Mapped[int | None] = mapped_column(ForeignKey("generated_articles.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class Entity(Base):
+    """Ecosystem Map: a company, person, investor, university, agency, program or organization in the region."""
+
+    __tablename__ = "entities"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(300))
+    key: Mapped[str] = mapped_column(String(300), unique=True)  # the name, lower case, no punctuation or "Inc."
+    # company | person | investor | university | government | program | organization | event
+    kind: Mapped[str] = mapped_column(String(30), index=True)
+    description: Mapped[str | None] = mapped_column(Text)
+    location: Mapped[str | None] = mapped_column(String(200))
+    mentions: Mapped[int] = mapped_column(Integer, default=0)
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False)  # an editor removed it from the map
+    meta: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class EntityAlias(Base):
+    """Another name for an entity (kept when an editor merges two), so the map never splits it again."""
+
+    __tablename__ = "entity_aliases"
+    key: Mapped[str] = mapped_column(String(300), primary_key=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"), index=True)
+
+
+class EntityLink(Base):
+    """A relationship between two entities, with the record it came from."""
+
+    __tablename__ = "entity_links"
+    __table_args__ = (UniqueConstraint("a_id", "b_id", "relation", "source_type", "source_id", name="uq_entity_link"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    a_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"), index=True)
+    b_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"), index=True)
+    # funded | founded | leads | works_at | partners | runs | spoke_at | awarded | acquired | related
+    relation: Mapped[str] = mapped_column(String(30))
+    evidence: Mapped[str | None] = mapped_column(Text)
+    source_type: Mapped[str] = mapped_column(String(20))  # article | signal | opportunity | workspace
+    source_id: Mapped[int] = mapped_column(Integer)
+    happened_on: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class EntityMention(Base):
+    """Where an entity appears: a story, a filing, a listing or an event workspace (the entity's timeline)."""
+
+    __tablename__ = "entity_mentions"
+    __table_args__ = (UniqueConstraint("entity_id", "source_type", "source_id", name="uq_entity_mention"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"), index=True)
+    source_type: Mapped[str] = mapped_column(String(20))
+    source_id: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(500))
+    url: Mapped[str | None] = mapped_column(String(1500))
+    role: Mapped[str | None] = mapped_column(Text)  # what it did in that record
+    happened_on: Mapped[date | None] = mapped_column(Date, index=True)
+
+
+class GraphSource(Base):
+    """A record the Ecosystem Map has already read, so it is read once."""
+
+    __tablename__ = "graph_sources"
+    source_type: Mapped[str] = mapped_column(String(20), primary_key=True)
+    source_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    status: Mapped[str] = mapped_column(String(20), default="done")  # done | failed
+    error: Mapped[str | None] = mapped_column(Text)
+    processed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

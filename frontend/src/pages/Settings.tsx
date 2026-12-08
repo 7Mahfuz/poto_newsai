@@ -27,6 +27,11 @@ const PROMPT_INFO: Record<string, { title: string; desc: string }> = {
   event_writer: { title: 'Event story writer', desc: 'Writes a story (or an events roundup) from Live cards on the Events page, using only the card details.' },
   headlines: { title: 'Headline ideas', desc: 'Suggests five alternative headlines on the Review page.' },
   polish: { title: 'Quick edits', desc: 'Shortens, lengthens, simplifies or formalizes a draft on the Review page, keeping every fact.' },
+  scoop_writer: { title: 'Scoop Radar writer', desc: 'Writes a news brief from an SEC funding filing or a federal award on the Scoop Radar page: "raised" only for money already sold, attributed to the record, no guessed investors.' },
+  social_pack: { title: 'Social pack', desc: 'Turns an article into a LinkedIn post, an X thread, a newsletter blurb and Instagram slides, using only what the article says.' },
+  graph_extract: { title: 'Ecosystem Map reader', desc: 'Reads one story and lists the companies, people, investors and programs in it, and the connections the story states.' },
+  ecosystem_ask: { title: 'Ask the ecosystem', desc: 'Answers questions on the Ecosystem Map page from stories, filings, awards and listings it finds, citing each one.' },
+  live_moments: { title: 'Live moments', desc: 'On the Live Event Desk, flags announcements, numbers, quotes, decisions and claims to check in each new minute of the transcript.' },
   update_writer: { title: 'Story update writer', desc: 'Writes the updated version of a published story when new articles about it arrive.' },
 }
 
