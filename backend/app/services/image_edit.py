@@ -139,8 +139,29 @@ PROMPT = (
 )
 
 
+RECREATE_PROMPT = (
+    "Re-create this news photo as a new, original editorial photograph of the same subject and setting{about}. "
+    "Use a different camera angle, framing and lighting so it is clearly a new picture, while keeping what it "
+    "shows. Realistic, natural light, documentary style. Remove all text, captions, logos and watermarks; no "
+    "recognizable real faces."
+)
+
+
 def remake(data: bytes, instruction: str) -> tuple[bytes, str]:
-    """Send the photo and the instruction to the editing model. Returns (image bytes, content type).
+    """Send the photo and the editor's instruction to the editing model. Returns (image bytes, content type)."""
+    return _edit(data, PROMPT.format(instruction=instruction.strip().rstrip(".")))
+
+
+def recreate(data: bytes, description: str = "") -> tuple[bytes, str]:
+    """A new picture made from the source photo (same subject, new shot), for a draft's automatic AI picture.
+    `description` (what the story is about) steers it; the photo itself is the main guide."""
+    description = " ".join((description or "").split()).strip().rstrip(".")
+    about = f" ({description[:400]})" if description else ""
+    return _edit(data, RECREATE_PROMPT.format(about=about))
+
+
+def _edit(data: bytes, prompt: str) -> tuple[bytes, str]:
+    """Send a photo and a prompt to the editing model.
 
     Tries the Cloudflare accounts in turn: a refused token or a used-up daily limit moves on to the next."""
     s = get_settings()
@@ -150,7 +171,6 @@ def remake(data: bytes, instruction: str) -> tuple[bytes, str]:
             "accounts in CLOUDFLARE_ACCOUNTS (free Cloudflare Workers AI), on the server."
         )
     png, width, height = prepare(data)
-    prompt = PROMPT.format(instruction=instruction.strip().rstrip("."))
     pool = _pool()
     failures: list[AccountUnusable] = []
 

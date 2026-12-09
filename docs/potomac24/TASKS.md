@@ -353,6 +353,33 @@ duplicates; 2 drafts written with categories and an AI picture. Not yet viewed i
 Code: `backend/app/services/daily_desk.py`, `p24_categories.py`, `image_edit.generate`, `backend/app/api/desk.py`,
 `frontend/src/pages/DailyDesk.tsx`, `components/FreeSources.tsx`.
 
+## 26. Review queue by day, saved news lists, no paying twice, AI picture remade from the source photo (2026-12-09)
+
+- **Review queue opens on today** (Eastern time, like the Daily desk): a "Written" row with **Today**, **from** and
+  **to** dates. Tab and topic counts follow the dates. Earlier dates show a **Fetch news** button and load only when
+  pressed (the drafts come from the database; nothing is written again). The choice stays in the URL, so coming back
+  from a draft keeps it. The menu badge still counts every draft.
+- **Saved news lists**: a scan (Potomac24 list, covered companies, your sources, free feeds) is saved in the database
+  (`app_settings` `scan:*`). Opening the page shows the saved list at once ("saved list · fetched 2 h ago"); feeds are
+  read again only with **Fetch news again**. A list never fetched is fetched on first open. A scan of only some
+  organizations doesn't replace the saved list.
+- **No second draft for the same news**: headlines that already have a draft show **Draft written** and an **Open the
+  draft** button. Writing the same article(s) again stops with "Already written": **Open the draft** (no AI cost) or
+  **Write again** (`force`). Pressing Write twice while a draft is being written doesn't start a second one.
+- **AI picture = the source photo, remade**: the automatic AI picture now sends the outlet's photo to FLUX.2 klein
+  with "re-create as a new editorial photograph of the same subject and setting: new angle and lighting, no text or
+  logos, no recognizable faces". It keeps the outlet's credit ("AI-edited image · based on a photo by …") and the
+  rights check. With no source photo (or one that can't be downloaded) it falls back to drawing from the description
+  as before. Tried once with the real API: 8 seconds, same scene and look, new shot.
+
+Checked: backend `pytest` (5 new in `tests/test_saved_news.py`, desk image tests updated), frontend `tsc`, `oxlint`,
+`vite build`. Real scan on a scratch SQLite DB: fetch 39 s (117 items, 25 events), reopening the saved list 0.02 s.
+Not yet viewed in a browser.
+
+Code: `backend/app/services/scan_store.py`, `api/sources.py` (GET `/potomac24/scan`, GET `/scan`), `api/stories.py`
+(compose-picked 409), `api/articles.py` (`date_from`/`date_to`), `services/daily_desk.py` (`auto_picture`,
+`remake_candidate`), `services/image_edit.py` (`recreate`); `frontend/src/pages/Queue.tsx`, `components/NewsScan.tsx`.
+
 ## Ideas for later
 - Mark the old published article as "superseded" when its update is published.
 - Quick edits on a selected paragraph only, not just the whole draft.

@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { LayoutGrid, Newspaper, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react'
+import { CalendarDays, DownloadCloud, LayoutGrid, Newspaper, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -13,6 +13,15 @@ import { CATEGORIES, categoryMeta } from '../lib/categories'
 import { ago } from '../lib/format'
 import { inkForName } from '../lib/ink'
 import type { ArticleCard, ArticleStatus } from '../lib/types'
+
+/** Today in the newsroom's time zone (the server counts days in Eastern time too). */
+const easternToday = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+
+const dayText = (d: string) => {
+  const [y, m, day] = d.split('-').map(Number)
+  return new Date(y, m - 1, day).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+}
 
 const TABS: { key: ArticleStatus | ''; label: string; desc: string }[] = [
   { key: 'draft', label: 'In review', desc: 'AI-written drafts waiting for your editorial decision.' },
@@ -27,6 +36,19 @@ export function Queue() {
   const status = (params.get('status') ?? 'draft') as ArticleStatus | ''
   const category = params.get('category') ?? ''
   const page = Math.max(1, Number(params.get('page') ?? 1) || 1)
+  // Days: today by default. Earlier days load only when the editor presses Fetch news (load=1 in the URL,
+  // so coming back from a draft keeps them).
+  const [today, setToday] = useState(easternToday)
+  useEffect(() => {
+    const t = setInterval(() => setToday(easternToday()), 60_000) // the page left open past midnight moves on
+    return () => clearInterval(t)
+  }, [])
+  let from = params.get('from') ?? today
+  let to = params.get('to') ?? today
+  if (from > to) [from, to] = [to, from]
+  const onlyToday = from === today && to === today
+  const loaded = onlyToday || params.get('load') === '1'
+  const rangeText = from === to ? (from === today ? 'today' : dayText(from)) : `${dayText(from)} – ${dayText(to)}`
   // The URL is the source of truth for the search (shareable, survives back/forward); the input is
   // debounced into it. A new search starts again from page 1.
   const q = params.get('q') ?? ''
@@ -54,18 +76,39 @@ export function Queue() {
     const c = next.category ?? category
     if (c) p.category = c
     if (q) p.q = q
+    if (from !== today) p.from = from
+    if (to !== today) p.to = to
+    if (!onlyToday && loaded) p.load = '1'
     if (next.page && next.page > 1) p.page = String(next.page)
     setParams(p)
     if (next.page) window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
+  const setDays = (nextFrom: string, nextTo: string, load = false) => {
+    setParams(
+      (prev) => {
+        const p = new URLSearchParams(prev)
+        if (nextFrom && nextFrom !== today) p.set('from', nextFrom)
+        else p.delete('from')
+        if (nextTo && nextTo !== today) p.set('to', nextTo)
+        else p.delete('to')
+        if (load) p.set('load', '1')
+        else p.delete('load')
+        p.delete('page')
+        return p
+      },
+      { replace: !load },
+    )
+  }
+
   const list = useQuery({
-    queryKey: ['articles', status, category, q, page],
-    queryFn: () => api.articles({ status: status || undefined, category: category || undefined, q, page, size: 24 }),
+    queryKey: ['articles', status, category, q, page, from, to],
+    queryFn: () => api.articles({ status: status || undefined, category: category || undefined, q, page, size: 24, date_from: from, date_to: to }),
     placeholderData: keepPreviousData,
+    enabled: loaded,
   })
-  const counts = list.data?.counts ?? {}
-  const catCounts = list.data?.category_counts ?? {}
+  const counts = loaded ? list.data?.counts ?? {} : {}
+  const catCounts = loaded ? list.data?.category_counts ?? {} : {}
   const total = Object.values(counts).reduce((a, b) => a + (b ?? 0), 0)
   const inStatus = Object.values(catCounts).reduce((a, b) => a + b, 0)
   const pages = list.data ? Math.ceil(list.data.total / list.data.size) : 1
@@ -81,10 +124,10 @@ export function Queue() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-line-soft bg-panel p-1">
           {TABS.map((t) => {
-            const n = t.key ? counts[t.key] ?? 0 : total
+            const n = !loaded ? '–' : t.key ? counts[t.key] ?? 0 : total
             const active = status === t.key
             return (
-              <Tip key={t.label} tip={{ title: `${t.label} drafts`, description: `${t.desc} (${n} total)` }}>
+              <Tip key={t.label} tip={{ title: `${t.label} drafts`, description: loaded ? `${t.desc} (${n} from ${rangeText})` : `${t.desc} Press Fetch news to load ${rangeText}.` }}>
                 <button
                   onClick={() => go({ status: t.key })}
                   className={clsx('relative flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm whitespace-nowrap transition-colors', active ? 'text-ink' : 'text-muted hover:text-ink')}
@@ -123,6 +166,8 @@ export function Queue() {
         </div>
       </div>
 
+      <DayRange today={today} from={from} to={to} onChange={setDays} />
+
       {/* Topic filter: counts follow the selected status tab and search */}
       <div className="-mx-4 mb-6 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Filter by topic">
         <TopicChip label="All topics" icon={LayoutGrid} count={inStatus} active={!category} onClick={() => go({ category: '' })} />
@@ -138,14 +183,36 @@ export function Queue() {
         ))}
       </div>
 
-      {list.isLoading ? (
+      {!loaded ? (
+        <Empty
+          icon={<CalendarDays className="size-6" />}
+          title={`Drafts from ${rangeText}`}
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button
+                variant="primary"
+                icon={<DownloadCloud className="size-4" />}
+                onClick={() => setDays(from, to, true)}
+                tip={{ title: 'Fetch news', description: `Load the drafts saved for ${rangeText}. They come from the database: nothing is written or paid for again.` }}
+              >
+                Fetch news
+              </Button>
+              <Button variant="ghost" onClick={() => setDays(today, today)} tip={{ title: 'Back to today', description: "Show today's drafts." }}>
+                Back to today
+              </Button>
+            </div>
+          }
+        >
+          The queue opens on today's drafts. Earlier days load when you ask for them.
+        </Empty>
+      ) : list.isLoading ? (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-96" />)}
         </div>
       ) : list.data && list.data.items.length === 0 ? (
         <Empty
           icon={<Newspaper className="size-6" />}
-          title={q ? 'No drafts match that search' : category ? `No ${category} drafts here` : status === 'draft' ? 'Desk is clear' : 'Nothing here yet'}
+          title={q ? 'No drafts match that search' : category ? `No ${category} drafts here` : status === 'draft' ? (onlyToday ? 'No drafts waiting from today' : `No drafts waiting from ${rangeText}`) : `Nothing here from ${rangeText}`}
           action={
             category ? (
               <Button tip={{ title: 'Show all topics', description: 'Clear the active topic filter.' }} onClick={() => go({ category: '' })}>
@@ -159,8 +226,8 @@ export function Queue() {
           {category
             ? 'Try another topic or status tab.'
             : status === 'draft' && !q
-              ? 'Scan sources and pick headlines to write a story now (Potomac24 news or Sources page), or wait for the hourly automatic check.'
-              : 'Try another tab or search term.'}
+              ? `Earlier drafts: pick other dates above. New ones: scan sources and pick headlines (Potomac24 news or Sources page), or wait for the hourly automatic check.`
+              : 'Try another tab, search term or dates.'}
         </Empty>
       ) : (
         <>
@@ -192,6 +259,36 @@ export function Queue() {
           )}
         </>
       )}
+    </div>
+  )
+}
+
+function DayRange({ today, from, to, onChange }: { today: string; from: string; to: string; onChange: (from: string, to: string) => void }) {
+  const onlyToday = from === today && to === today
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Dates">
+      <span className="flex items-center gap-1.5 text-muted"><CalendarDays className="size-4" /> Written</span>
+      <Tip tip={{ title: 'Today', description: "Show the drafts written today (Eastern time). This is what the queue opens on." }}>
+        <button
+          onClick={() => onChange(today, today)}
+          aria-pressed={onlyToday}
+          className={clsx(
+            'h-9 rounded-lg border px-3 transition-colors',
+            onlyToday ? 'border-accent/50 bg-accent/10 font-medium text-ink' : 'border-line bg-panel text-muted hover:text-ink',
+          )}
+        >
+          Today
+        </button>
+      </Tip>
+      <label className="flex items-center gap-1.5 text-muted">
+        from
+        <Input type="date" value={from} max={today} onChange={(e) => e.target.value && onChange(e.target.value, to < e.target.value ? e.target.value : to)} className="h-9 w-40" aria-label="From day" />
+      </label>
+      <label className="flex items-center gap-1.5 text-muted">
+        to
+        <Input type="date" value={to} min={from} max={today} onChange={(e) => e.target.value && onChange(from, e.target.value)} className="h-9 w-40" aria-label="To day" />
+      </label>
+      <span className="text-xs text-faint">Eastern time</span>
     </div>
   )
 }

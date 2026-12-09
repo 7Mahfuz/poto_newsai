@@ -139,6 +139,9 @@ class ScanItem(BaseModel):
     feed_url: str
     category: str = "General"
     channel: str | None = None
+    # A draft already written from this headline (so it isn't written, and paid for, twice)
+    article_id: int | None = None
+    article_status: str | None = None
 
 
 class ScanFeed(BaseModel):
@@ -354,6 +357,8 @@ class ComposePickedIn(BaseModel):
     items: list[PickedItem] = Field(min_length=1, max_length=8)
     tone: Literal["neutral", "explanatory", "brief", "detailed"] = "neutral"
     note: str | None = Field(None, max_length=500)
+    # Write it even though a draft from the same articles exists (the editor chose "Write again").
+    force: bool = False
 
 
 class SkippedPick(BaseModel):

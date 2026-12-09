@@ -402,6 +402,9 @@ export interface ScanItem {
   feed_url: string
   category: string
   channel: Channel | null
+  /** A draft already written from this headline (open it instead of paying the AI to write it again). */
+  article_id?: number | null
+  article_status?: ArticleStatus | null
 }
 
 export interface ScanFeed {
@@ -442,6 +445,8 @@ export interface ComposePickedInput {
   }[]
   tone: Tone
   note?: string
+  /** Write it even though a draft from the same articles exists. */
+  force?: boolean
 }
 
 /** A story being written in the background from picked articles. */

@@ -7,6 +7,7 @@ import {
   ChevronRight,
   CircleAlert,
   ExternalLink,
+  FileCheck2,
   Newspaper,
   Radar,
   Search,
@@ -16,9 +17,9 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { api } from '../lib/api'
+import { ApiError, api } from '../lib/api'
 import { ago, friendlyAiError, host, plural } from '../lib/format'
 import { inkForName } from '../lib/ink'
 import { outletFor } from '../lib/sources'
@@ -33,6 +34,8 @@ export type ScanMode = {
   key: string
   label: string
   run: () => Promise<ScanResult>
+  /** The last saved scan (null if never scanned): shown at once, without reading the feeds. */
+  saved?: () => Promise<ScanResult | null>
   feedCount: number
   intro: ReactNode
   /** Shown when there is nothing to scan (feedCount 0). */
@@ -105,7 +108,7 @@ export function NewsScan({
 }: {
   title: string
   modes: ScanMode[]
-  /** Fetch as soon as the panel shows (once per session; "Refresh" fetches again). */
+  /** Fetch on first open when nothing was saved yet ("Fetch news" fetches again). */
   autoScan?: boolean
   /** Optional, page-specific box shown under the "how to write a story" steps. */
   extraSteps?: (data: ScanResult) => ReactNode
@@ -113,8 +116,29 @@ export function NewsScan({
 }) {
   const [modeKey, setModeKey] = useState(modes[0].key)
   const mode = modes.find((m) => m.key === modeKey) ?? modes[0]
-  // Kept in the query cache, so leaving the page and coming back keeps the last scan.
-  const scan = useQuery({ queryKey: ['scan', mode.key], queryFn: mode.run, enabled: autoScan && mode.feedCount > 0, staleTime: Infinity, gcTime: 60 * 60_000, retry: false })
+  const qc = useQueryClient()
+  // The saved list loads at once (no feeds read). Only a list that was never scanned is fetched by itself.
+  const saved = useQuery({
+    queryKey: ['scan', mode.key],
+    queryFn: async () => (mode.saved ? await mode.saved() : null) ?? (autoScan ? await mode.run() : null),
+    enabled: mode.feedCount > 0 && (!!mode.saved || autoScan),
+    staleTime: 30_000,
+    gcTime: 60 * 60_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+  // Reading the feeds again (30-60 s) happens only when the editor asks for it.
+  const fetchNews = useMutation({
+    mutationFn: mode.run,
+    onSuccess: (data) => qc.setQueryData(['scan', mode.key], data),
+  })
+  const scan = {
+    data: saved.data ?? undefined,
+    isFetching: fetchNews.isPending || (saved.isFetching && !saved.data),
+    isError: fetchNews.isError || saved.isError,
+    error: fetchNews.error ?? saved.error,
+    refetch: () => fetchNews.mutate(),
+  }
 
   return (
     <Card className={clsx('overflow-hidden', className)}>
@@ -154,14 +178,14 @@ export function NewsScan({
           loading={scan.isFetching}
           disabled={!mode.feedCount}
           tip={{
-            title: scan.data ? 'Refresh news scan' : 'Get latest news',
-            description: `Fetch live headlines and events from ${plural(mode.feedCount, 'feed')}.`,
+            title: scan.data ? 'Fetch news again' : 'Fetch news',
+            description: `Read ${plural(mode.feedCount, 'feed')} now for new headlines and events (30-60 seconds). The list is saved, so opening this page again shows it without fetching.`,
             effect: 'hero',
           }}
           disabledReason={!mode.feedCount ? 'There is nothing to scan yet.' : undefined}
           onClick={() => scan.refetch()}
         >
-          {scan.isFetching ? <>Fetching… <Elapsed />s</> : scan.data ? 'Refresh' : 'Get latest news'}
+          {scan.isFetching ? <>Fetching… <Elapsed />s</> : scan.data ? 'Fetch news again' : 'Fetch news'}
         </Button>
       </div>
 
@@ -180,7 +204,7 @@ export function NewsScan({
       ) : scan.isError ? (
         <div className="m-4 rounded-xl border border-danger/30 bg-danger/5 p-4 text-sm sm:m-5">
           <p className="flex items-center gap-2 font-medium text-danger"><CircleAlert className="size-4" /> Couldn't get the news</p>
-          <p className="mt-1 text-muted">{(scan.error as Error).message}. Check that the API is awake, then press Refresh.</p>
+          <p className="mt-1 text-muted">{(scan.error as Error).message}. Check that the API is awake, then press Fetch news.</p>
         </div>
       ) : scan.data ? (
         <ScanResults key={`${mode.key}-${scan.data.scanned_at}`} data={scan.data} extraSteps={extraSteps} />
@@ -188,7 +212,7 @@ export function NewsScan({
         <div className="grid place-items-center px-6 py-10 text-center text-sm text-faint">
           <div>
             <Newspaper className="mx-auto mb-2 size-6" />
-            Press <span className="text-ink">Get latest news</span>. You'll see the headlines sorted by year, month and day,
+            Press <span className="text-ink">Fetch news</span>. You'll see the headlines sorted by year, month and day,
             <br className="hidden sm:block" /> and can pick the ones you want the AI to write a story from.
           </div>
         </div>
@@ -249,8 +273,8 @@ function ScanResults({ data, extraSteps }: { data: ScanResult; extraSteps?: (dat
           <span className={clsx('font-semibold', failed.length ? 'text-accent' : 'text-success')}>{answered.length} of {data.feeds.length}</span>{' '}
           <span className="text-muted">feeds answered</span>
         </span>
-        <Tip tip={{ title: 'Last scanned', description: new Date(data.scanned_at).toLocaleString() }}>
-          <span className="ml-auto font-mono text-[0.6875rem] text-faint">scanned {ago(data.scanned_at)}</span>
+        <Tip tip={{ title: 'Saved list', description: `Fetched ${new Date(data.scanned_at).toLocaleString()}. Press Fetch news again for newer headlines.` }}>
+          <span className="ml-auto font-mono text-[0.6875rem] text-faint">saved list · fetched {ago(data.scanned_at)}</span>
         </Tip>
       </div>
 
@@ -508,6 +532,11 @@ function ScanRow({ item, picked, onPick, onWriteOne }: { item: ScanItem } & Pick
               <p className={clsx('text-sm', open ? 'font-medium text-accent' : 'line-clamp-2')}>{item.title}</p>
               <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[0.6875rem] text-faint">
                 <KindBadge item={item} />
+                {item.article_id && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded bg-success/12 px-1.5 py-px text-success">
+                    <FileCheck2 className="size-3" /> Draft written
+                  </span>
+                )}
                 <span className="truncate font-mono">
                   {time && <>{time} · </>}
                   {outlet !== item.org_name ? <>by <span className="text-muted">{outlet}</span></> : host(item.url)}
@@ -554,10 +583,17 @@ function ArticleReader({ item, isPicked, canPick, onPick, onWriteOne }: { item: 
         </div>
       )}
       <div className="mt-4 flex flex-wrap gap-2">
+        {item.article_id && (
+          <Tip tip={{ title: 'Open the draft', description: 'A draft was already written from this article. Open it instead of paying the AI to write it again.' }}>
+            <Link to={`/review/${item.article_id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[0.8125rem] font-medium text-on-accent hover:bg-accent-hover">
+              <FileCheck2 className="size-4" /> Open the draft
+            </Link>
+          </Tip>
+        )}
         {onWriteOne && (
           <Button
             size="sm"
-            variant="primary"
+            variant={item.article_id ? 'outline' : 'primary'}
             icon={<Sparkles className="size-4" />}
             disabled={!!unreadable}
             tip={{ title: 'Write a story from this', description: 'Draft an original story from this article alone.', effect: 'ai' }}
@@ -646,10 +682,13 @@ function WriteDialog({
   const [tone, setTone] = useState<Tone>('neutral')
   const [note, setNote] = useState('')
   const items = [...picked.values()]
+  // A draft from the same articles already exists: offer it instead of writing (and paying for) it again.
+  const [existing, setExisting] = useState<{ id: number; message: string } | null>(null)
 
   const write = useMutation({
-    mutationFn: () =>
+    mutationFn: (force: boolean) =>
       api.composePicked({
+        force,
         items: items.map((i) => ({
           url: i.url,
           title: i.title,
@@ -673,7 +712,13 @@ function WriteDialog({
       onDone()
     },
     // The dialog stays open with the picks intact, so the editor can just try again.
-    onError: (e: Error) => toast.error("Writing didn't start", { description: friendlyAiError(e.message) }),
+    onError: (e: Error) => {
+      if (e instanceof ApiError && e.status === 409 && typeof e.data?.article_id === 'number') {
+        setExisting({ id: e.data.article_id, message: e.message })
+        return
+      }
+      toast.error("Writing didn't start", { description: friendlyAiError(e.message) })
+    },
   })
 
   useEffect(() => {
@@ -777,6 +822,13 @@ function WriteDialog({
           </Field>
         </div>
 
+        {existing && (
+          <div role="alert" className="mt-5 rounded-xl border border-accent/40 bg-accent/5 p-4 text-sm">
+            <p className="flex items-center gap-2 font-medium"><FileCheck2 className="size-4 text-accent" /> Already written</p>
+            <p className="mt-1 text-muted">{existing.message}</p>
+          </div>
+        )}
+
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
           <Button
             variant="ghost"
@@ -786,15 +838,39 @@ function WriteDialog({
           >
             Cancel
           </Button>
-          <Button
-            variant="primary"
-            loading={write.isPending}
-            icon={<Sparkles className="size-4" />}
-            tip={{ title: 'Write story', description: 'Queue background AI generation from the picked articles.', effect: 'ai' }}
-            onClick={() => write.mutate()}
-          >
-            {write.isPending ? 'Starting…' : 'Write story'}
-          </Button>
+          {existing ? (
+            <>
+              <Button
+                variant="outline"
+                loading={write.isPending}
+                icon={<Sparkles className="size-4" />}
+                tip={{ title: 'Write again', description: 'Pay the AI to write a new version anyway. The existing draft stays in the Review queue.', effect: 'ai' }}
+                onClick={() => write.mutate(true)}
+              >
+                {write.isPending ? 'Starting…' : 'Write again'}
+              </Button>
+              <Button
+                variant="primary"
+                disabled={write.isPending}
+                icon={<FileCheck2 className="size-4" />}
+                tip={{ title: 'Open the draft', description: 'Go to the draft already written from these articles. No AI cost.' }}
+                disabledReason="Starting background job…"
+                onClick={() => navigate(`/review/${existing.id}`)}
+              >
+                Open the draft
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="primary"
+              loading={write.isPending}
+              icon={<Sparkles className="size-4" />}
+              tip={{ title: 'Write story', description: 'Queue background AI generation from the picked articles.', effect: 'ai' }}
+              onClick={() => write.mutate(false)}
+            >
+              {write.isPending ? 'Starting…' : 'Write story'}
+            </Button>
+          )}
         </div>
       </div>
     </dialog>

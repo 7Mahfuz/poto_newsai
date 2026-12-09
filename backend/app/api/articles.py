@@ -1,7 +1,4 @@
-from datetime import datetime, timezone
-
-import re
-import uuid
+from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, Response
@@ -56,6 +53,8 @@ def list_articles(
     status: str | None = None,
     q: str | None = None,
     category: str | None = None,
+    date_from: date | None = Query(None, description="First day (Eastern time) the draft was written"),
+    date_to: date | None = Query(None, description="Last day (Eastern time), inclusive"),
     page: int = Query(1, ge=1),
     size: int = Query(24, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -65,6 +64,15 @@ def list_articles(
     )
     count_stmt = select(func.count(GeneratedArticle.id))
     filters = []
+    # The day filter applies to everything on the page (tab counts too); the status tab does not limit them.
+    day_filters = []
+    if date_from and date_to and date_from > date_to:
+        date_from, date_to = date_to, date_from
+    if date_from:
+        day_filters.append(GeneratedArticle.created_at >= daily_desk.day_bounds(date_from)[0])
+    if date_to:
+        day_filters.append(GeneratedArticle.created_at < daily_desk.day_bounds(date_to)[1])
+    filters.extend(day_filters)
     if status:
         filters.append(GeneratedArticle.status == status)
     if q:
@@ -80,7 +88,10 @@ def list_articles(
         stmt, count_stmt = stmt.where(f), count_stmt.where(f)
     total = db.scalar(count_stmt) or 0
     rows = db.scalars(stmt.order_by(GeneratedArticle.created_at.desc()).offset((page - 1) * size).limit(size)).all()
-    counts = dict(db.execute(select(GeneratedArticle.status, func.count()).group_by(GeneratedArticle.status)).all())
+    count_by_status = select(GeneratedArticle.status, func.count()).group_by(GeneratedArticle.status)
+    for f in day_filters:
+        count_by_status = count_by_status.where(f)
+    counts = dict(db.execute(count_by_status).all())
     return {
         "items": [_card(a) for a in rows],
         "total": total,
@@ -291,28 +302,6 @@ def use_uploaded_image(article_id: int, body: ImageUploadIn, request: Request, d
     return _get(db, article_id)
 
 
-_UPLOAD_URL = re.compile(r"/api/uploads/([0-9a-f]{32})$")
-
-
-def _photo_bytes(db: Session, url: str) -> bytes:
-    """The photo behind a picker URL: our own uploads straight from the database, others downloaded."""
-    m = _UPLOAD_URL.search(url)
-    if m:
-        up = db.get(Upload, m.group(1))
-        if up is None:
-            raise HTTPException(404, "That uploaded photo no longer exists. Pick another one.")
-        return up.data
-    return image_edit.download(url)
-
-
-def _remake_credit(orig: dict) -> str:
-    if orig.get("original_credit"):  # a remake of a remake: credit the first photo
-        return orig["credit"]
-    if orig.get("outlet"):
-        return f"AI-edited image · based on a photo by {orig['outlet']}"
-    return f"AI-edited image · based on {orig.get('credit') or 'an earlier photo'}"
-
-
 @router.post("/{article_id}/images/remake", response_model=ArticleDetail)
 def remake_image(article_id: int, body: ImageRemakeIn, request: Request, db: Session = Depends(get_db)):
     """Remake one of the draft's photos with AI (slow: up to a minute or two). The new picture is stored with
@@ -329,31 +318,13 @@ def remake_image(article_id: int, body: ImageRemakeIn, request: Request, db: Ses
             "accounts in CLOUDFLARE_ACCOUNTS (free Cloudflare Workers AI), on the server.",
         )
     try:
-        data = _photo_bytes(db, body.source_url)
-        out, ctype = image_edit.remake(data, body.instruction)
+        data = daily_desk.photo_bytes(db, body.source_url)
+        out = image_edit.remake(data, body.instruction)
     except image_edit.ImageEditError as e:
-        raise HTTPException(502, str(e)) from e
-
-    up = Upload(id=uuid.uuid4().hex, filename="ai-remake.png" if ctype == "image/png" else "ai-remake.jpg",
-                content_type=ctype, size=len(out), data=out)
-    db.add(up)
-    url = f"{_public_base(request)}/api/uploads/{up.id}"
-    keep = {k: orig[k] for k in ("outlet", "link", "license") if orig.get(k)}
-    remade = {
-        **keep,
-        "url": url,
-        "thumb": url,
-        "credit": _remake_credit(orig)[:300],
-        "original_credit": orig.get("original_credit") or orig.get("credit"),
-        "provider": "ai_edit",
-        "safe": bool(orig.get("safe")),
-        "ai_edited": True,
-        "based_on": orig.get("based_on") or orig["url"],
-        "instruction": body.instruction.strip(),
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
+        raise HTTPException(404 if "no longer exists" in str(e) else 502, str(e)) from e
+    remade = daily_desk.remake_candidate(db, orig, out, body.instruction, _public_base(request))
     a.image_candidates = [remade, *(a.image_candidates or [])]
-    a.image_url, a.image_credit = url, remade["credit"]
+    a.image_url, a.image_credit = remade["url"], remade["credit"]
     db.commit()
     return _get(db, article_id)
 

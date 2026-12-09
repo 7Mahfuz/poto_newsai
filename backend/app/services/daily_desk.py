@@ -306,13 +306,76 @@ def file_article(db: Session, gen: GeneratedArticle, item: DeskItem, cats: list[
 
     if image_edit.available():
         description = (tags.get("image_prompt") or "").strip() or f"{gen.headline}. {gen.dek or ''}"
+        cand = auto_picture(db, gen, description[:600], base_url, item_id=item.id)
+        if cand:
+            add_candidate(gen, cand, select_if_empty=True)
+            db.commit()
+
+
+def auto_picture(db: Session, gen: GeneratedArticle, description: str, base_url: str | None = None,
+                 item_id: int | None = None) -> dict | None:
+    """The draft's AI picture: a remake of the outlet's own photo (same subject, new shot) when there is one,
+    else a picture drawn from the description. None when neither worked."""
+    photo = next((c for c in gen.image_candidates or [] if c.get("provider") == "source"), None)
+    if photo:
         try:
-            cand = ai_image(db, description[:600], base_url)
+            out = image_edit.recreate(photo_bytes(db, photo["url"]), description)
+            return remake_candidate(db, photo, out, "Re-created from the source photo", base_url)
         except image_edit.ImageEditError as e:
-            log.info("Desk item %s: no AI picture (%s)", item.id, e)
-            return
-        add_candidate(gen, cand, select_if_empty=True)
-        db.commit()
+            log.info("Desk item %s: source photo not remade (%s); drawing one instead", item_id, e)
+    try:
+        return ai_image(db, description, base_url)
+    except image_edit.ImageEditError as e:
+        log.info("Desk item %s: no AI picture (%s)", item_id, e)
+        return None
+
+
+_UPLOAD_URL = re.compile(r"/api/uploads/([0-9a-f]{32})$")
+
+
+def photo_bytes(db: Session, url: str) -> bytes:
+    """The photo behind a picker URL: our own uploads straight from the database, others downloaded."""
+    m = _UPLOAD_URL.search(url)
+    if m:
+        up = db.get(Upload, m.group(1))
+        if up is None:
+            raise image_edit.ImageEditError("That uploaded photo no longer exists. Pick another one.")
+        return up.data
+    return image_edit.download(url)
+
+
+def _remake_credit(orig: dict) -> str:
+    if orig.get("original_credit"):  # a remake of a remake: credit the first photo
+        return orig["credit"]
+    if orig.get("outlet"):
+        return f"AI-edited image · based on a photo by {orig['outlet']}"
+    return f"AI-edited image · based on {orig.get('credit') or 'an earlier photo'}"
+
+
+def remake_candidate(db: Session, orig: dict, image: tuple[bytes, str], instruction: str,
+                     base_url: str | None = None) -> dict:
+    """Store a remade picture with the uploads and return it as an image candidate. It keeps the original's
+    credit and rights status: a remake of an outlet's photo still needs the editor to confirm rights."""
+    data, ctype = _compact(*image)
+    up = Upload(id=uuid.uuid4().hex, filename="ai-remake.png" if ctype == "image/png" else "ai-remake.jpg",
+                content_type=ctype, size=len(data), data=data)
+    db.add(up)
+    db.flush()
+    url = upload_url(up.id, base_url)
+    keep = {k: orig[k] for k in ("outlet", "link", "license") if orig.get(k)}
+    return {
+        **keep,
+        "url": url,
+        "thumb": url,
+        "credit": _remake_credit(orig)[:300],
+        "original_credit": orig.get("original_credit") or orig.get("credit"),
+        "provider": "ai_edit",
+        "safe": bool(orig.get("safe")),
+        "ai_edited": True,
+        "based_on": orig.get("based_on") or orig["url"],
+        "instruction": instruction.strip(),
+        "created_at": _now().isoformat(),
+    }
 
 
 def upload_url(upload_id: str, base_url: str | None = None) -> str:

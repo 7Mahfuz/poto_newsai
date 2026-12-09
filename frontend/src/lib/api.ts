@@ -58,9 +58,12 @@ export const mediaUrl = (src: string | undefined | null) => (src && src.startsWi
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /** Extra details the server sent with the error (e.g. the draft that already exists). */
+  data: Record<string, unknown> | null
+  constructor(status: number, message: string, data: Record<string, unknown> | null = null) {
     super(message)
     this.status = status
+    this.data = data
   }
 }
 
@@ -96,14 +99,19 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   }
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`
+    let data: Record<string, unknown> | null = null
     try {
       const body = await res.json()
       if (typeof body.detail === 'string') message = body.detail
       else if (Array.isArray(body.detail)) message = body.detail.map((d: { msg: string }) => d.msg).join('; ')
+      else if (body.detail && typeof body.detail === 'object') {
+        data = body.detail
+        if (typeof body.detail.message === 'string') message = body.detail.message
+      }
     } catch {
       /* not JSON */
     }
-    throw new ApiError(res.status, message)
+    throw new ApiError(res.status, message, data)
   }
   if (res.status === 204) return undefined as T
   const type = res.headers.get('content-type') ?? ''
@@ -132,6 +140,9 @@ export const api = {
   potomac24Sources: () => request<SourceList>('/api/sources/potomac24'),
   scanPotomac24: (orgIds?: string[], group: 'core' | 'companies' | 'all' = 'core') =>
     request<ScanResult>('/api/sources/potomac24/scan', { method: 'POST', body: json({ org_ids: orgIds ?? null, group }) }),
+  /** The last saved scan of the list (null if never scanned). Reads no feeds. */
+  savedPotomac24Scan: (group: 'core' | 'companies' | 'all' = 'core') =>
+    request<ScanResult | null>(`/api/sources/potomac24/scan${qs({ group })}`),
   recheckPotomac24: () => request<RecheckResult>('/api/sources/potomac24/recheck', { method: 'POST' }),
   createOrg: (body: OrgInput) => request<SourceListOrg>('/api/sources/potomac24/orgs', { method: 'POST', body: json(body) }),
   updateOrg: (id: string, body: Partial<OrgInput>) =>
@@ -142,6 +153,8 @@ export const api = {
   resetPotomac24: () => request<void>('/api/sources/potomac24/reset', { method: 'POST' }),
   scanSources: (scope: 'saved' | 'suggested') =>
     request<ScanResult>('/api/sources/scan', { method: 'POST', body: json({ scope }) }),
+  /** The last saved scan of your sources or the free feeds (null if never scanned). Reads no feeds. */
+  savedSourceScan: (scope: 'saved' | 'suggested') => request<ScanResult | null>(`/api/sources/scan${qs({ scope })}`),
   readArticle: (url: string) => request<ReadArticle>('/api/sources/read', { method: 'POST', body: json({ url }) }),
   createSource: (body: SourceInput) => request<Source>('/api/sources', { method: 'POST', body: json(body) }),
   updateSource: (id: number, body: Partial<SourceInput>) =>
@@ -198,7 +211,7 @@ export const api = {
     request<Recording>(`/api/recordings/${id}`, { method: 'PATCH', body: json(body) }),
   deleteRecording: (id: number) => request<void>(`/api/recordings/${id}`, { method: 'DELETE' }),
 
-  articles: (params: { status?: string; q?: string; category?: string; page?: number; size?: number }) =>
+  articles: (params: { status?: string; q?: string; category?: string; date_from?: string; date_to?: string; page?: number; size?: number }) =>
     request<ArticleList>(`/api/articles${qs(params)}`),
   article: (id: number) => request<ArticleDetail>(`/api/articles/${id}`),
   updateArticle: (id: number, body: ArticlePatch) =>

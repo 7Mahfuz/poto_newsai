@@ -17,7 +17,7 @@ from app.schemas import (
     RawArticleOut,
 
 )
-from app.services import draft_jobs
+from app.services import draft_jobs, scan_store
 from app.services.llm.router import LLMError
 from app.services.writer import MAX_COMPOSE_SOURCES, generate_for_cluster, generate_from_sources, style_note_for
 
@@ -193,6 +193,22 @@ def compose_picked(body: ComposePickedIn, db: Session = Depends(get_db)):
     """Start writing one draft from articles picked in a scan. Returns at once; the job runs in the
     background and GET /api/draft-jobs shows its progress."""
     items = list({str(i.url): i.model_dump(mode="json") for i in body.items}.values())  # same article picked twice
+    urls = [i["url"] for i in items]
+    if scan_store.writing_now(db, urls):
+        raise HTTPException(409, "A draft from these articles is being written right now. It appears in the Review queue in a minute or two.")
+    if not body.force:
+        existing = scan_store.existing_draft(db, urls)
+        if existing is not None:
+            what = "this article" if len(urls) == 1 else "these articles"
+            raise HTTPException(
+                409,
+                {
+                    "message": f"A draft from {what} already exists: \"{existing.headline[:140]}\". Open it instead of "
+                    "writing (and paying for) it again, or choose Write again for a new version.",
+                    "article_id": existing.id,
+                    "article_status": existing.status,
+                },
+            )
     job = draft_jobs.create(db, {"items": items, "tone": body.tone, "note": body.note})
     return _job_out(job)
 

@@ -1,5 +1,6 @@
 import base64
 import binascii
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -26,7 +27,7 @@ from app.schemas import (
     SourceTestOut,
 )
 from app.services import potomac24_list as p24
-from app.services import potomac24_scan
+from app.services import potomac24_scan, scan_store
 from app.services.extract import fetch_and_extract
 from app.services.fetch import newsletter, youtube
 from app.services.fetch.http import client
@@ -203,7 +204,26 @@ def scan_potomac24(body: ScanIn | None = None, db: Session = Depends(get_db)):
         ids = {o["id"] for o in orgs if o["group"] == body.group}
     result = potomac24_scan.scan(orgs, ids)
     p24.record_scan(db, result["feeds"], result["scanned_at"])
-    return result
+    return _keep(db, None if body.org_ids else f"potomac24:{body.group}", result)
+
+
+@router.get("/potomac24/scan", response_model=ScanOut | None)
+def saved_potomac24_scan(group: Literal["core", "companies", "all"] = "core", db: Session = Depends(get_db)):
+    """The last scan of the list, as saved (null if it was never scanned). Reads no feeds."""
+    return _saved(db, f"potomac24:{group}")
+
+
+def _keep(db: Session, name: str | None, result: dict) -> dict:
+    """Save a scan (when it covers a whole list) and mark the headlines that already have a draft."""
+    out = ScanOut.model_validate(result).model_dump(mode="json")
+    if name:
+        scan_store.save(db, name, out)
+    return scan_store.mark_written(db, out)
+
+
+def _saved(db: Session, name: str) -> dict | None:
+    saved = scan_store.load(db, name)
+    return scan_store.mark_written(db, saved) if saved else None
 
 
 @router.post("/potomac24/recheck")
@@ -339,7 +359,13 @@ def scan_sources(body: SourceScanIn, db: Session = Depends(get_db)):
         }]}
         for f in feeds
     ]
-    return potomac24_scan.scan(orgs)
+    return _keep(db, f"sources:{body.scope}", potomac24_scan.scan(orgs))
+
+
+@router.get("/scan", response_model=ScanOut | None)
+def saved_source_scan(scope: Literal["saved", "suggested"] = "saved", db: Session = Depends(get_db)):
+    """The last scan of your sources or of the free public feeds, as saved (null if never scanned)."""
+    return _saved(db, f"sources:{scope}")
 
 
 @router.post("/read", response_model=ReadOut)

@@ -40,7 +40,7 @@ def _article(a: GeneratedArticle | None) -> dict | None:
         "image_credit": a.image_credit,
         "p24_categories": a.p24_categories or [],
         "has_source_image": any(c.get("provider") == "source" for c in cands),
-        "has_ai_image": any(c.get("ai_generated") for c in cands),
+        "has_ai_image": any(c.get("ai_generated") or c.get("ai_edited") for c in cands),
         "created_at": _iso(a.created_at),
     }
 

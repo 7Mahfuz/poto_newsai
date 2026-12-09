@@ -95,6 +95,10 @@ def stored_page(monkeypatch):
 def ai_images(monkeypatch):
     monkeypatch.setattr(image_edit, "available", lambda: True)
     monkeypatch.setattr(image_edit, "generate", lambda description: (b"\x89PNG fake", "image/png"))
+    sent = []
+    monkeypatch.setattr(image_edit, "download", lambda url: sent.append(url) or b"source photo bytes")
+    monkeypatch.setattr(image_edit, "recreate", lambda data, description: (b"\x89PNG remade", "image/png"))
+    return sent
 
 
 # ---- sorting -----------------------------------------------------------------------------------------------
@@ -145,7 +149,7 @@ def _queued(db, **kw):
     return d
 
 
-def test_write_files_the_draft_and_adds_an_ai_picture_next_to_the_source_photo(db, fake, stored_page, ai_images):
+def test_write_files_the_draft_and_remakes_the_source_photo(db, fake, stored_page, ai_images):
     item = _queued(db)
     errors = []
     stats = daily_desk.step_write(db, errors, limit=5)
@@ -156,12 +160,26 @@ def test_write_files_the_draft_and_adds_an_ai_picture_next_to_the_source_photo(d
     # Real categories only, in the AI's order, main first
     assert gen.p24_categories == ["Funding", "Maryland News"]
     assert item.section == "funding"  # the AI read the story and moved it from News
-    # The outlet's photo stays the default; the AI picture is offered right after it
+    # The outlet's photo stays the default; the AI remake of that photo is offered right after it
     cands = gen.image_candidates
     assert gen.image_url == "https://a.test/photo.jpg" and cands[0]["provider"] == "source"
+    assert ai_images == ["https://a.test/photo.jpg"]  # the original photo was sent to the AI
+    assert cands[1]["ai_edited"] and cands[1]["based_on"] == "https://a.test/photo.jpg"
+    assert cands[1]["credit"].startswith("AI-edited image · based on a photo by")
+    assert cands[1]["safe"] is False  # still the outlet's photo underneath: rights must be confirmed
+    assert db.query(Upload).count() == 1
+
+
+def test_when_the_source_photo_cant_be_remade_a_picture_is_drawn(db, fake, stored_page, ai_images, monkeypatch):
+    def refuse(url):
+        raise image_edit.ImageEditError("The photo's website refused to send it (HTTP 403).")
+
+    monkeypatch.setattr(image_edit, "download", refuse)
+    item = _queued(db)
+    daily_desk.step_write(db, [], limit=5)
+    cands = db.get(GeneratedArticle, db.get(DeskItem, item.id).article_id).image_candidates
     assert cands[1]["ai_generated"] and cands[1]["credit"] == "AI-generated illustration"
     assert cands[1]["instruction"] == "A lab bench in Baltimore"
-    assert db.query(Upload).count() == 1
 
 
 def test_without_a_source_photo_the_ai_picture_is_chosen(db, fake, stored_page, ai_images):
