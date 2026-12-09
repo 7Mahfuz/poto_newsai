@@ -7,7 +7,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.models import Prompt
 from app.schemas import PromptIn, PromptOut
-from app.services import image_edit
+from app.services import image_edit, social_posts
 from app.services.llm.router import key_status
 from app.services.prompts_store import DEFAULT_PROMPTS, get_active, save_new_version
 
@@ -37,6 +37,14 @@ def reset_prompt(key: str, db: Session = Depends(get_db)):
     return save_new_version(db, key, DEFAULT_PROMPTS[key])
 
 
+@router.get("/apify")
+def apify_tokens():
+    """Ask Apify about each token in APIFY_TOKEN: working, refused (expired or revoked), used up (no credit left
+    this month) or unreachable, with this month's usage. The tokens themselves are never returned."""
+    statuses = social_posts.tokens_status()
+    return {"tokens": statuses, "summary": social_posts.summary(statuses)}
+
+
 @router.get("/config")
 def config_view():
     s = get_settings()
@@ -55,6 +63,7 @@ def config_view():
             "pexels": bool(s.pexels_api_key),
             "unsplash": bool(s.unsplash_access_key),
             "ai_image_edit": bool(s.cloudflare_pairs),
+            "apify": bool(s.apify_tokens),
             "youtube": bool(s.youtube_api_key),
             "newsletter": bool(s.newsletter_imap_host and s.newsletter_imap_user and s.newsletter_imap_password),
             "wikimedia": bool(s.bot_contact),
@@ -66,6 +75,7 @@ def config_view():
             "gemini": len(s.gemini_keys),
             "groq": len(s.groq_keys),
             "cloudflare": len(s.cloudflare_pairs),
+            "apify": len(s.apify_tokens),
         },
         "key_usage": {**key_status(), "cloudflare": image_edit.pool_status()},
         "pipeline": {

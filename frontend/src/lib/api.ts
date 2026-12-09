@@ -10,6 +10,11 @@ import type {
   DeskDay,
   DeskRefresh,
   RefreshMode,
+  SocialPlatform,
+  ApifySummary,
+  ApifyToken,
+  SocialRun,
+  SocialStatus,
   DeskItem,
   DeskSection,
   P24Category,
@@ -250,6 +255,9 @@ export const api = {
   deskRefresh: (body: { date_from: string; date_to: string; mode: RefreshMode }) =>
     request<DeskRefresh>('/api/desk/refresh', { method: 'POST', body: json(body) }),
   deskRefreshStatus: () => request<DeskRefresh | null>('/api/desk/refresh'),
+  socialPosts: (platforms: SocialPlatform[]) => request<SocialRun>('/api/desk/social', { method: 'POST', body: json({ platforms }) }),
+  socialStatus: () => request<SocialStatus>('/api/desk/social'),
+  apifyTokens: () => request<{ tokens: ApifyToken[]; summary: ApifySummary }>('/api/settings/apify'),
   deskSettings: () => request<{ free_sources: boolean }>('/api/desk/settings'),
   setDeskSettings: (free_sources: boolean) =>
     request<{ free_sources: boolean }>('/api/desk/settings', { method: 'PUT', body: json({ free_sources }) }),

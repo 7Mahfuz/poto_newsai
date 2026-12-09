@@ -6,6 +6,8 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DraftJobsPanel } from '../components/DraftJobs'
 import { RefreshNewsButton, RefreshStatus } from '../components/RefreshNews'
+import { SocialPostsButton, SocialStatusCard } from '../components/SocialPosts'
+import { SocialBadge } from '../components/SocialBadge'
 import { RunButton } from '../components/RunButton'
 import { Tip } from '../components/Tooltip'
 import { Button, Empty, Input, OriginalityMeter, PageHeader, SafeImg, Skeleton, StatusPill } from '../components/ui'
@@ -118,11 +120,12 @@ export function Queue() {
 
   return (
     <div>
-      <PageHeader eyebrow="Review queue" title={category ? `${category} drafts` : 'Drafts'} actions={<RefreshNewsButton from={from} to={to} rangeText={rangeText} />}>
+      <PageHeader eyebrow="Review queue" title={category ? `${category} drafts` : 'Drafts'} actions={<div className="flex flex-wrap gap-2"><SocialPostsButton /><RefreshNewsButton from={from} to={to} rangeText={rangeText} /></div>}>
         AI-written stories wait here until you approve them. Nothing is published automatically.
       </PageHeader>
 
       <RefreshStatus />
+      <SocialStatusCard />
       <DraftJobsPanel />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -377,6 +380,11 @@ function DraftCard({ a, i }: { a: ArticleCard; i: number }) {
             <div className="grid size-full place-items-center text-line"><topic.icon className="size-14" strokeWidth={1.25} /></div>
           )}
           <div className="absolute left-3 top-3"><StatusPill status={a.status} /></div>
+          {a.social_posts.length > 0 && (
+            <div className="absolute right-3 top-3 flex gap-1">
+              {[...new Set(a.social_posts.map((p) => p.platform))].map((p) => <SocialBadge key={p} platform={p} solid />)}
+            </div>
+          )}
         </div>
         <div className="flex flex-1 flex-col p-5">
           <span className="flex items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-[0.14em] text-accent">

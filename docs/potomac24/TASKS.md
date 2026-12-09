@@ -396,11 +396,43 @@ Code: `backend/app/services/scan_store.py`, `api/sources.py` (GET `/potomac24/sc
 Code: `daily_desk.run_refresh`, `api/desk.py`, `tests/test_refresh.py`; `frontend/src/components/RefreshNews.tsx`,
 `pages/Queue.tsx`.
 
+## 28. Review queue: Get social posts (LinkedIn and Facebook through Apify) (2026-12-09) 🔑
+
+- **Get social posts** (Review queue header, asks first) reads posts published **today** (Eastern) on the list's
+  LinkedIn pages (13; the Connectpreneur LinkedIn *group* is skipped, its posts aren't public) and Facebook
+  pages (8) through Apify store actors: `harvestapi~linkedin-company-posts` (`postedLimitDate`) and
+  `apify~facebook-posts-scraper` (`onlyPostsNewerThan`). The date filter runs at Apify, so only today's posts
+  are paid for; `maxTotalChargeUsd` (APIFY_MAX_CHARGE_USD, default $0.50) caps one run.
+- **One story, not two**: a post whose link, or whose opening matches the headline of an item the desk already
+  has (same organization, last 3 days), is added to that item as a source. Otherwise it becomes a desk item.
+- **Drafts** are written from the post's linked article (when readable) plus the post. LinkedIn's short links
+  (lnkd.in) are not followed: LinkedIn's robots.txt forbids automated access, and the app honours robots.txt.
+  Facebook's actor returns real link addresses. Short posts with no readable link wait on the Daily desk.
+- Posts already read are skipped, so pressing it again later in the day only picks up new posts. One run at a
+  time (`POST/GET /api/desk/social`); a strip shows progress, the result and this month's Apify usage.
+- **Where it came from**: drafts from a post carry a "LinkedIn post" / "Facebook post" / "Instagram post" chip
+  (brand-coloured mark) on the Review queue card and Daily desk card, the mark before the Daily desk row title, and on
+  the Review page a chip in the header that opens the original post, plus the mark on that source's card.
+- **Several tokens**: `APIFY_TOKEN` takes a comma-separated list. Each press asks Apify about every token first and
+  uses the one with the most credit left; a token refused (expired/revoked) or out of credit mid-run hands over to
+  the next. **Settings > Apify tokens** checks them live (`GET /api/settings/apify`): working / credit used up /
+  expired or revoked, account name, $ used of the month's limit and reset date. Tokens are never sent to the page.
+- **Choice per press**: LinkedIn on, Facebook off by default. Real run 2026-12-09: LinkedIn ~1.4¢ a press, Facebook
+  ~5.7¢ (its actor charges for every page, even with no posts today). Drafts from a post alone are short briefs
+  (writer note: nothing beyond the post's words); the first real draft without it had an invented quote.
+- Needs `APIFY_TOKEN` (one free account; Apify's terms forbid several). Without it the button explains why it's off.
+- Not yet run against the real Apify (no token): tested with faked Apify answers.
+- Scraping breaks LinkedIn's and Meta's terms even through Apify: the owner's decision.
+
+Code: `services/social_posts.py`, `daily_desk.write_item`, `api/desk.py`, `tests/test_social_posts.py`;
+`frontend/src/components/SocialPosts.tsx`, `pages/Queue.tsx`.
+
 ## Ideas for later
 - Mark the old published article as "superseded" when its update is published.
 - Quick edits on a selected paragraph only, not just the whole draft.
 - Move the source list into its own table if it grows past a few hundred organizations.
 
 ## Not possible without extra access
-- **LinkedIn**: requires a login and its terms forbid scraping. Needs LinkedIn's partner API.
-- **Facebook**: requires a login. Needs the Meta Graph API with page access.
+- **LinkedIn**: no official access to other organizations' pages (the API only serves pages you admin). Covered
+  on demand through Apify instead (#28).
+- **Facebook**: no official access without page admin rights in the Meta Graph API. Covered through Apify (#28).

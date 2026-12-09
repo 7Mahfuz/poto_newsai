@@ -96,7 +96,14 @@ export interface ArticleCard {
   fact_verdict: string | null
   source_names: string[]
   source_count: number
+  /** Sources that are social media posts (LinkedIn, Facebook, Instagram). */
+  social_posts: SocialPostLink[]
   created_at: string
+}
+
+export interface SocialPostLink {
+  platform: 'linkedin' | 'facebook' | 'instagram'
+  url: string
 }
 
 export interface ImageCandidate {
@@ -287,7 +294,7 @@ export interface KeyUsage {
 export interface AppConfig {
   models: Record<string, string>
   keys: Record<string, boolean>
-  key_counts: { gemini_web?: number; gemini: number; groq: number; cloudflare?: number }
+  key_counts: { gemini_web?: number; gemini: number; groq: number; cloudflare?: number; apify?: number }
   key_usage: Record<string, KeyUsage[]>
   pipeline: Record<string, number>
 }
@@ -767,6 +774,8 @@ export interface DeskItem {
   event_start: string | null
   found_at: string
   article: DeskArticle | null
+  /** The LinkedIn/Facebook posts behind this item (its own, and posts merged into it). */
+  social_posts: SocialPostLink[]
 }
 
 /** "new": only news without a draft; "full": also rewrite the days' drafts still in review. */
@@ -783,6 +792,51 @@ export interface DeskRefresh {
   finished_at: string | null
   error: string | null
   stats: { found?: number; new?: number; in_days?: number; removed?: number; kept?: number; writing?: number; left?: number; feed_errors?: number }
+}
+
+/** Review queue "Get social posts": today's LinkedIn and Facebook posts through Apify. */
+export type SocialPlatform = 'linkedin' | 'facebook'
+
+export interface SocialRun {
+  status: 'running' | 'done' | 'failed'
+  step: 'read' | 'write' | null
+  platforms?: SocialPlatform[]
+  pages: { linkedin?: number; facebook?: number }
+  started_at: string
+  finished_at: string | null
+  error: string | null
+  errors: string[]
+  stats: { posts?: number; new?: number; merged?: number; seen?: number; short?: number; writing?: number; left?: number }
+  usage: ApifySummary | null
+}
+
+/** One token in APIFY_TOKEN, as Apify reports it (the token itself is never sent). */
+export interface ApifyToken {
+  key: string
+  state: 'working' | 'refused' | 'used_up' | 'unreachable'
+  username: string | null
+  used_usd: number | null
+  limit_usd: number | null
+  resets_at: string | null
+  message: string | null
+}
+
+export interface ApifySummary {
+  total: number
+  working: number
+  refused: number
+  used_up: number
+  unreachable: number
+  used_usd: number | null
+  limit_usd: number | null
+  left_usd: number | null
+  resets_at: string | null
+}
+
+export interface SocialStatus {
+  configured: boolean
+  pages: { linkedin: number; facebook: number }
+  last: SocialRun | null
 }
 
 export interface DeskDay {

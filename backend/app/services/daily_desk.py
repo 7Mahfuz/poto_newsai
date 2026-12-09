@@ -256,17 +256,31 @@ def _event_text(item: DeskItem) -> str:
 
 
 def write_item(db: Session, item: DeskItem, cats: list[dict] | None = None, base_url: str | None = None) -> GeneratedArticle:
-    """Write, file and illustrate a draft for one item. Raises DeskSkip when there is nothing to write from."""
-    sources, skipped = store_picks(db, [_pick(item)])
-    if not sources and item.section == "events":
-        ev = _event_source(db, item)
-        sources = [ev] if ev else []
-    if not sources:
-        db.rollback()
-        reason = skipped[0].reason if skipped else "no readable text"
-        raise DeskSkip(f"Not written: {reason}.")
+    """Write, file and illustrate a draft for one item. Raises DeskSkip when there is nothing to write from.
+
+    An item made from a LinkedIn/Facebook post is written from its linked article and the post; posts merged
+    into a regular item (the same story) are added to its sources."""
+    from app.services import social_posts
+
+    if (item.extra or {}).get("post"):
+        try:
+            sources = social_posts.sources_for_post_item(db, item)
+        except DeskSkip:
+            db.rollback()
+            raise
+    else:
+        sources, skipped = store_picks(db, [_pick(item)])
+        if not sources and item.section == "events":
+            ev = _event_source(db, item)
+            sources = [ev] if ev else []
+        posts = social_posts.attached_sources(db, item)
+        if not sources and not any(len(p.text or "") >= social_posts.MIN_POST_TEXT for p in posts):
+            db.rollback()
+            reason = skipped[0].reason if skipped else "no readable text"
+            raise DeskSkip(f"Not written: {reason}.")
+        sources += posts
     db.commit()  # keep the stored page even if the AI fails, so a retry doesn't download it again
-    gen = generate_from_sources(db, sources)
+    gen = generate_from_sources(db, sources, style_note=social_posts.style_note(sources))
     if cats is None:
         cats, _ = p24_categories.load(db)
     file_article(db, gen, item, cats, base_url=base_url)

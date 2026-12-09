@@ -3,6 +3,7 @@ import { clsx } from 'clsx'
 import { Check, History, RotateCcw, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { ApifyTokensCard } from '../components/ApifyTokensCard'
 import { AppearanceCard } from '../components/AppearanceCard'
 import { FreeSourcesCard } from '../components/FreeSources'
 import { Tip } from '../components/Tooltip'
@@ -79,6 +80,7 @@ export function Settings() {
                   pexels: 'Pexels images',
                   unsplash: 'Unsplash images',
                   ai_image_edit: `AI pictures & remake · ${accountsLabel(config.data.key_counts.cloudflare ?? 0)} (Cloudflare)`,
+                  apify: `LinkedIn & Facebook posts · ${tokensLabel(config.data.key_counts.apify ?? 0)} (Apify)`,
                   youtube: 'YouTube channels (YOUTUBE_API_KEY)',
                   newsletter: 'Newsletter inbox (NEWSLETTER_IMAP_*)',
                   wikimedia: 'Wikimedia Commons (BOT_CONTACT)',
@@ -101,6 +103,7 @@ export function Settings() {
               uses <code className="font-mono">GEMINI_WEB_URL</code> / <code className="font-mono">GEMINI_WEB_KEY</code>; restart the API after changing its key.
             </p>
           </Card>
+          {config.data && <ApifyTokensCard count={config.data.key_counts.apify ?? 0} />}
           {config.data && Object.values(config.data.key_usage).some((k) => k.length > 0) && (
             <Card className="p-5">
               <Eyebrow>Key rotation</Eyebrow>
@@ -147,6 +150,10 @@ const PROVIDER_NAME: Record<string, string> = { gemini_web: 'Gemini web API', ge
 
 function accountsLabel(n: number) {
   return n === 0 ? 'no accounts' : n === 1 ? '1 account' : `${n} accounts`
+}
+
+function tokensLabel(n: number) {
+  return n === 1 ? '1 token' : `${n} tokens`
 }
 
 function keysLabel(n: number) {

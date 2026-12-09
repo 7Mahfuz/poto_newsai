@@ -13,6 +13,8 @@ import { Button, Card, Chip, Empty, Eyebrow, Input, PageHeader, SafeImg, Skeleto
 import { api } from '../lib/api'
 import { ago, host, plural } from '../lib/format'
 import type { DeskDay, DeskItem, DeskSection } from '../lib/types'
+import { SocialBadge, SocialMark } from '../components/SocialBadge'
+import { PLATFORM_LABEL } from '../lib/social'
 
 const SECTIONS: { key: DeskSection; label: string; icon: typeof Newspaper; help: string }[] = [
   { key: 'news', label: 'News', icon: Newspaper, help: 'Announcements, hires, partnerships and other news from the organizations on the list.' },
@@ -299,6 +301,11 @@ function DraftCard({ item, onChanged }: { item: DeskItem; onChanged: () => void 
     <Card className="flex flex-col overflow-hidden">
       <Link to={`/review/${a.id}`} className="relative block aspect-[16/9] bg-panel-2">
         <SafeImg src={a.image_url ?? undefined} alt="" className="size-full object-cover" />
+        {item.social_posts.length > 0 && (
+          <div className="absolute right-2 top-2 flex gap-1">
+            {[...new Set(item.social_posts.map((p) => p.platform))].map((p) => <SocialBadge key={p} platform={p} solid />)}
+          </div>
+        )}
         <div className="absolute left-2 top-2 flex gap-1.5">
           {a.has_source_image && (
             <span className="inline-flex items-center gap-1 rounded-md bg-canvas/85 px-1.5 py-0.5 text-[0.6875rem] text-muted">
@@ -352,7 +359,10 @@ function WaitingRow({ item, cronMinute }: { item: DeskItem; cronMinute: number }
     <li className="flex items-center gap-3 px-4 py-3">
       {item.status === 'writing' ? <LoaderCircle className="size-4 shrink-0 animate-spin text-accent" /> : <Clock className="size-4 shrink-0 text-faint" />}
       <div className="min-w-0 flex-1">
-        <a href={item.url} target="_blank" rel="noreferrer" className="block truncate text-sm font-medium hover:text-accent">{item.title}</a>
+        <a href={item.url} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-1.5 text-sm font-medium hover:text-accent">
+          <PostMarks item={item} />
+          <span className="truncate">{item.title}</span>
+        </a>
         <p className="truncate text-xs text-faint">
           {item.org_name} · {item.status === 'writing' ? 'The AI is writing the draft now (about a minute).' : `Written at the next check (:${String(cronMinute).padStart(2, '0')}).`}
           {item.status === 'queued' && item.attempts > 0 && item.error && ` Last try: ${item.error}`}
@@ -416,7 +426,10 @@ function ItemRow({ item, onChanged }: { item: DeskItem; onChanged: () => void })
   return (
     <li className="flex flex-wrap items-center gap-3 px-4 py-3">
       <div className="min-w-0 flex-1">
-        <a href={item.url} target="_blank" rel="noreferrer" className="block truncate text-sm font-medium hover:text-accent">{item.title}</a>
+        <a href={item.url} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-1.5 text-sm font-medium hover:text-accent">
+          <PostMarks item={item} />
+          <span className="truncate">{item.title}</span>
+        </a>
         <p className="truncate text-xs text-faint">
           {item.org_name} · {date} · <span className={clsx(item.status === 'failed' && 'text-danger')}>{REASON[item.status] ?? item.status}</span>
           {item.error && <> · {item.error}</>}
@@ -441,5 +454,16 @@ function ItemRow({ item, onChanged }: { item: DeskItem; onChanged: () => void })
         </>
       )}
     </li>
+  )
+}
+
+/** Marks before a desk row's title when it came from (or was joined by) a LinkedIn/Facebook post. */
+function PostMarks({ item }: { item: DeskItem }) {
+  const platforms = [...new Set(item.social_posts.map((p) => p.platform))]
+  if (!platforms.length) return null
+  return (
+    <span className="flex shrink-0 gap-0.5" title={`From a ${platforms.map((p) => PLATFORM_LABEL[p]).join(' and ')} post`}>
+      {platforms.map((p) => <SocialMark key={p} platform={p} />)}
+    </span>
   )
 }

@@ -27,6 +27,8 @@ import Markdown from 'react-markdown'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { SocialPackCard } from '../components/SocialPack'
+import { SocialBadge, SocialMark } from '../components/SocialBadge'
+import { platformOf, PLATFORM_LABEL } from '../lib/social'
 import { Tip } from '../components/Tooltip'
 import { Button, Card, Chip, Eyebrow, Field, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
 import { api } from '../lib/api'
@@ -124,6 +126,8 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
 
   // Each source gets an ink by its position; claims reference sources by raw-article id.
   const inks = useMemo(() => new Map(article.sources.map((s, i) => [s.id, inkFor(i)])), [article.sources])
+  // Sources that are social media posts: shown as "LinkedIn post" chips (linking to the post) in the header.
+  const postSources = article.sources.filter((s) => platformOf(s.url))
   const claimSources = hoverClaim !== null ? article.fact_map?.[hoverClaim]?.source_ids ?? [] : []
 
   const refresh = (data: ArticleDetail) => {
@@ -227,6 +231,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
           </Link>
         </Tip>
         <div className="flex items-center gap-3 font-mono text-[0.6875rem] text-faint">
+          {postSources.map((s) => <SocialBadge key={s.id} platform={platformOf(s.url)!} href={s.url} />)}
           <StatusPill status={article.status} />
           <span>written {ago(article.created_at)}</span>
           {article.model_used && <span className="hidden md:inline">· {article.model_used} · prompt v{article.prompt_version}</span>}
@@ -544,6 +549,7 @@ function SourceCard({
 }) {
   const [open, setOpen] = useState(false)
   const facts = source.facts?.facts ?? []
+  const platform = platformOf(source.url)
   return (
     <div
       onMouseEnter={() => onHover(source.id)}
@@ -553,7 +559,7 @@ function SourceCard({
     >
       <div className="p-4">
         <div className="flex items-center gap-2">
-          <span className="size-2.5 rounded-full" style={{ background: ink }} />
+          {platform ? <SocialMark platform={platform} /> : <span className="size-2.5 rounded-full" style={{ background: ink }} />}
           <span className="text-[0.8125rem] font-semibold" style={{ color: ink }}>{source.source.name}</span>
           <span className="ml-auto font-mono text-[0.625rem] text-faint">{ago(source.published_at ?? source.fetched_at)}</span>
         </div>
@@ -569,7 +575,7 @@ function SourceCard({
           <span>
             {isCard(source)
               ? source.author ? `card · ${source.author}` : 'Funding / Pitch card'
-              : isSubmitted(source) ? (source.author ? `transcript · ${source.author}` : 'submitted transcript') : host(source.url)}
+              : isSubmitted(source) ? (source.author ? `transcript · ${source.author}` : 'submitted transcript') : platform ? `${PLATFORM_LABEL[platform]} post` : host(source.url)}
           </span>
           {overlap && (
             <span className={clsx(overlap.overlap > threshold ? 'text-danger' : overlap.overlap > threshold / 2 ? 'text-accent' : 'text-success')}>

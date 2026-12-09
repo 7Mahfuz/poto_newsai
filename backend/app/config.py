@@ -60,6 +60,16 @@ class Settings(BaseSettings):
     # A new picture from a text description (the daily desk's AI image, and "Generate" in Review), same accounts.
     # FLUX.1 [schnell] costs about 50 neurons per 1024x576 picture, so ~190 a day on one free account.
     image_gen_model: str = "@cf/black-forest-labs/flux-1-schnell"
+    # Social posts on the Review queue ("Get social posts"): today's LinkedIn and Facebook posts from the
+    # Potomac24 list, read through Apify store actors (free plan: $5 of usage a month). Token: Apify Console >
+    # Settings > API & Integrations. Several tokens may be given, comma-separated: a run uses the one with the most
+    # credit left and moves on when one is refused or out of credit. Each run asks only for today's posts (Eastern time); maxTotalChargeUsd
+    # caps what one run may cost.
+    apify_token: str = ""
+    apify_linkedin_actor: str = "harvestapi~linkedin-company-posts"
+    apify_facebook_actor: str = "apify~facebook-posts-scraper"
+    apify_max_posts_per_page: int = 10
+    apify_max_charge_usd: float = 0.5
     # YouTube Data API v3 key (free quota): lets "youtube" sources read a channel's latest uploads.
     youtube_api_key: str = ""
     # Newsletter inbox (optional): a mailbox subscribed to organizations' newsletters and press lists.
@@ -140,6 +150,10 @@ class Settings(BaseSettings):
     @property
     def groq_keys(self) -> list[str]:
         return _split_keys(self.groq_api_key, self.groq_api_keys)
+
+    @property
+    def apify_tokens(self) -> list[str]:
+        return _split_keys(self.apify_token)
 
     @property
     def cloudflare_pairs(self) -> list[tuple[str, str]]:

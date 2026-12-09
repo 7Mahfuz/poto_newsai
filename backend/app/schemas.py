@@ -222,6 +222,8 @@ class ArticleCard(ORM):
     fact_verdict: str | None = None
     source_names: list[str] = []
     source_count: int = 0
+    # Sources that are LinkedIn/Facebook/Instagram posts: [{"platform": "linkedin", "url": ...}]
+    social_posts: list[dict] = []
     created_at: datetime
 
 

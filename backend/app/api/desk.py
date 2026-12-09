@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.models import DeskItem, GeneratedArticle, PipelineRun, as_utc
 from app.schemas import DraftJobOut
-from app.services import daily_desk, draft_jobs, image_edit, p24_categories
+from app.services import daily_desk, draft_jobs, image_edit, p24_categories, social_posts
 
 router = APIRouter(prefix="/api/desk", tags=["desk"], dependencies=[Depends(require_admin)])
 
@@ -63,6 +63,11 @@ def _item(d: DeskItem, a: GeneratedArticle | None) -> dict:
         "event_start": _iso(d.event_start),
         "found_at": _iso(d.found_at),
         "article": _article(a),
+        # The LinkedIn/Facebook posts behind this item: its own post, and posts merged into it (the same story).
+        "social_posts": social_posts.post_links(
+            ([d.url] if d.channel in social_posts.PLATFORMS else [])
+            + [n.get("url") for n in (d.extra or {}).get("social_posts") or [] if n.get("url")]
+        ),
     }
 
 
@@ -220,3 +225,38 @@ def start_refresh(body: RefreshIn, request: Request, db: Session = Depends(get_d
 def refresh_status(db: Session = Depends(get_db)):
     """The last refresh (null if none ran)."""
     return daily_desk.refresh_state(db)
+
+
+def _social_thread(base_url: str) -> None:
+    from app.db import SessionLocal
+
+    with SessionLocal() as db:
+        social_posts.run(db, base_url)
+
+
+@router.get("/social")
+def social_status(db: Session = Depends(get_db)):
+    """Whether "Get social posts" can run, how many pages it reads, and the last run (null if none)."""
+    return {
+        "configured": social_posts.configured(),
+        "pages": {p: len(v) for p, v in social_posts.pages(db).items()},
+        "last": social_posts.state(db),
+    }
+
+
+class SocialIn(BaseModel):
+    platforms: list[Literal["linkedin", "facebook"]] = ["linkedin", "facebook"]
+
+
+@router.post("/social", status_code=202)
+def start_social(request: Request, body: SocialIn | None = None, db: Session = Depends(get_db)):
+    """Read today's LinkedIn and Facebook posts from the list (Apify), then write drafts for the new ones.
+    Runs in the background: GET /api/desk/social shows its progress; the drafts show under Being written."""
+    try:
+        state = social_posts.begin(db, (body or SocialIn()).platforms)
+    except social_posts.SocialBusy as e:
+        raise HTTPException(409, str(e)) from e
+    except social_posts.SocialError as e:
+        raise HTTPException(422, str(e)) from e
+    threading.Thread(target=_social_thread, args=(_public_base(request),), daemon=True).start()
+    return state

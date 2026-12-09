@@ -26,7 +26,7 @@ from app.schemas import (
 )
 from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
-from app.services import daily_desk, editorial, image_edit, images, p24_categories, pdf_export, radar, social
+from app.services import daily_desk, editorial, image_edit, images, p24_categories, pdf_export, radar, social, social_posts
 from app.services.opportunity_story import is_card_source, regenerate_note, regenerate_prompt
 from app.services.writer import (
     fact_check,
@@ -44,6 +44,7 @@ def _card(a: GeneratedArticle) -> ArticleCard:
     card = ArticleCard.model_validate(a)
     names = sorted({s.source.name for s in a.sources})
     card.source_names, card.source_count = names, len(a.sources)
+    card.social_posts = social_posts.post_links(s.url for s in a.sources)
     card.fact_verdict = (a.fact_check or {}).get("verdict")
     return card
 
