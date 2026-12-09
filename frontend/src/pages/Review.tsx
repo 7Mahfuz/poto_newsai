@@ -235,8 +235,11 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
 
       {/* Wide screens: sources | proof | desk. Narrower: sources become a row above the proof. */}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[300px_minmax(0,1fr)_340px]">
-        {/* Sources, each in its own ink */}
+        {/* LEFT: the draft's image, then the sources, each in its own ink */}
         <aside className="lg:col-span-2 2xl:sticky 2xl:top-20 2xl:col-span-1 2xl:max-h-[calc(100vh-6rem)] 2xl:overflow-y-auto 2xl:pr-1">
+          <div className="mb-6 max-w-xl 2xl:max-w-none">
+            <ImagePicker article={article} onPick={(c) => save.mutate({ image_url: c.url, image_credit: creditOf(c) })} onUpdated={refresh} />
+          </div>
           <div className="mb-3 flex items-baseline justify-between">
             <Eyebrow>Sources · {article.sources.length}</Eyebrow>
             <span className="text-[0.6875rem] text-faint">hover a source or claim to trace it</span>
@@ -268,7 +271,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
             <HeroImage article={article} onConfirmRights={confirmRights} confirming={save.isPending} />
           ) : (
             <div className="flex items-center gap-2 border-b border-dashed border-line px-6 py-3 text-sm text-faint sm:px-10">
-              <ImageOff className="size-4" /> No image chosen yet. Pick one in the Image panel.
+              <ImageOff className="size-4" /> No image chosen yet. Pick one in the Image panel on the left.
             </div>
           )}
           <div className="px-6 py-8 sm:px-10">
@@ -361,6 +364,10 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
               <div className="flex items-baseline justify-between">
                 <Eyebrow>Provenance · where each claim came from</Eyebrow>
               </div>
+              <p className="mt-2 text-xs leading-relaxed text-faint">
+                The facts this draft states, each with coloured dots for the sources that back it (the colours match the source cards).
+                Hover a claim to light up its sources. A hollow red dot means no source backs that claim: check it before you approve.
+              </p>
               <ul className="mt-4 space-y-1">
                 {article.fact_map.map((c, i) => {
                   const lit = hoverClaim === i || (hoverSource !== null && c.source_ids.includes(hoverSource))
@@ -402,7 +409,6 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
             })
             if (ok) remove.mutate()
           }} />
-          <ImagePicker article={article} onPick={(c) => save.mutate({ image_url: c.url, image_credit: creditOf(c) })} onUpdated={refresh} />
           <Regenerate article={article} onDone={refresh} editing={editing} onReopen={() => decide('reopen')} />
           <AiTools
             article={article}

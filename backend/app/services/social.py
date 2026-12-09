@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 
 from app.models import GeneratedArticle
+from app.services import image_edit
 from app.services.llm.router import LLMError, get_router
 from app.services.prompts_store import get_active
 
@@ -91,6 +92,8 @@ def build(db: Session, article: GeneratedArticle, note: str | None = None) -> di
     pack["prompt_version"] = prompt.version
     pack["created_at"] = datetime.now(timezone.utc).isoformat()
     pack["edited"] = False
+    # The picture carries over to a new version; a first pack starts with the draft's own photo.
+    pack["image"] = (article.social_pack or {}).get("image") or original_picture(article)
     article.social_pack = pack
     db.commit()
     return pack
@@ -115,3 +118,60 @@ def save_edits(db: Session, article: GeneratedArticle, edits: dict) -> dict:
     article.social_pack = pack
     db.commit()
     return pack
+
+
+# ---- the pack's picture: the draft's original photo, or a new AI-made one ------------------------------------
+
+
+def original_picture(article: GeneratedArticle) -> dict | None:
+    if not article.image_url:
+        return None
+    return {"kind": "original", "url": article.image_url, "credit": article.image_credit or ""}
+
+
+def set_picture(db: Session, article: GeneratedArticle, kind: str, base_url: str | None = None) -> dict:
+    """Put the original photo or a new AI picture on the pack (slides, LinkedIn/X images, newsletter).
+
+    The AI picture is a fresh shot made from the draft's photo when there is one (same subject, new picture),
+    else drawn from the headline. It is also added to the draft's Image panel so it isn't lost."""
+    from app.services import daily_desk
+
+    pack = dict(article.social_pack or {})
+    if not pack:
+        raise ValueError("Make the social pack first.")
+    if kind == "original":
+        pic = original_picture(article)
+        if pic is None:
+            raise ValueError("This draft has no photo yet. Pick one in the Image panel, or choose AI-made.")
+    else:
+        if not image_edit.available():
+            raise image_edit.ImageEditError(
+                "AI pictures aren't set up on the server (add the free Cloudflare Workers AI account). "
+                "Use the original photo for now."
+            )
+        about = f"{article.headline}. {article.dek or ''}".strip()[:600]
+        cand = None
+        if article.image_url:
+            orig = next((c for c in article.image_candidates or [] if c.get("url") == article.image_url), None) or {
+                "url": article.image_url, "credit": article.image_credit or "", "safe": True,
+            }
+            try:
+                out = image_edit.recreate(daily_desk.photo_bytes(db, article.image_url), about)
+                cand = daily_desk.remake_candidate(db, orig, out, "Re-created for social media", base_url)
+            except image_edit.ImageEditError:
+                cand = None  # the photo couldn't be read or remade: draw one from the story instead
+        if cand is None:
+            cand = daily_desk.ai_image(db, about, base_url)
+        daily_desk.add_candidate(article, cand)
+        pic = {"kind": "ai", "url": cand["url"], "credit": cand["credit"]}
+    pack["image"] = pic
+    article.social_pack = pack
+    db.commit()
+    return pack
+
+
+def photo_allowed(article: GeneratedArticle, url: str) -> bool:
+    """Only pictures that belong to this draft are fetched for the browser (never an arbitrary address)."""
+    urls = {article.image_url, ((article.social_pack or {}).get("image") or {}).get("url")}
+    urls |= {c.get("url") for c in article.image_candidates or []}
+    return bool(url) and url in urls

@@ -117,7 +117,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   }
   if (res.status === 204) return undefined as T
   const type = res.headers.get('content-type') ?? ''
-  if (type.includes('application/pdf') || type.includes('officedocument')) return res.blob() as Promise<T>
+  if (type.includes('application/pdf') || type.includes('officedocument') || type.startsWith('image/')) return res.blob() as Promise<T>
   return (type.includes('application/json') ? res.json() : res.text()) as Promise<T>
 }
 

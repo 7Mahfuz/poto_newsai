@@ -149,3 +149,41 @@ def test_live_moments_survive_a_busy_ai(api, monkeypatch):
     r = api.post(f"/api/live/{ws['id']}/items/{item}/notes", json={"text": "A long enough note about a new accelerator program for founders."}).json()
     assert r["moments_error"] and "transcript is safe" in r["moments_error"]
     assert "accelerator" in r["text"]
+
+
+def test_social_pack_picture_original_or_ai(api, db, fake, monkeypatch):
+    from app.services import daily_desk, image_edit
+
+    photo = "https://news.example.com/photo.jpg"
+    a = GeneratedArticle(headline="TEDCO invests in Treseder AI", slug="t", body_md=BODY, status="draft", tags=["tedco"],
+                         image_url=photo, image_credit="Example News",
+                         image_candidates=[{"url": photo, "credit": "Example News", "provider": "source", "outlet": "Example News"}])
+    db.add(a)
+    db.commit()
+    pack = api.post(f"/api/articles/{a.id}/social", json={}).json()
+    assert pack["image"] == {"kind": "original", "url": photo, "credit": "Example News"}  # starts with the draft's photo
+
+    jpeg = b"\xff\xd8\xff" + b"0" * 50
+    monkeypatch.setattr(daily_desk, "photo_bytes", lambda db, url: jpeg)
+    monkeypatch.setattr(image_edit, "available", lambda: True)
+    monkeypatch.setattr(image_edit, "recreate", lambda data, about="": (jpeg, "image/jpeg"))
+    pack = api.post(f"/api/articles/{a.id}/social/image", json={"kind": "ai"}).json()
+    assert pack["image"]["kind"] == "ai" and "/api/uploads/" in pack["image"]["url"]
+    assert "Example News" in pack["image"]["credit"]  # a remake still credits the photo it came from
+    db.refresh(a)
+    assert any(c["url"] == pack["image"]["url"] for c in a.image_candidates)  # also in the Image panel
+    assert a.image_url == photo  # the draft's own picture is left alone
+
+    # A new version of the pack keeps the chosen picture.
+    assert api.post(f"/api/articles/{a.id}/social", json={}).json()["image"]["kind"] == "ai"
+
+    r = api.get(f"/api/articles/{a.id}/social/photo", params={"url": photo})
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    # Only the draft's own pictures are fetched, never any address.
+    assert api.get(f"/api/articles/{a.id}/social/photo", params={"url": "https://evil.example/x.jpg"}).status_code == 404
+
+    assert api.post(f"/api/articles/{a.id}/social/image", json={"kind": "original"}).json()["image"]["kind"] == "original"
+    a.image_url = None
+    db.commit()
+    r = api.post(f"/api/articles/{a.id}/social/image", json={"kind": "original"})
+    assert r.status_code == 409 and "Image panel" in r.json()["detail"]

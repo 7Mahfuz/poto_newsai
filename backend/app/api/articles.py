@@ -375,6 +375,37 @@ def make_social(article_id: int, body: SocialIn, db: Session = Depends(get_db)):
         raise HTTPException(503, str(e)) from e
 
 
+class SocialImageIn(BaseModel):
+    kind: str = Field(pattern="^(original|ai)$")
+
+
+@router.post("/{article_id}/social/image")
+def social_image(article_id: int, body: SocialImageIn, request: Request, db: Session = Depends(get_db)):
+    """Use the draft's original photo or a new AI-made picture on the social pack (AI: up to a minute)."""
+    a = _get(db, article_id)
+    try:
+        return social.set_picture(db, a, body.kind, _public_base(request))
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+    except image_edit.ImageEditError as e:
+        raise HTTPException(503 if not image_edit.available() else 502, str(e)) from e
+
+
+@router.get("/{article_id}/social/photo")
+def social_photo(article_id: int, url: str = Query(..., max_length=2000), db: Session = Depends(get_db)):
+    """The bytes of one of the draft's pictures, so the browser can draw it on slides and download the result
+    (a photo loaded straight from another website can't be saved from a canvas)."""
+    a = _get(db, article_id)
+    if not social.photo_allowed(a, url):
+        raise HTTPException(404, "That picture isn't part of this draft.")
+    try:
+        data = daily_desk.photo_bytes(db, url)
+    except image_edit.ImageEditError as e:
+        raise HTTPException(502, str(e)) from e
+    ctype = "image/png" if data[1:4] == b"PNG" else "image/webp" if data[8:12] == b"WEBP" else "image/jpeg"
+    return Response(content=data, media_type=ctype, headers={"Cache-Control": "private, max-age=3600"})
+
+
 @router.patch("/{article_id}/social")
 def edit_social(article_id: int, body: SocialPatch, db: Session = Depends(get_db)):
     a = _get(db, article_id)

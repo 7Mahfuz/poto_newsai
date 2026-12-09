@@ -290,7 +290,8 @@ def _ask_tags(db: Session, gen: GeneratedArticle, item: DeskItem, cats: list[dic
 def file_article(db: Session, gen: GeneratedArticle, item: DeskItem, cats: list[dict], base_url: str | None = None) -> None:
     """Categories and section from the AI, then an AI picture next to the outlet's photo."""
     tags = _ask_tags(db, gen, item, cats)
-    categories = p24_categories.normalize(tags.get("categories"), cats)
+    # The filing answer first; if it gave none, what the writer chose while writing.
+    categories = p24_categories.normalize(tags.get("categories"), cats) or p24_categories.normalize(gen.p24_categories, cats)
     section = item.section
     if not item.event_start:  # a dated event stays an event; otherwise the AI, who read the story, decides
         ai_section = tags.get("section") if tags.get("section") in SECTIONS else None

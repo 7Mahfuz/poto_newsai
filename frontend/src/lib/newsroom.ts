@@ -327,10 +327,21 @@ export interface SocialPack {
   model?: string
   created_at?: string
   edited?: boolean
+  /** The picture on the slides and share images: the draft's original photo or an AI-made one. */
+  image?: SocialImage | null
+}
+
+export interface SocialImage {
+  kind: 'original' | 'ai'
+  url: string
+  credit: string
 }
 
 export const socialApi = {
   get: (articleId: number) => request<SocialPack | null>(`/api/articles/${articleId}/social`),
   make: (articleId: number, note: string | null) => request<SocialPack>(`/api/articles/${articleId}/social`, { method: 'POST', body: json({ note }) }),
   save: (articleId: number, body: Partial<SocialPack>) => request<SocialPack>(`/api/articles/${articleId}/social`, { method: 'PATCH', body: json(body) }),
+  setImage: (articleId: number, kind: SocialImage['kind']) => request<SocialPack>(`/api/articles/${articleId}/social/image`, { method: 'POST', body: json({ kind }) }),
+  /** One of the draft's pictures as a file, so it can be drawn on a canvas and downloaded. */
+  photo: (articleId: number, url: string) => request<Blob>(`/api/articles/${articleId}/social/photo?url=${encodeURIComponent(url)}`),
 }

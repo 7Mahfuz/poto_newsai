@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import GeneratedArticle, GeneratedArticleSource, RawArticle, StoryCluster
-from app.services import images, originality
+from app.services import images, originality, p24_categories
 from app.services.categories import normalize_category
 from app.services.llm.router import LLMError, get_router
 from app.services.prompts_store import get_active
@@ -105,7 +105,33 @@ def _clean_article(data: dict, valid_ids: set[int]) -> dict:
         "category": normalize_category(data.get("category")),
         "tags": [str(t) for t in (data.get("tags") or [])][:8],
         "fact_map": fact_map,
+        "p24_categories": [str(c) for c in data.get("p24_categories") or [] if isinstance(c, str)][:6],
     }
+
+
+# Where a draft is filed on potomac24.com when the AI names no site category: from its general topic.
+_P24_FROM_TOPIC = {
+    "Business": "Business", "Technology": "Tech – AI", "Science": "Tech – AI",
+    "Health": "Health", "World": "Global News", "Entertainment": "Arts & Culture",
+}
+
+
+def _p24_instruction(cats: list[dict]) -> str:
+    return (
+        "\n\nPOTOMAC24 CATEGORIES (the sections of potomac24.com, sub-categories as \"Parent > Child\"):\n"
+        + p24_categories.prompt_list(cats)
+        + '\n\nAlso return "p24_categories": 1-3 names copied exactly from POTOMAC24 CATEGORIES, the main one first. '
+        'For a sub-category give only the part after ">", and prefer the most specific one that fits.'
+    )
+
+
+def file_on_site(article: dict, cats: list[dict]) -> list[str]:
+    """The potomac24.com categories for a draft: the AI's choice, else one from its general topic."""
+    chosen = p24_categories.normalize(article.get("p24_categories"), cats)
+    if chosen:
+        return chosen
+    fallback = _P24_FROM_TOPIC.get(article.get("category") or "", "Community News")
+    return p24_categories.normalize([fallback], cats) or p24_categories.normalize(["Community News"], cats)
 
 
 def write_article(
@@ -122,6 +148,9 @@ def write_article(
         user = f"PUBLISHED VERSION:\nHEADLINE: {previous.headline}\nDEK: {previous.dek or ''}\n\n{previous.body_md}\n\n" + user
     if style_note:
         user += f"\n\nEDITOR NOTE: {style_note}"
+    # The saved list (refreshed whenever the site is read), so writing a draft never waits on potomac24.com.
+    cats, _ = p24_categories.load(db, live=False)
+    user += _p24_instruction(cats)
     data, model = get_router().complete_json("writer", prompt.system, user)
     if not data.get("body_md"):
         raise LLMError("Writer returned no body")
@@ -267,6 +296,7 @@ def generate_from_sources(
     article, model, prompt_version = write_article(
         db, sources, style_note=style_note, prompt_key=writer_prompt, previous=previous
     )
+    site_categories = file_on_site(article, p24_categories.load(db, live=False)[0])
     source_texts = {a.id: a.text or "" for a in sources}
     score, detail = originality.check(article["body_md"], source_texts)
     if 1 - score > s.originality_max_overlap:
@@ -300,6 +330,8 @@ def generate_from_sources(
         fact_map=article["fact_map"],
         category=article["category"],
         tags=article["tags"],
+        # An editor's own filing survives a regenerate; a new draft takes the writer's.
+        p24_categories=(existing.p24_categories if existing is not None and existing.p24_categories else site_categories),
         image_url=chosen["url"] if chosen else None,
         image_credit=chosen["credit"] if chosen else None,
         image_candidates=candidates,
