@@ -130,6 +130,9 @@ class GeneratedArticle(Base):
     rating: Mapped[int | None] = mapped_column(Integer)  # +1 / -1 admin feedback
     # Social pack (LinkedIn post, X thread, newsletter blurb, Instagram cards) written from this article.
     social_pack: Mapped[dict | None] = mapped_column(JSON)
+    # Sections of potomac24.com the story belongs in (category names from the site, e.g. ["Maryland News",
+    # "Funding"]); the first is the main one. Set by the daily desk's AI, changed by the editor on Review.
+    p24_categories: Mapped[list | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -367,6 +370,34 @@ class InboxRecording(Base):
     recorded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DeskItem(Base):
+    """Daily desk: one item the hourly run found on the Potomac24 list (an organization's news, an event, a
+    funding announcement). Fresh items get a draft written automatically; the rest wait for an editor."""
+
+    __tablename__ = "desk_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    url: Mapped[str] = mapped_column(String(1500), unique=True)
+    title: Mapped[str] = mapped_column(String(800))
+    title_key: Mapped[str] = mapped_column(String(200), index=True)  # normalized title: catches repeats
+    summary: Mapped[str | None] = mapped_column(Text)
+    org_id: Mapped[str | None] = mapped_column(String(80))
+    org_name: Mapped[str] = mapped_column(String(300))
+    feed_url: Mapped[str | None] = mapped_column(String(1500))
+    channel: Mapped[str | None] = mapped_column(String(30))  # news | mentions | events | youtube ...
+    section: Mapped[str] = mapped_column(String(20), index=True)  # news | events | funding
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    event_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    image_url: Mapped[str | None] = mapped_column(String(1500))
+    extra: Mapped[dict | None] = mapped_column(JSON)  # event location, organizer, description
+    # queued (written next run) | writing | drafted | older (not auto-written) | skipped | failed | dismissed | duplicate
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text)
+    article_id: Mapped[int | None] = mapped_column(ForeignKey("generated_articles.id", ondelete="SET NULL"), index=True)
+    found_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class Signal(Base):

@@ -1,8 +1,9 @@
 """Copyright-safe image candidates for a generated article.
 
 Sources (in order): Pexels and Unsplash (free API keys, credit required) and Wikimedia Commons
-(no key, but BOT_CONTACT must be set per its robot policy; only freely-licensed files are kept). The outlets' own og:images are included only as
-"reference" candidates: the admin can look at them but should not publish them.
+(no key, but BOT_CONTACT must be set per its robot policy; only freely-licensed files are kept). The outlets' own
+photos are included too, credited to the outlet (safe=False): a new draft shows one by default, and the editor
+must confirm the newsroom has rights to it before approving (editorial.IMAGE_RIGHTS).
 """
 
 from __future__ import annotations
@@ -100,7 +101,30 @@ def any_provider() -> bool:
     return bool(s.pexels_api_key or s.unsplash_access_key or s.bot_contact)
 
 
-def find_candidates(queries: list[str], reference_images: list[str]) -> list[dict]:
+def source_candidate(url: str, outlet: str | None, link: str | None) -> dict:
+    """An outlet's own photo, credited to the outlet. Rights unknown until the editor confirms them."""
+    name = (outlet or "").strip() or _host(url)
+    return {
+        "url": url,
+        "thumb": url,
+        "credit": f"Photo: {name}"[:300],
+        "outlet": name,
+        "link": link or url,
+        "provider": "source",
+        "license": "Rights not confirmed",
+        "safe": False,
+    }
+
+
+def _host(url: str) -> str:
+    m = re.match(r"https?://(?:www\.)?([^/:?#]+)", url or "")
+    return m.group(1) if m else "the source outlet"
+
+
+def find_candidates(queries: list[str], reference_images: list) -> list[dict]:
+    """Free-licensed photos for `queries`, then the outlets' own photos.
+
+    `reference_images`: (image url, outlet name, article url) tuples, or bare image urls."""
     s = get_settings()
     found: list[dict] = []
     ua = f"NewsAI-Prototype/0.1 ({s.bot_contact}) httpx" if s.bot_contact else "NewsAI-Prototype/0.1 httpx"
@@ -124,17 +148,10 @@ def find_candidates(queries: list[str], reference_images: list[str]) -> list[dic
         if c["url"] and c["url"] not in seen:
             seen.add(c["url"])
             unique.append(c)
-    for url in reference_images[:4]:
+    unique = unique[:8]  # room left for the outlets' photos, which a new draft shows by default
+    for ref in reference_images[:4]:
+        url, outlet, link = (ref, None, None) if isinstance(ref, str) else ref
         if url and url not in seen:
-            unique.append(
-                {
-                    "url": url,
-                    "thumb": url,
-                    "credit": "Source outlet image (reference only, do not publish)",
-                    "link": url,
-                    "provider": "source",
-                    "license": "Copyrighted",
-                    "safe": False,
-                }
-            )
-    return unique[:12]
+            seen.add(url)
+            unique.append(source_candidate(url, outlet, link))
+    return unique

@@ -333,7 +333,7 @@ function RecentRuns({ runs }: { runs: Run[] }) {
                 <td className="px-5 py-2.5 font-mono text-ink">#{r.id} <span className="text-faint">{r.trigger}</span></td>
                 <td className="px-3 py-2.5">{ago(r.started_at)}</td>
                 <td className="px-3 py-2.5 font-mono">{duration(r.started_at, r.finished_at)}</td>
-                <td className="px-3 py-2.5 font-mono">{r.stats?.fetch?.new_articles ?? '—'}</td>
+                <td className="px-3 py-2.5 font-mono">{r.stats?.scan?.new ?? r.stats?.fetch?.new_articles ?? '—'}</td>
                 <td className="px-3 py-2.5 font-mono">{r.stats?.cluster?.new_clusters ?? '—'}</td>
                 <td className="px-3 py-2.5 font-mono">{r.stats?.generate?.generated ?? '—'}</td>
                 <td className="px-5 py-2.5 text-right"><RunStatus run={r} /></td>

@@ -302,7 +302,56 @@ Checks: 284 backend tests pass (17 new); `tsc`, `oxlint` and `vite build` are cl
 
 Code: `backend/app/services/radar.py`, `ecosystem.py`, `live.py`, `social.py`, `fetch/edgar.py`, `fetch/usaspending.py`; `frontend/src/pages/Radar.tsx`, `Ecosystem.tsx`, `LiveDesk.tsx`, `components/ForceGraph.tsx`, `components/SocialPack.tsx`, `lib/liveRecorder.ts`.
 
+## 24. Source photos, credits and AI image remake (2026-12-08)
+- A new draft shows the source outlet's own photo by default, credited by name ("Photo: The Banner", with a link to the story). The editor's own upload still comes first.
+- Review shows **Rights not confirmed** on that photo and asks "Do we have the right to publish this photo?" **We have rights** records who confirmed it. Without it, Approve and Publish list it as a warning to override.
+- Every image in the picker shows whose it is. A caution mark means another outlet's photo with rights not confirmed.
+- **Remake with AI**: describe a change ("remove the logo", "turn it into an illustration"). Uses free Cloudflare Workers AI (FLUX.2 klein 4B, about 80 edits a day, 5-60 seconds each). Needs `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`. The remake is saved with the uploads and keeps the original's credit. A remake of an outlet's photo still needs rights confirmed.
+- Not yet tried against the real Cloudflare API (no key set). The request follows Cloudflare's FLUX.2 multipart pattern (`prompt`, `input_image_0`, `width`, `height`); tested with mocks.
+
+Code: `backend/app/services/image_edit.py`, `images.py`, `editorial.py` (IMAGE_RIGHTS), `api/articles.py` (`/images/remake`); `frontend/src/pages/Review.tsx` (`HeroImage`, `ImagePicker`, `RemakeImage`).
+
 ---
+
+
+## 25. Daily desk: the Potomac24 list, written automatically every hour (2026-12-09) ✅ 👀
+
+The hourly check now reads only the **main Potomac24 list** (14 organizations with feeds, not the covered
+companies). The free public sources are **paused**: the Sources and Stories pages stay in the menu with a notice,
+and a switch in Settings ("Also read the free public sources") turns them back on. Every manual button stays.
+
+Each hour, for every new item on the list:
+1. It is sorted into **News, Events or Funding** (event date → Events; money words → Funding; the AI can move a
+   news item after reading it). The same headline from two feeds (own site + Bing mentions) is kept once.
+2. **Fresh items are written automatically**: news published in the last 36 hours, or an event in the next 60
+   days. Up to 6 drafts per run; the rest follow at the next run. Older or undated items are kept as
+   "Not written automatically" with a **Write draft** button.
+3. The draft is filed under **potomac24.com categories** (read live from the site; a saved copy and a built-in
+   snapshot are the fallback). Up to 3, the first is the main one.
+4. **Pictures:** the source's own photo stays the default (with the rights check), and an **AI picture**
+   (Cloudflare FLUX.1 schnell, free) is added next to it. If the source had no photo, the AI picture is used.
+
+New **Daily desk** page (sidebar, under Dashboard): day picker (today plus the last 14 days, or any date),
+News / Events / Funding tabs, groups Ready for review → Being written → Reviewed → Not written automatically,
+section dropdown on every item, dismiss / bring back, "Check now".
+
+Review page: **Filed under** category chips + dropdown; Image panel gains **Upload a photo** (with credit) and
+**New AI picture** (from a description); Remake with AI is unchanged.
+
+Checked: backend `pytest` 321 passed (18 new in `tests/test_daily_desk.py`), frontend `tsc`, `oxlint`, `vite build`
+clean. Real run on a scratch SQLite DB with the real list and keys: 142 items found, 32 queued, 97 older, 13
+duplicates; 2 drafts written with categories and an AI picture. Not yet viewed in a browser.
+
+**Before deploying:**
+- Migration `0010_daily_desk` (new `desk_items` table, `generated_articles.p24_categories`) runs on start.
+- GitHub → Settings → Secrets: add `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN` (or `CLOUDFLARE_ACCOUNTS`) so
+  the hourly Action can make AI pictures. Variables: `PUBLIC_API_URL=https://poto-newsai.onrender.com` (the AI
+  pictures the Action makes are served by the API).
+- Optional tuning (Action variables and Render): `DESK_MAX_DRAFTS_PER_RUN` (6), `DESK_LOOKBACK_HOURS` (36).
+- Storage: each AI picture is saved in the database at about 150-180 KB.
+
+Code: `backend/app/services/daily_desk.py`, `p24_categories.py`, `image_edit.generate`, `backend/app/api/desk.py`,
+`frontend/src/pages/DailyDesk.tsx`, `components/FreeSources.tsx`.
 
 ## Ideas for later
 - Mark the old published article as "superseded" when its update is published.

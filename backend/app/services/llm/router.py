@@ -112,6 +112,8 @@ ROUTES: dict[str, Route] = {
     "ecosystem_ask": Route(["gemini_web", "gemini", "groq"], "smart", 0.2),
     # Live moments must come back fast while the event is still going: Groq first.
     "live_moments": Route(["gemini_web", "groq", "gemini"], "fast", 0.1),
+    # Daily desk: file each automatic draft under potomac24.com categories and describe its AI picture.
+    "desk_tags": Route(["gemini_web", "groq", "gemini"], "fast", 0.2),
 }
 
 

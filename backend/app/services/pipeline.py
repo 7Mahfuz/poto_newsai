@@ -1,5 +1,8 @@
-"""The scheduled pipeline: fetch -> extract -> cluster -> generate. Progress is written to
-`pipeline_runs.current_step` so the dashboard can show a live stepper."""
+"""The scheduled pipeline. Progress is written to `pipeline_runs.current_step` so the dashboard can show a live stepper.
+
+Every run: scan -> write (the daily desk: the Potomac24 list, see services/daily_desk.py).
+Only when the free sources are switched on (Settings): then also fetch -> extract -> cluster -> generate over
+the feeds on the Sources page."""
 
 from __future__ import annotations
 
@@ -15,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import PipelineRun, RawArticle, Source, StoryCluster, as_utc
+from app.services import daily_desk
 from app.services.cluster import cluster_new_articles, mark_ready_clusters
 from app.services.extract import content_hash, fetch_and_extract
 from app.services.fetch.http import Blocked, client, reset_breakers
@@ -23,7 +27,9 @@ from app.services.llm.router import get_router
 from app.services.writer import generate_for_cluster
 
 log = logging.getLogger(__name__)
-STEPS = ["fetch", "extract", "cluster", "generate"]
+DESK_STEPS = ["scan", "write"]
+FREE_SOURCE_STEPS = ["fetch", "extract", "cluster", "generate"]
+STEPS = DESK_STEPS + FREE_SOURCE_STEPS
 MAX_EXTRACT_PER_RUN = 80
 MIN_SUMMARY_CHARS = 200
 STALE_RUN = timedelta(minutes=45)
@@ -199,10 +205,15 @@ def execute(run_id: int, *, force_fetch: bool = False) -> PipelineRun:
     stats: dict = {}
     reset_breakers()
     try:
-        for step in STEPS:
+        steps = DESK_STEPS + (FREE_SOURCE_STEPS if daily_desk.free_sources_enabled(db) else [])
+        for step in steps:
             run.current_step = step
             db.commit()
-            if step == "fetch":
+            if step == "scan":
+                stats["scan"] = daily_desk.step_scan(db, errors)
+            elif step == "write":
+                stats["write"] = daily_desk.step_write(db, errors, s.desk_max_drafts_per_run)
+            elif step == "fetch":
                 stats["fetch"] = step_fetch(db, errors, force=force_fetch)
             elif step == "extract":
                 stats["extract"] = step_extract(db, errors)

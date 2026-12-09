@@ -32,6 +32,12 @@ services:
         sync: false
       - key: UNSPLASH_ACCESS_KEY
         sync: false
+      - key: CLOUDFLARE_ACCOUNT_ID # AI image remake (free Workers AI)
+        sync: false
+      - key: CLOUDFLARE_API_TOKEN
+        sync: false
+      - key: CLOUDFLARE_ACCOUNTS # more accounts: account_id:token,account_id:token
+        sync: false
       - key: BOT_CONTACT
         sync: false
       - key: MAGAZINE_WP_BASE # optional: defaults to https://potomac24.com/wp-json/wp/v2
@@ -74,4 +80,10 @@ services:
       - key: SINGLE_SOURCE_AFTER_HOURS
         sync: false
       - key: ORIGINALITY_MAX_OVERLAP
+        sync: false
+      - key: DESK_MAX_DRAFTS_PER_RUN # Daily desk: drafts written per hourly run (default 6)
+        sync: false
+      - key: DESK_LOOKBACK_HOURS # how recent an item must be to be written automatically (default 36)
+        sync: false
+      - key: IMAGE_GEN_MODEL # AI picture model (default @cf/black-forest-labs/flux-1-schnell)
         sync: false

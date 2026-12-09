@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { BookOpenText, CalendarDays, HandCoins, Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, MessagesSquare, Mic, Network, Newspaper, Radar, Radio, Rss, ScrollText, Search, Settings, Trophy, X } from 'lucide-react'
+import { BookOpenText, CalendarDays, HandCoins, Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, MessagesSquare, Mic, Network, Newspaper, Radar, Radio, Rss, ScrollText, Search, Settings, Sunrise, Trophy, X } from 'lucide-react'
 import { Fragment, Suspense, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
@@ -16,12 +16,13 @@ import { Tip } from './Tooltip'
 
 const NAV: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true, desc: 'Editorial overview, pipeline status, and 24-hour intake.' },
+  { to: '/desk', label: 'Daily desk', icon: Sunrise, desc: 'Every hour: new stories from the Potomac24 list, written by the AI with pictures and categories, by section (News, Events, Funding) and day.' },
   { to: '/queue', label: 'Review queue', icon: Newspaper, badge: 'draft' as const, desc: 'AI-written drafts waiting for your review and sign-off.' },
   { to: '/stories', label: 'Stories', icon: Layers, desc: 'Multi-outlet story clusters and cross-source composition.' },
   { to: '/write', label: 'From transcript', icon: ScrollText, desc: 'Turn meeting transcripts and photos into a ready-to-review draft.' },
   { to: '/record', label: 'Record & transcribe', icon: Mic, live: true, desc: 'Record or upload audio, get a clean transcript, polish it with AI and save it.' },
   { to: '/workspace', label: 'Workspace', icon: MessagesSquare, desc: 'Chat with the AI per event or interview: attach documents and hours-long recordings, find speakers, pull quotes, write and revise the article. Includes the recordings inbox.' },
-  { to: '/sources', label: 'Sources', icon: Rss, end: true, desc: 'Manage followed feeds and scan public US news wires.' },
+  { to: '/sources', label: 'Sources', icon: Rss, end: true, desc: 'Free public news feeds. Paused in the hourly run unless switched on in Settings; you can still scan them here.' },
   { to: '/sources/potomac24', label: 'Potomac24 news', icon: ListChecks, desc: 'Scan Potomac24 organizations and inspect feed coverage.' },
   { to: '/radar', label: 'Scoop Radar', icon: Radar, section: 'intel', desc: 'Funding rounds (SEC Form D) and federal SBIR/STTR awards in the region, from public records, often before any press release. Write a brief in one click.' },
   { to: '/ecosystem', label: 'Ecosystem Map', icon: Network, section: 'intel', desc: "Who's who in the region's innovation scene: companies, founders, investors and programs, and how they connect. Ask it questions." },

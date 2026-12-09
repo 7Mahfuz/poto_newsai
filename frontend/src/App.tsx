@@ -8,6 +8,7 @@ import { Login } from './pages/Login'
 
 // Each page is its own chunk, so the first load only downloads the page being opened.
 const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })))
+const DailyDesk = lazy(() => import('./pages/DailyDesk').then((m) => ({ default: m.DailyDesk })))
 const Queue = lazy(() => import('./pages/Queue').then((m) => ({ default: m.Queue })))
 const Review = lazy(() => import('./pages/Review').then((m) => ({ default: m.Review })))
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })))
@@ -47,6 +48,7 @@ export default function App() {
         <Routes>
           <Route element={<Layout onLogout={logout} />}>
             <Route index element={<Dashboard />} />
+            <Route path="desk" element={<DailyDesk />} />
             <Route path="queue" element={<Queue />} />
             <Route path="review/:id" element={<Review />} />
             <Route path="stories" element={<Stories />} />

@@ -18,10 +18,11 @@ import {
   ShieldQuestion,
   ThumbsDown,
   ThumbsUp,
+  Upload,
   X,
 } from 'lucide-react'
 import { motion } from 'motion/react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -31,10 +32,11 @@ import { Button, Card, Chip, Eyebrow, Field, Input, OriginalityMeter, SafeImg, S
 import { api } from '../lib/api'
 import { CATEGORY_NAMES, categoryMeta } from '../lib/categories'
 import { useConfirm } from '../lib/confirm'
+import { prepareImage, toBase64 } from '../lib/files'
 import { ago, host, pct } from '../lib/format'
 import { alpha, inkFor } from '../lib/ink'
-import { DEFAULT_OVERLAP_THRESHOLD, reviewRisks } from '../lib/types'
-import type { ArticleDetail, HeadlineIdea, ImageCandidate, PolishAction, RawArticleDetail, ReviewAction, ReviewRisk } from '../lib/types'
+import { chosenImage, DEFAULT_OVERLAP_THRESHOLD, imageRightsUnconfirmed, reviewRisks } from '../lib/types'
+import type { ArticleDetail, ArticlePatch, HeadlineIdea, ImageCandidate, PolishAction, RawArticleDetail, ReviewAction, ReviewRisk } from '../lib/types'
 
 /** Parts of a transcript pasted on the From transcript page, or Funding / Pitch cards: no web page to link to. */
 const isSubmitted = (s: { url: string }) => s.url.startsWith('internal://')
@@ -75,7 +77,29 @@ const RISK_TEXT: Record<ReviewRisk, string> = {
   fact_check_failed: 'The fact check found claims that are unsupported or contradict the sources.',
   fact_check_stale: 'The text was edited after the fact check ran, so its result may no longer be accurate.',
   too_close_to_source: 'The wording is too close to one of the source articles.',
+  image_rights_unconfirmed: "The image is another outlet's photo (or an AI remake of one) and nobody has confirmed we have rights to publish it.",
 }
+
+const PROVIDER_LABEL: Record<string, string> = {
+  pexels: 'Pexels',
+  unsplash: 'Unsplash',
+  wikimedia: 'Wikimedia',
+  upload: 'Your upload',
+  ai_generated: 'AI picture',
+  listing: 'Organizer',
+  published: 'Published photo',
+}
+
+/** The credit line for a picture. Drafts written before outlet credits said "reference only": name the site. */
+const creditOf = (c: ImageCandidate) =>
+  c.provider === 'source' && (!c.credit || c.credit.startsWith('Source outlet image')) ? `Photo: ${host(c.link || c.url)}` : c.credit
+
+/** A few words for the thumbnail label: who the photo belongs to. */
+const shortCredit = (c: ImageCandidate) =>
+  c.ai_generated ? 'AI picture' : c.ai_edited ? 'AI-edited' : c.outlet || (c.provider === 'source' ? host(c.link || c.url) : PROVIDER_LABEL[c.provider] || c.credit)
+
+/** Whose photo it is, for sentences ("It belongs to …"). */
+const ownerOf = (c: ImageCandidate) => c.outlet || host(c.link || c.based_on || c.url)
 
 function ReviewDesk({ article }: { article: ArticleDetail }) {
   const qc = useQueryClient()
@@ -108,7 +132,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
   }
   // Small field changes (topic, image, rating, notes): stay in edit mode if the editor is in it.
   const save = useMutation({
-    mutationFn: (body: Partial<ArticleDetail>) => api.updateArticle(article.id, body),
+    mutationFn: (body: ArticlePatch) => api.updateArticle(article.id, body),
     onSuccess: (d) => {
       refresh(d)
       toast.success('Changes saved')
@@ -146,6 +170,25 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
     onError: (e: Error) => toast.error("Status didn't change", { description: e.message }),
   })
   const confirm = useConfirm()
+  const confirmRights = async () => {
+    const c = chosenImage(article)
+    if (!c) return
+    const ok = await confirm({
+      title: 'Confirm we may publish this image?',
+      body: (
+        <>
+          <p>
+            {c.ai_edited ? `This AI-edited image is based on a photo by ${ownerOf(c)}.` : `This photo belongs to ${ownerOf(c)}.`} Confirm only if
+            Potomac24 has permission or a licence to publish it (for example a wire subscription or the owner's OK).
+          </p>
+          <p>It will be published with the credit “{article.image_credit || creditOf(c)}”, and your name is recorded with the confirmation.</p>
+        </>
+      ),
+      confirmLabel: 'Yes, we have rights',
+      cancelLabel: 'Not sure',
+    })
+    if (ok) save.mutate({ image_rights_confirmed: true })
+  }
   const decide = async (action: ReviewAction) => {
     const risks = action === 'approve' || action === 'publish' ? reviewRisks(article) : []
     if (!risks.length) return review.mutate({ action })
@@ -222,10 +265,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
           className="min-w-0 overflow-hidden rounded-2xl border border-line-soft bg-proof"
         >
           {article.image_url ? (
-            <figure>
-              <SafeImg src={article.image_url} alt="" className="aspect-[16/8] w-full object-cover" />
-              <figcaption className="border-b border-line-soft px-6 py-2 font-mono text-[0.6875rem] text-faint sm:px-10">{article.image_credit}</figcaption>
-            </figure>
+            <HeroImage article={article} onConfirmRights={confirmRights} confirming={save.isPending} />
           ) : (
             <div className="flex items-center gap-2 border-b border-dashed border-line px-6 py-3 text-sm text-faint sm:px-10">
               <ImageOff className="size-4" /> No image chosen yet. Pick one in the Image panel.
@@ -272,6 +312,8 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
                 </div>
               )}
             </div>
+
+            <P24CategoryPicker value={article.p24_categories ?? []} saving={save.isPending} onChange={(p24_categories) => save.mutate({ p24_categories })} />
 
             {editing ? (
               <div className="mt-4 space-y-4">
@@ -386,7 +428,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
               <div className="mt-4 flex flex-wrap gap-1.5">{article.tags.map((t) => <Chip key={t}>#{t}</Chip>)}</div>
             )}
           </Card>
-          <ImagePicker article={article} onPick={(c) => save.mutate({ image_url: c.url, image_credit: c.credit })} onUpdated={refresh} />
+          <ImagePicker article={article} onPick={(c) => save.mutate({ image_url: c.url, image_credit: creditOf(c) })} onUpdated={refresh} />
           <Feedback article={article} onSave={(body) => save.mutate(body)} />
         </aside>
       </div>
@@ -413,6 +455,67 @@ function TopicPicker({ value, onChange }: { value: string; onChange: (v: string)
         </select>
       </label>
     </Tip>
+  )
+}
+
+/** The potomac24.com categories the story will be filed under: chips to remove, a dropdown to add (max 3). */
+function P24CategoryPicker({ value, saving, onChange }: { value: string[]; saving: boolean; onChange: (v: string[]) => void }) {
+  const cats = useQuery({ queryKey: ['p24-categories'], queryFn: api.p24Categories, staleTime: 10 * 60_000 })
+  const list = cats.data?.categories ?? []
+  const parents = [...new Set(list.map((c) => c.parent ?? c.name))]
+  const full = value.length >= 3
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+      <Tip tip={{ title: 'potomac24.com categories', description: 'Where the story is filed on the site. The first is the main section. Up to three.' }}>
+        <span className="mr-1 font-mono text-[0.6875rem] uppercase tracking-[0.14em] text-faint">Filed under</span>
+      </Tip>
+      {value.length === 0 && <span className="text-xs text-faint">No category yet</span>}
+      {value.map((c, i) => (
+        <span key={c} className={clsx('inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs', i === 0 ? 'bg-accent/15 text-accent' : 'bg-panel-2 text-muted')}>
+          {c}
+          <button
+            aria-label={`Remove ${c}`}
+            disabled={saving}
+            onClick={() => onChange(value.filter((x) => x !== c))}
+            className="rounded p-0.5 hover:bg-canvas/60 disabled:opacity-50"
+          >
+            <X className="size-3" />
+          </button>
+        </span>
+      ))}
+      <Tip
+        tip={{
+          title: 'Add a category',
+          description: full ? 'Up to three categories. Remove one to add another.' : cats.isError ? "The list didn't load. Reload the page to try again." : 'Pick a potomac24.com category.',
+        }}
+      >
+        <label className={clsx('relative inline-flex items-center gap-1 rounded-md border border-dashed border-line px-2 py-0.5 text-xs text-muted', !full && 'cursor-pointer hover:border-faint hover:text-ink', full && 'opacity-50')}>
+          + Add <ChevronDown className="size-3" />
+          <select
+            aria-label="Add a potomac24.com category"
+            value=""
+            disabled={full || saving || list.length === 0}
+            onChange={(e) => e.target.value && onChange([...value, e.target.value])}
+            className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
+          >
+            <option value="">Choose a category…</option>
+            {parents.map((p) => {
+              const kids = list.filter((c) => c.parent === p)
+              const top = list.find((c) => c.name === p && !c.parent)
+              return (
+                <optgroup key={p} label={p}>
+                  {top && <option value={top.name} disabled={value.includes(top.name)}>{top.name}</option>}
+                  {kids.map((c) => <option key={c.id} value={c.name} disabled={value.includes(c.name)}>{c.name}</option>)}
+                </optgroup>
+              )
+            })}
+          </select>
+        </label>
+      </Tip>
+      {cats.data?.origin === 'snapshot' && (
+        <span className="text-[0.6875rem] text-faint">(built-in list: potomac24.com couldn't be reached)</span>
+      )}
+    </div>
   )
 }
 
@@ -604,7 +707,8 @@ function Decision({
         risks.length > 0 && (article.status === 'draft' || article.status === 'approved') && (
           <p className="mt-2 flex items-start gap-1.5 text-xs text-accent">
             <ShieldAlert className="mt-px size-3.5 shrink-0" />
-            {risks.length === 1 ? '1 open warning' : `${risks.length} open warnings`} in Checks. You will be asked to confirm.
+            {risks.length === 1 ? '1 open warning' : `${risks.length} open warnings`}
+            {risks.includes('image_rights_unconfirmed') ? ' (see the image and Checks)' : ' in Checks'}. You will be asked to confirm.
           </p>
         )
       )}
@@ -990,9 +1094,79 @@ function Checks({
   )
 }
 
+/** The article's main image with its credit, and a rights question while it is someone else's unconfirmed photo. */
+function HeroImage({ article, onConfirmRights, confirming }: { article: ArticleDetail; onConfirmRights: () => void; confirming: boolean }) {
+  const c = chosenImage(article)
+  const unconfirmed = imageRightsUnconfirmed(article)
+  const credit = article.image_credit || (c ? creditOf(c) : '')
+  return (
+    <figure>
+      <div className="relative">
+        <SafeImg src={article.image_url ?? undefined} alt="" className="aspect-[16/8] w-full object-cover" />
+        {unconfirmed && (
+          <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-canvas/90 px-2.5 py-1 font-mono text-[0.625rem] uppercase tracking-wide text-accent shadow-sm">
+            <ShieldAlert className="size-3.5" /> Rights not confirmed
+          </span>
+        )}
+        {c?.ai_edited && (
+          <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-canvas/90 px-2.5 py-1 font-mono text-[0.625rem] uppercase tracking-wide text-ink shadow-sm">
+            <Sparkles className="size-3.5 text-accent" /> AI-edited
+          </span>
+        )}
+      </div>
+      <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line-soft px-6 py-2 font-mono text-[0.6875rem] text-faint sm:px-10">
+        <span>{credit || 'No credit line'}</span>
+        {c?.link && (
+          <a href={c.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 hover:text-ink">
+            source <ExternalLink className="size-3" />
+          </a>
+        )}
+        {c && !c.safe && c.rights_confirmed && (
+          <span className="inline-flex items-center gap-1 text-success">
+            <ShieldCheck className="size-3.5" /> rights confirmed{c.rights_confirmed_by ? ` by ${c.rights_confirmed_by}` : ''}
+          </span>
+        )}
+      </figcaption>
+      {unconfirmed && c && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft bg-accent/10 px-6 py-3 sm:px-10">
+          <div className="flex min-w-0 flex-1 gap-2">
+            <ShieldAlert className="mt-0.5 size-4 shrink-0 text-accent" />
+            <div className="min-w-[14rem]">
+              <p className="text-sm font-medium">Do we have the right to publish this {c.ai_edited ? 'image' : 'photo'}?</p>
+              <p className="mt-0.5 text-xs text-muted">
+                {c.ai_edited ? `It's an AI remake of a photo by ${ownerOf(c)}, so it is still based on their work.` : `It belongs to ${ownerOf(c)}.`} Use it only
+                with their permission or a licence. Otherwise pick a free image in the Image panel.
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              tip={{ title: 'Choose another image', description: 'Jump to the Image panel to pick a free photo or remake this one.' }}
+              onClick={() => document.getElementById('image-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+            >
+              Choose another
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              loading={confirming}
+              tip={{ title: 'Confirm rights', description: 'Record that Potomac24 may publish this image. Your name is saved with it.' }}
+              icon={<ShieldCheck className="size-4" />}
+              onClick={onConfirmRights}
+            >
+              We have rights
+            </Button>
+          </div>
+        </div>
+      )}
+    </figure>
+  )
+}
+
 function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; onPick: (c: ImageCandidate) => void; onUpdated: (d: ArticleDetail) => void }) {
   const candidates = article.image_candidates ?? []
-  const confirm = useConfirm()
   const [query, setQuery] = useState('')
   const search = useMutation({
     mutationFn: (q: string) => api.searchImages(article.id, q),
@@ -1007,7 +1181,8 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
   })
   const q = query.trim()
   return (
-    <Card className="p-5">
+    <Card className="scroll-mt-24 p-5">
+      <div id="image-panel" />
       <Eyebrow>Image</Eyebrow>
       <form
         className="mt-3 flex gap-2"
@@ -1044,47 +1219,253 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
           <div className="mt-3 grid grid-cols-3 gap-2">
             {candidates.map((c) => {
               const active = c.url === article.image_url
+              const caution = !c.safe && !c.rights_confirmed
               return (
                 <Tip
                   key={c.url}
                   tip={{
-                    title: c.credit || 'Candidate photo',
-                    description: [c.license, !c.safe ? 'Reference only — check rights before publishing.' : 'Free-licensed image. Click to select.'].filter(Boolean).join(' · '),
+                    title: creditOf(c) || 'Candidate photo',
+                    description: [
+                      c.ai_edited && c.instruction ? `AI remake: “${c.instruction}”` : null,
+                      c.ai_generated && c.instruction ? `AI picture of: “${c.instruction}”` : null,
+                      caution
+                        ? `${ownerOf(c)}'s photo: rights not confirmed. You can use it, but confirm rights before approving.`
+                        : !c.safe
+                          ? 'Rights confirmed. Click to select.'
+                          : `${c.license ? `${c.license}. ` : ''}Free to use with this credit. Click to select.`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · '),
                   }}
                 >
                   <button
-                    onClick={async () => {
-                      if (!c.safe) {
-                        const ok = await confirm({
-                          tone: 'danger',
-                          title: "Use the outlet's own photo?",
-                          body: (
-                            <>
-                              <p>This image comes from {host(c.url)} and is most likely copyrighted. Publishing it without a licence can lead to takedown or damages claims.</p>
-                              <p>Only use it if your newsroom has rights to it (for example, a wire subscription).</p>
-                            </>
-                          ),
-                          confirmLabel: 'I have rights, use it',
-                          cancelLabel: 'Pick another image',
-                        })
-                        if (!ok) return
-                      }
-                      onPick(c)
-                    }}
+                    onClick={() => onPick(c)}
+                    aria-label={`Use image: ${creditOf(c)}`}
                     className={clsx('group relative aspect-square overflow-hidden rounded-lg border-2 transition-all', active ? 'border-accent' : 'border-transparent hover:border-line')}
                   >
-                    <SafeImg src={c.thumb ?? c.url} alt="" loading="lazy" className={clsx('size-full object-cover', !c.safe && 'opacity-50 grayscale')} />
-                    {!c.safe && <span className="absolute inset-x-0 bottom-0 bg-canvas/85 py-0.5 text-center font-mono text-[0.5625rem] uppercase text-danger">reference</span>}
+                    <SafeImg src={c.thumb ?? c.url} alt="" loading="lazy" className="size-full object-cover" />
+                    {caution && (
+                      <span className="absolute left-1 top-1 grid size-5 place-items-center rounded-full bg-canvas/90 text-accent" aria-label="Rights not confirmed">
+                        <ShieldAlert className="size-3" />
+                      </span>
+                    )}
+                    <span className="absolute inset-x-0 bottom-0 truncate bg-canvas/85 px-1 py-0.5 text-center font-mono text-[0.5625rem] text-muted">
+                      {shortCredit(c)}
+                    </span>
                     {active && <span className="absolute right-1 top-1 grid size-5 place-items-center rounded-full bg-accent text-on-accent"><Check className="size-3" /></span>}
                   </button>
                 </Tip>
               )
             })}
           </div>
-          <p className="mt-2 text-[0.6875rem] text-faint">Free-licensed images first. Faded ones are the outlets' own photos, shown for reference only.</p>
+          <p className="mt-2 text-[0.6875rem] text-faint">
+            Each image shows whose it is. <ShieldAlert className="inline size-3 text-accent" /> = another outlet's photo: rights must be confirmed before approving.
+          </p>
         </>
       )}
+      <UploadImage article={article} onUpdated={onUpdated} />
+      <GenerateImage article={article} onUpdated={onUpdated} />
+      <RemakeImage article={article} onUpdated={onUpdated} />
     </Card>
+  )
+}
+
+/** Upload the newsroom's own photo: it goes first in the list and becomes the article image. */
+function UploadImage({ article, onUpdated }: { article: ArticleDetail; onUpdated: (d: ArticleDetail) => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  const [credit, setCredit] = useState('')
+  const upload = useMutation({
+    mutationFn: async (file: File) => {
+      if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) throw new Error('Choose a JPEG, PNG, WebP or GIF picture.')
+      const blob = await prepareImage(file)
+      const up = await api.uploadImage(file.name, await toBase64(blob))
+      return api.useUploadedImage(article.id, up.id, credit.trim() || undefined)
+    },
+    onSuccess: (d) => {
+      onUpdated(d)
+      setCredit('')
+      toast.success('Photo uploaded', { description: 'It is now the article image. Click another thumbnail to switch back.' })
+    },
+    onError: (e: Error) => toast.error("The photo wasn't uploaded", { description: e.message }),
+  })
+  return (
+    <div className="mt-4 border-t border-line-soft pt-4">
+      <p className="flex items-center gap-1.5 text-sm font-medium">
+        <Upload className="size-4 text-accent" /> Upload a photo
+      </p>
+      <p className="mt-1 text-xs text-muted">Your own picture, or one the organization sent you. Add who took it.</p>
+      <div className="mt-2 flex gap-2">
+        <Input
+          value={credit}
+          onChange={(e) => setCredit(e.target.value)}
+          placeholder="Credit, e.g. Photo: TEDCO"
+          aria-label="Photo credit"
+          maxLength={300}
+          className="h-9"
+        />
+        <input
+          ref={input}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            e.target.value = ''
+            if (f) upload.mutate(f)
+          }}
+        />
+        <Button
+          size="sm"
+          className="h-9"
+          loading={upload.isPending}
+          icon={<Upload className="size-4" />}
+          onClick={() => input.current?.click()}
+          tip={{ title: 'Choose a photo', description: 'JPEG, PNG, WebP or GIF. Large phone photos are shrunk first.' }}
+        >
+          {upload.isPending ? 'Uploading…' : 'Choose'}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/** A brand-new AI picture from the editor's description (free Cloudflare Workers AI on the server). */
+function GenerateImage({ article, onUpdated }: { article: ArticleDetail; onUpdated: (d: ArticleDetail) => void }) {
+  const config = useQuery({ queryKey: ['config'], queryFn: api.config, staleTime: 5 * 60_000 })
+  const lastAi = (article.image_candidates ?? []).find((c) => c.ai_generated)
+  const [description, setDescription] = useState('')
+  const text = description.trim()
+  const generate = useMutation({
+    mutationFn: () => api.generateImage(article.id, text),
+    onSuccess: (d) => {
+      onUpdated(d)
+      toast.success('New AI picture ready', { description: 'It is now the article image. Click another thumbnail to switch back.' })
+    },
+    onError: (e: Error) => toast.error("The picture wasn't made", { description: e.message }),
+  })
+  const notSetUp = config.data && !config.data.keys.ai_image_edit
+  const disabledReason = notSetUp
+    ? 'AI pictures are not set up. Add a free Cloudflare Workers AI account (CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN, or CLOUDFLARE_ACCOUNTS) on the server.'
+    : text.length < 3
+      ? 'Describe the picture first, for example "a startup lab bench in Baltimore at dusk".'
+      : undefined
+  return (
+    <div className="mt-4 border-t border-line-soft pt-4">
+      <p className="flex items-center gap-1.5 text-sm font-medium">
+        <Sparkles className="size-4 text-accent" /> New AI picture
+      </p>
+      <p className="mt-1 text-xs text-muted">
+        Describe a scene: a place, setting or objects. Not real people or logos. Takes 5 to 30 seconds.
+      </p>
+      <Textarea
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+        rows={2}
+        maxLength={600}
+        disabled={generate.isPending}
+        placeholder={lastAi?.instruction ? `Last one: ${lastAi.instruction}` : 'e.g. A modern biotech lab in Baltimore, morning light'}
+        aria-label="Describe the picture"
+        className="mt-2 text-sm"
+      />
+      {lastAi?.instruction && !text && (
+        <button
+          type="button"
+          onClick={() => setDescription(lastAi.instruction!)}
+          className="mt-1 text-[0.6875rem] text-accent hover:underline"
+        >
+          Start from the last description
+        </button>
+      )}
+      <Button
+        className="mt-2 w-full"
+        size="sm"
+        variant="primary"
+        loading={generate.isPending}
+        disabled={Boolean(disabledReason)}
+        disabledReason={disabledReason}
+        tip={{ title: 'Make a new AI picture', description: 'A free AI model draws a new picture from your description. It is credited as an AI-generated illustration.', effect: 'ai' }}
+        icon={<Sparkles className="size-4" />}
+        onClick={() => generate.mutate()}
+      >
+        {generate.isPending ? 'Making the picture…' : 'Make picture'}
+      </Button>
+    </div>
+  )
+}
+
+const REMAKE_IDEAS = ['Turn it into an editorial illustration', 'Remove all text and logos', 'Make it a dusk scene with warm light']
+
+/** Remake the selected image with AI (free Cloudflare Workers AI on the server). */
+function RemakeImage({ article, onUpdated }: { article: ArticleDetail; onUpdated: (d: ArticleDetail) => void }) {
+  const config = useQuery({ queryKey: ['config'], queryFn: api.config, staleTime: 5 * 60_000 })
+  const [instruction, setInstruction] = useState('')
+  const current = chosenImage(article)
+  const text = instruction.trim()
+  const remake = useMutation({
+    mutationFn: () => api.remakeImage(article.id, current!.url, text),
+    onSuccess: (d) => {
+      onUpdated(d)
+      setInstruction('')
+      toast.success('New image ready', { description: 'It is now the article image. Click another thumbnail to switch back.' })
+    },
+    onError: (e: Error) => toast.error("The image wasn't remade", { description: e.message }),
+  })
+  const notSetUp = config.data && !config.data.keys.ai_image_edit
+  const disabledReason = !current
+    ? 'Pick an image above first: the remake starts from it.'
+    : notSetUp
+      ? 'AI remake is not set up. Add a free Cloudflare Workers AI account (CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN, or CLOUDFLARE_ACCOUNTS) on the server.'
+      : text.length < 3
+        ? 'Describe the change first, for example "make it a dusk scene".'
+        : undefined
+  return (
+    <div className="mt-4 border-t border-line-soft pt-4">
+      <p className="flex items-center gap-1.5 text-sm font-medium">
+        <Sparkles className="size-4 text-accent" /> Remake with AI
+      </p>
+      <p className="mt-1 text-xs text-muted">Starts from the selected image. Say what to change. It can take up to a minute.</p>
+      <Textarea
+        value={instruction}
+        onChange={(e) => setInstruction(e.target.value)}
+        rows={2}
+        maxLength={400}
+        disabled={remake.isPending}
+        placeholder="e.g. Make it a wide shot at dusk; remove the logo on the podium"
+        aria-label="What should the AI change?"
+        className="mt-2 text-sm"
+      />
+      <div className="mt-2 flex flex-wrap gap-1">
+        {REMAKE_IDEAS.map((idea) => (
+          <button
+            key={idea}
+            type="button"
+            disabled={remake.isPending}
+            onClick={() => setInstruction(idea)}
+            className="rounded-md bg-panel-2 px-2 py-0.5 text-[0.6875rem] text-muted transition-colors hover:text-ink disabled:opacity-50"
+          >
+            {idea}
+          </button>
+        ))}
+      </div>
+      <Button
+        className="mt-3 w-full"
+        size="sm"
+        variant="primary"
+        loading={remake.isPending}
+        disabled={Boolean(disabledReason)}
+        disabledReason={disabledReason}
+        tip={{ title: 'Remake the selected image', description: 'A free AI model edits the picture as you describe. The original stays in the list.', effect: 'ai' }}
+        icon={<Sparkles className="size-4" />}
+        onClick={() => remake.mutate()}
+      >
+        {remake.isPending ? 'Remaking, up to a minute…' : 'Remake image'}
+      </Button>
+      {current && !current.safe && (
+        <p className="mt-2 text-[0.6875rem] text-faint">
+          A remake of {ownerOf(current)}'s photo is still based on their photo: it keeps their credit and the rights check.
+        </p>
+      )}
+    </div>
   )
 }
 

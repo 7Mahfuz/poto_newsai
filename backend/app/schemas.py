@@ -213,6 +213,7 @@ class ArticleCard(ORM):
     category: str
     tags: list | None
     image_url: str | None
+    p24_categories: list | None = None
     status: str
     originality_score: float | None
     fact_verdict: str | None = None
@@ -236,6 +237,7 @@ class ArticleDetail(ORM):
     image_url: str | None
     image_credit: str | None
     image_candidates: list | None
+    p24_categories: list | None = None
     status: str
     originality_score: float | None
     originality_detail: dict | None
@@ -257,9 +259,13 @@ class ArticlePatch(BaseModel):
     summary: str | None = None
     key_points: list[str] | None = None
     category: str | None = None
+    # potomac24.com categories, main one first (names from GET /api/desk/categories)
+    p24_categories: list[str] | None = Field(None, max_length=3)
     tags: list[str] | None = None
     image_url: str | None = None
     image_credit: str | None = None
+    # The editor confirms the newsroom has rights to the current image (an outlet's photo or a remake of one).
+    image_rights_confirmed: bool | None = None
     reviewer_notes: str | None = None
     rating: Literal[-1, 0, 1] | None = None
 
@@ -296,6 +302,26 @@ class PolishOut(BaseModel):
 
 class ImageSearchIn(BaseModel):
     query: str = Field(min_length=2, max_length=100)
+
+
+class ImageGenerateIn(BaseModel):
+    """A new AI picture for the draft from the editor's description."""
+
+    description: str = Field(min_length=3, max_length=600)
+
+
+class ImageUploadIn(BaseModel):
+    """Use a photo the editor uploaded (POST /api/uploads) as the draft's image."""
+
+    upload_id: str = Field(min_length=32, max_length=32, pattern="^[0-9a-f]{32}$")
+    credit: str | None = Field(None, max_length=300)
+
+
+class ImageRemakeIn(BaseModel):
+    """Remake one of the draft's photos with AI, following the editor's instruction."""
+
+    source_url: str = Field(min_length=1, max_length=1500)  # must be in the draft's image list
+    instruction: str = Field(min_length=3, max_length=400)
 
 
 class RegenerateIn(BaseModel):

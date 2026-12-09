@@ -13,6 +13,32 @@ from app.services import originality
 FACT_FAIL = "fact_check_failed"
 FACT_STALE = "fact_check_stale"
 TOO_CLOSE = "too_close_to_source"
+IMAGE_RIGHTS = "image_rights_unconfirmed"
+
+
+def chosen_image(a: GeneratedArticle) -> dict | None:
+    """The picker entry for the draft's current image (None for an image that isn't in the list)."""
+    if not a.image_url:
+        return None
+    return next((c for c in a.image_candidates or [] if c.get("url") == a.image_url), None)
+
+
+def image_rights_unconfirmed(a: GeneratedArticle) -> bool:
+    """The draft shows a photo that isn't free-licensed (an outlet's own, or an AI remake of one) and no
+    editor has said the newsroom has rights to it."""
+    c = chosen_image(a)
+    return bool(c) and not c.get("safe") and not c.get("rights_confirmed")
+
+
+def confirm_image_rights(a: GeneratedArticle, editor: str | None = None) -> None:
+    """Record that the newsroom has rights to the current image (on its picker entry)."""
+    if not a.image_url:
+        return
+    stamp = {"rights_confirmed": True, "rights_confirmed_at": datetime.now(timezone.utc).isoformat()}
+    if editor:
+        stamp["rights_confirmed_by"] = editor
+    # New list: JSON columns don't track in-place edits.
+    a.image_candidates = [{**c, **stamp} if c.get("url") == a.image_url else c for c in a.image_candidates or []]
 
 
 def review_risks(a: GeneratedArticle) -> list[str]:
@@ -25,6 +51,8 @@ def review_risks(a: GeneratedArticle) -> list[str]:
         risks.append(FACT_STALE)
     if (a.originality_detail or {}).get("flagged"):
         risks.append(TOO_CLOSE)
+    if image_rights_unconfirmed(a):
+        risks.append(IMAGE_RIGHTS)
     return risks
 
 

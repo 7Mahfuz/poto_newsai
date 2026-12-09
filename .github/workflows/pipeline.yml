@@ -1,4 +1,5 @@
-# Hourly news pipeline (free on GitHub Actions). Also started by the admin's "Run pipeline now"
+# Hourly news pipeline (free on GitHub Actions): the Daily desk scans the Potomac24 list and writes drafts
+# (plus the free public sources, only when switched on in Settings). Also started by the admin's "Run pipeline now"
 # button when GITHUB_TOKEN / GITHUB_REPO are set on the API server.
 name: pipeline
 
@@ -44,11 +45,18 @@ jobs:
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
           BOT_CONTACT: ${{ secrets.BOT_CONTACT }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }} # AI picture for each daily-desk draft (free Workers AI)
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNTS: ${{ secrets.CLOUDFLARE_ACCOUNTS }}
           NEWSLETTER_IMAP_HOST: ${{ secrets.NEWSLETTER_IMAP_HOST }} # optional newsletter inbox
           NEWSLETTER_IMAP_USER: ${{ secrets.NEWSLETTER_IMAP_USER }}
           NEWSLETTER_IMAP_PASSWORD: ${{ secrets.NEWSLETTER_IMAP_PASSWORD }} # optional: read YouTube channels
           # Tuning (not secret): Settings > Secrets and variables > Actions > Variables.
           # Keep these equal to the API's .env / Render values. Unset ones fall back to the code defaults.
+          PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL }} # e.g. https://poto-newsai.onrender.com: AI pictures are served from the API
+          DESK_MAX_DRAFTS_PER_RUN: ${{ vars.DESK_MAX_DRAFTS_PER_RUN }}
+          DESK_LOOKBACK_HOURS: ${{ vars.DESK_LOOKBACK_HOURS }}
+          IMAGE_GEN_MODEL: ${{ vars.IMAGE_GEN_MODEL }}
           GEMINI_WEB_MODEL: ${{ vars.GEMINI_WEB_MODEL }}
           GEMINI_WEB_RPM: ${{ vars.GEMINI_WEB_RPM }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}

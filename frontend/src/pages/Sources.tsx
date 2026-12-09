@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FreeSourcesPaused } from '../components/FreeSources'
 import { clsx } from 'clsx'
 import { CircleAlert, FlaskConical, Globe, Plus, Rss, Sparkles, Trash2, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
@@ -58,6 +59,7 @@ export function Sources() {
         Scan public news feeds and tick headlines to write a story from them, or follow feeds so NewsAI checks them every hour by itself.
       </PageHeader>
 
+      <FreeSourcesPaused />
       <NewsScan
         className="mb-10"
         title="Find news to write about"

@@ -176,11 +176,11 @@ def test_uploaded_card_picture_is_used_first(api, db, fake_llm, jobs_inline):
     assert gen.image_url == "https://api.example/api/uploads/abc123" and gen.image_credit == "Photo: TEDCO"
 
 
-def test_page_picture_is_offered_but_not_chosen(api, db, fake_llm, jobs_inline):
+def test_page_picture_is_shown_with_a_rights_caution(api, db, fake_llm, jobs_inline):
     o = card(db, image_url="https://tedco.example/hero.jpg")
     api.post("/api/opportunities/write-story", json={"ids": [o.id]})
     gen = db.query(GeneratedArticle).one()
-    assert gen.image_url == "https://images.example/stock.jpg"
+    assert gen.image_url == "https://tedco.example/hero.jpg"  # shown by default, credited, rights unconfirmed
     assert gen.image_candidates[0]["url"] == "https://tedco.example/hero.jpg" and gen.image_candidates[0]["safe"] is False
 
 

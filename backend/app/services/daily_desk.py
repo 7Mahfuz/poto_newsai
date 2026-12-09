@@ -1,0 +1,427 @@
+"""Daily desk: the hourly run over the Potomac24 list.
+
+Every hour it scans the list's organizations (the main list, not the covered companies), keeps each new item
+once, and sorts it into News, Events or Funding. Fresh items (published in the last DESK_LOOKBACK_HOURS, or an
+event coming up) get a draft written automatically:
+
+1. the item's page is read in full (an event page that has no article text is written from its listing),
+2. the usual writer, originality check, fact check and photo search run,
+3. the AI files the draft under potomac24.com categories and describes a picture,
+4. a picture is generated from that description (free Cloudflare Workers AI), next to the outlet's own photo.
+
+The draft then waits in the Review queue. Older or undated items are kept as "older": an editor can have one
+written from the Daily desk page.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import uuid
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.models import AppSetting, DeskItem, GeneratedArticle, RawArticle, Upload, as_utc
+from app.services import image_edit, p24_categories
+from app.services import potomac24_list as p24
+from app.services.extract import content_hash
+from app.services.llm.router import LLMError, get_router
+from app.services.picked import Pick, _source_for, store_picks
+from app.services.prompts_store import get_active
+from app.services.writer import generate_from_sources
+
+log = logging.getLogger(__name__)
+
+SECTIONS = ("news", "events", "funding")
+FREE_SOURCES_KEY = "free_sources_enabled"
+MAX_ATTEMPTS = 3  # automatic tries for an item whose draft failed (AI busy, page down); then it waits for an editor
+EVENT_HORIZON = timedelta(days=60)  # events further out than this are listed but not written yet
+DUPLICATE_WINDOW = timedelta(days=7)  # the same headline from two feeds (own site and Bing mentions) is one story
+STUCK_AFTER = timedelta(minutes=45)  # an item "writing" this long was lost (the run was killed)
+MIN_EVENT_TEXT = 160  # characters of event details needed to write a listing-based event brief
+
+try:
+    EASTERN = ZoneInfo("America/New_York")
+except Exception:  # noqa: BLE001 - no time zone data on this machine: Eastern standard time is close enough
+    EASTERN = timezone(timedelta(hours=-5), "ET")
+
+_FUNDING = re.compile(
+    r"\b(rais(?:e|es|ed|ing)\s+(?:\$|\d)|\$\s?\d[\d.,]*\s*(?:million|billion|m\b|k\b)|funding|funded|grants?\b|"
+    r"granted|investment|investors?|invests?|seed round|pre-seed|series [a-e]\b|venture capital|loan fund|"
+    r"financing|sbir|sttr|prize money)",
+    re.I,
+)
+_EVENT = re.compile(
+    r"\b(webinar|workshop|summit|conference|meetup|pitch (?:competition|night|day)|demo day|hackathon|"
+    r"networking (?:event|night|reception)|register now|join us)\b",
+    re.I,
+)
+
+
+class DeskSkip(Exception):
+    """The item can't be written (no readable text): it is kept as skipped with this reason."""
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+# ---- The free-sources switch ------------------------------------------------------------------------------
+def free_sources_enabled(db: Session) -> bool:
+    """Whether the hourly run also reads the free public sources (Sources page) and clusters them into stories.
+    Off by default: NewsAI works from the Potomac24 list."""
+    row = db.get(AppSetting, FREE_SOURCES_KEY)
+    return bool(row and row.value is True)
+
+
+def set_free_sources(db: Session, on: bool) -> None:
+    row = db.get(AppSetting, FREE_SOURCES_KEY)
+    if row is None:
+        db.add(AppSetting(key=FREE_SOURCES_KEY, value=bool(on)))
+    else:
+        row.value = bool(on)
+    db.commit()
+
+
+# ---- Sorting ----------------------------------------------------------------------------------------------
+def title_key(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", (title or "").lower())[:200]
+
+
+def classify(item: dict) -> str:
+    """news | events | funding, from what the feed says (the AI can still move a news item after writing)."""
+    if item.get("event_start") or item.get("channel") == "events":
+        return "events"
+    text = f"{item.get('title') or ''} {item.get('summary') or ''}"
+    if _FUNDING.search(text):
+        return "funding"
+    if _EVENT.search(item.get("title") or ""):
+        return "events"
+    return "news"
+
+
+def is_fresh(item: dict, now: datetime, lookback: timedelta) -> bool:
+    """Written automatically: an upcoming event (within EVENT_HORIZON), or news published within `lookback`.
+    Undated news is never written automatically: an old page can look new to a scraper."""
+    start = item.get("event_start")
+    if start:
+        return now <= as_utc(start) <= now + EVENT_HORIZON
+    pub = item.get("published_at")
+    if pub is None:
+        return False
+    pub = as_utc(pub)
+    return now - lookback <= pub <= now + timedelta(hours=2)
+
+
+def eastern_day(dt: datetime):
+    return as_utc(dt).astimezone(EASTERN).date()
+
+
+def day_bounds(day) -> tuple[datetime, datetime]:
+    """UTC [start, end) of a calendar day in Eastern time (the newsroom's day)."""
+    start = datetime(day.year, day.month, day.day, tzinfo=EASTERN)
+    return start.astimezone(timezone.utc), (start + timedelta(days=1)).astimezone(timezone.utc)
+
+
+# ---- Step 1: scan the list and keep new items -------------------------------------------------------------
+def main_list(db: Session) -> list[dict]:
+    """The organizations the hourly run reads: the main Potomac24 list (not the covered companies)."""
+    return [o for o in p24.load(db)["organizations"] if (o.get("group") or "core") == "core" and o.get("feeds")]
+
+
+def collect(db: Session, scan_result: dict, now: datetime | None = None) -> dict:
+    """Store every item not seen before. Returns counts."""
+    s = get_settings()
+    now = now or _now()
+    lookback = timedelta(hours=s.desk_lookback_hours)
+    items = list(scan_result.get("items") or []) + list(scan_result.get("events") or [])
+    stats = {"found": len(items), "new": 0, "queued": 0, "older": 0, "duplicates": 0}
+    if not items:
+        return stats
+    urls = [i["url"][:1500] for i in items]
+    known: set[str] = set()
+    for n in range(0, len(urls), 400):
+        known |= set(db.scalars(select(DeskItem.url).where(DeskItem.url.in_(urls[n : n + 400]))))
+    recent_titles = set(
+        db.scalars(select(DeskItem.title_key).where(DeskItem.found_at >= now - DUPLICATE_WINDOW))
+    )
+    for item in items:
+        url = item["url"][:1500]
+        if url in known:
+            continue
+        known.add(url)
+        key = title_key(item.get("title") or url)
+        if key and key in recent_titles:
+            status = "duplicate"
+            stats["duplicates"] += 1
+        elif is_fresh(item, now, lookback):
+            status = "queued"
+            stats["queued"] += 1
+        else:
+            status = "older"
+            stats["older"] += 1
+        recent_titles.add(key)
+        extra = {k: v for k, v in (item.get("extra") or {}).items() if v} or None
+        db.add(
+            DeskItem(
+                url=url,
+                title=(item.get("title") or url)[:800],
+                title_key=key,
+                summary=item.get("summary"),
+                org_id=item.get("org_id"),
+                org_name=(item.get("org_name") or "Potomac24 list")[:300],
+                feed_url=(item.get("feed_url") or None) and item["feed_url"][:1500],
+                channel=item.get("channel"),
+                section=classify(item),
+                published_at=item.get("published_at"),
+                event_start=item.get("event_start"),
+                image_url=(item.get("image_url") or None) and item["image_url"][:1500],
+                extra=extra,
+                status=status,
+                attempts=0,
+                found_at=now,
+            )
+        )
+        stats["new"] += 1
+    db.commit()
+    return stats
+
+
+def step_scan(db: Session, run_errors: list) -> dict:
+    from app.services import potomac24_scan
+
+    orgs = main_list(db)
+    if not orgs:
+        run_errors.append({"step": "scan", "error": "The Potomac24 list has no organizations with feeds to read."})
+        return {"orgs": 0, "found": 0, "new": 0, "queued": 0, "older": 0, "duplicates": 0}
+    result = potomac24_scan.scan(orgs)
+    p24.record_scan(db, result["feeds"])
+    failing = [f for f in result["feeds"] if not f["ok"] and f.get("error") and "no items" not in f["error"]]
+    for f in failing[:10]:
+        run_errors.append({"step": "scan", "source": f"{f['org_name']}: {f['label']}", "error": f["error"]})
+    stats = collect(db, result)
+    stats["orgs"] = len(orgs)
+    stats["feeds"] = len(result["feeds"])
+    return stats
+
+
+# ---- Step 2: write drafts ---------------------------------------------------------------------------------
+def _pick(item: DeskItem) -> Pick:
+    return Pick(
+        url=item.url, title=item.title, outlet=item.org_name, feed_url=item.feed_url, category="Business",
+        summary=item.summary, published_at=item.published_at, image_url=item.image_url,
+    )
+
+
+def _event_source(db: Session, item: DeskItem) -> RawArticle | None:
+    """An event page often has no article text: write the brief from the listing's own details instead."""
+    text = _event_text(item)
+    if len(text) < MIN_EVENT_TEXT:
+        return None
+    existing = db.scalar(select(RawArticle).where(RawArticle.url == item.url))
+    if existing is not None:
+        existing.text, existing.content_hash, existing.status = text, content_hash(text), "picked"
+        return existing
+    src = _source_for(db, _pick(item))
+    raw = RawArticle(
+        source_id=src.id, url=item.url, title=item.title[:800], published_at=item.published_at,
+        feed_summary=item.summary, text=text, image_url=item.image_url, content_hash=content_hash(text), status="picked",
+    )
+    raw.source = src
+    db.add(raw)
+    db.flush()
+    return raw
+
+
+def _event_text(item: DeskItem) -> str:
+    ex = item.extra or {}
+    lines = [item.title]
+    if item.event_start:
+        when = as_utc(item.event_start).astimezone(EASTERN)
+        day = f"{when:%A, %B} {when.day}, {when.year}"
+        clock = f"{(when.hour % 12) or 12}:{when:%M} {'AM' if when.hour < 12 else 'PM'}"
+        lines.append(f"Date: {day}" if ex.get("event_all_day") else f"Date and time: {day}, {clock} Eastern")
+    if ex.get("event_location"):
+        lines.append(f"Location: {ex['event_location']}")
+    lines.append(f"Organizer: {ex.get('event_organizer') or item.org_name}")
+    lines.append(f"Event page and registration: {item.url}")
+    for part in (ex.get("event_description"), item.summary):
+        if part and part not in lines:
+            lines.append(part)
+    return "\n".join(lines)
+
+
+def write_item(db: Session, item: DeskItem, cats: list[dict] | None = None, base_url: str | None = None) -> GeneratedArticle:
+    """Write, file and illustrate a draft for one item. Raises DeskSkip when there is nothing to write from."""
+    sources, skipped = store_picks(db, [_pick(item)])
+    if not sources and item.section == "events":
+        ev = _event_source(db, item)
+        sources = [ev] if ev else []
+    if not sources:
+        db.rollback()
+        reason = skipped[0].reason if skipped else "no readable text"
+        raise DeskSkip(f"Not written: {reason}.")
+    db.commit()  # keep the stored page even if the AI fails, so a retry doesn't download it again
+    gen = generate_from_sources(db, sources)
+    if cats is None:
+        cats, _ = p24_categories.load(db)
+    file_article(db, gen, item, cats, base_url=base_url)
+    return gen
+
+
+def _ask_tags(db: Session, gen: GeneratedArticle, item: DeskItem, cats: list[dict]) -> dict:
+    prompt = get_active(db, "desk_tags")
+    user = (
+        f"HEADLINE: {gen.headline}\nDEK: {gen.dek or ''}\nSUMMARY: {gen.summary or ''}\n"
+        f"ORGANIZATION: {item.org_name}\n\nCATEGORIES:\n{p24_categories.prompt_list(cats)}"
+    )
+    try:
+        data, _ = get_router().complete_json("desk_tags", prompt.system, user)
+        return data
+    except LLMError as e:
+        log.info("Desk item %s: filing answer unavailable (%s); using the section's category", item.id, e)
+        return {}
+
+
+def file_article(db: Session, gen: GeneratedArticle, item: DeskItem, cats: list[dict], base_url: str | None = None) -> None:
+    """Categories and section from the AI, then an AI picture next to the outlet's photo."""
+    tags = _ask_tags(db, gen, item, cats)
+    categories = p24_categories.normalize(tags.get("categories"), cats)
+    section = item.section
+    if not item.event_start:  # a dated event stays an event; otherwise the AI, who read the story, decides
+        ai_section = tags.get("section") if tags.get("section") in SECTIONS else None
+        section = ai_section or p24_categories.section_for(categories) or section
+    default = p24_categories.SECTION_DEFAULT[section]
+    if not categories:
+        categories = [default]
+    elif section != "news" and p24_categories.section_for(categories) != section:
+        categories = [default, *categories][: p24_categories.MAX_PER_ARTICLE]
+    gen.p24_categories = categories
+    item.section = section
+    db.commit()
+
+    if image_edit.available():
+        description = (tags.get("image_prompt") or "").strip() or f"{gen.headline}. {gen.dek or ''}"
+        try:
+            cand = ai_image(db, description[:600], base_url)
+        except image_edit.ImageEditError as e:
+            log.info("Desk item %s: no AI picture (%s)", item.id, e)
+            return
+        add_candidate(gen, cand, select_if_empty=True)
+        db.commit()
+
+
+def upload_url(upload_id: str, base_url: str | None = None) -> str:
+    base = (base_url or get_settings().public_api_url or "").rstrip("/")
+    return f"{base}/api/uploads/{upload_id}"
+
+
+def _compact(data: bytes, ctype: str) -> tuple[bytes, str]:
+    """AI pictures arrive as 600-700 KB files and are kept in the database: re-save them as ~150 KB JPEGs."""
+    import io
+
+    from PIL import Image, UnidentifiedImageError
+
+    try:
+        img = Image.open(io.BytesIO(data)).convert("RGB")
+    except (UnidentifiedImageError, OSError):
+        return data, ctype
+    img.thumbnail((1200, 1200))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=80, optimize=True, progressive=True)
+    out = buf.getvalue()
+    return (out, "image/jpeg") if len(out) < len(data) else (data, ctype)
+
+
+def ai_image(db: Session, description: str, base_url: str | None = None) -> dict:
+    """Generate a picture from `description`, store it with the uploads and return it as an image candidate."""
+    data, ctype = _compact(*image_edit.generate(description))
+    up = Upload(
+        id=uuid.uuid4().hex, filename="ai-image.png" if ctype == "image/png" else "ai-image.jpg",
+        content_type=ctype, size=len(data), data=data,
+    )
+    db.add(up)
+    db.flush()
+    url = upload_url(up.id, base_url)
+    return {
+        "url": url,
+        "thumb": url,
+        "credit": "AI-generated illustration",
+        "provider": "ai_generated",
+        "license": "AI-generated: not a photo of the event",
+        "safe": True,
+        "ai_generated": True,
+        "instruction": description,
+        "created_at": _now().isoformat(),
+    }
+
+
+def add_candidate(gen: GeneratedArticle, cand: dict, *, select_if_empty: bool = False, select: bool = False) -> None:
+    """Put a picture in the draft's image list: right after the outlet's photo when it is the default, else first."""
+    existing = [c for c in gen.image_candidates or [] if c.get("url") != cand["url"]]
+    at = 1 if existing and existing[0].get("url") == gen.image_url and not select else 0
+    gen.image_candidates = existing[:at] + [cand] + existing[at:]
+    if select or (select_if_empty and not gen.image_url):
+        gen.image_url, gen.image_credit = cand["url"], cand["credit"]
+
+
+def _due(db: Session, limit: int, now: datetime) -> list[DeskItem]:
+    retry = (DeskItem.status == "failed") & (DeskItem.attempts < MAX_ATTEMPTS) & (DeskItem.updated_at < now - timedelta(hours=1))
+    stuck = (DeskItem.status == "writing") & (DeskItem.updated_at < now - STUCK_AFTER)
+    rows = list(db.scalars(select(DeskItem).where(or_(DeskItem.status == "queued", retry, stuck))))
+    oldest = datetime.min.replace(tzinfo=timezone.utc)
+    # Newest news first, then the soonest events: the most time-sensitive stories get written first.
+    rows.sort(key=lambda d: (d.event_start is not None, -(as_utc(d.published_at or d.found_at or oldest).timestamp())))
+    return rows[:limit]
+
+
+def friendly_error(e: Exception) -> str:
+    msg = str(e)
+    low = msg.lower()
+    if ("rate" in low and "limit" in low) or "429" in msg or "quota" in low:
+        return "The AI providers were busy (rate-limited). It will be tried again next hour."
+    if "not configured" in low or "no ai keys" in low:
+        return "No AI provider is configured on the server."
+    return f"{type(e).__name__}: {msg}"[:500]
+
+
+def step_write(db: Session, run_errors: list, limit: int) -> dict:
+    stats = {"written": 0, "skipped": 0, "failed": 0, "waiting": 0}
+    now = _now()
+    if not any(p.available() for p in get_router().providers.values()):
+        run_errors.append({"step": "write", "error": "No AI keys configured (GEMINI_WEB_KEY / GEMINI_API_KEY / GROQ_API_KEY). Items are waiting."})
+        stats["waiting"] = db.query(DeskItem).filter(DeskItem.status == "queued").count()
+        return stats
+    cats, _ = p24_categories.load(db)
+    for item in _due(db, limit, now):
+        item_id = item.id
+        item.status, item.error = "writing", None
+        db.commit()
+        try:
+            gen = write_item(db, item, cats)
+        except DeskSkip as e:
+            item = db.get(DeskItem, item_id)
+            item.status, item.error = "skipped", str(e)
+            db.commit()
+            stats["skipped"] += 1
+            continue
+        except Exception as e:  # noqa: BLE001 - one item must never stop the run
+            log.exception("Desk item %s failed", item_id)
+            db.rollback()
+            item = db.get(DeskItem, item_id)
+            item.attempts = (item.attempts or 0) + 1
+            item.status, item.error = "failed", friendly_error(e)
+            db.commit()
+            stats["failed"] += 1
+            run_errors.append({"step": "write", "source": item.title[:120], "error": item.error})
+            continue
+        item = db.get(DeskItem, item_id)
+        item.status, item.article_id, item.error = "drafted", gen.id, None
+        db.commit()
+        stats["written"] += 1
+    stats["waiting"] = db.query(DeskItem).filter(DeskItem.status == "queued").count()
+    return stats

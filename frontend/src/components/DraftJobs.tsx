@@ -211,7 +211,7 @@ function JobRow({ job, onChange }: { job: DraftJob; onChange: () => void }) {
 }
 
 function StatusLine({ job }: { job: DraftJob }) {
-  const noun = job.origin === 'cards' ? 'Funding / Pitch card' : job.origin === 'signals' ? 'public record' : job.origin === 'workspace' ? 'part of material' : 'article'
+  const noun = job.origin === 'desk' ? 'Potomac24 list item' : job.origin === 'cards' ? 'Funding / Pitch card' : job.origin === 'signals' ? 'public record' : job.origin === 'workspace' ? 'part of material' : 'article'
   if (job.status === 'queued') return <>Waiting its turn (two stories are written at a time) · <Since iso={job.created_at} /></>
   if (job.status === 'running')
     return job.step === 'writing'

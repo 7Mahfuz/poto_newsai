@@ -4,6 +4,7 @@ import { Check, History, RotateCcw, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { AppearanceCard } from '../components/AppearanceCard'
+import { FreeSourcesCard } from '../components/FreeSources'
 import { Tip } from '../components/Tooltip'
 import { Button, Card, Eyebrow, PageHeader, Skeleton, Textarea } from '../components/ui'
 import { api } from '../lib/api'
@@ -19,6 +20,7 @@ const PROMPT_INFO: Record<string, { title: string; desc: string }> = {
   transcript_writer: { title: 'Transcript writer', desc: 'Writes the story on the From transcript page, from the transcript fact sheets only.' },
   transcript_polish: { title: 'Transcript polish', desc: 'Cleans up a recorded transcript on the Record & transcribe page: punctuation, filler words, paragraphs. Keeps every statement.' },
   transcript_revise: { title: 'Transcript edits', desc: 'Makes the change an editor asks for in their own words on the Record & transcribe page.' },
+  desk_tags: { title: 'Daily desk filing', desc: 'Files each automatic Daily desk draft under potomac24.com categories, picks News, Events or Funding, and describes the AI picture.' },
   image_keywords: { title: 'Image search', desc: 'Suggests stock-photo searches for the story.' },
   opportunity_extract: { title: 'Funding & pitch reader', desc: 'Reads a page or news item and fills in a funding program or pitch competition: amount, deadline, who can apply, apply link. Never guesses.' },
   opportunity_writer: { title: 'Funding & pitch story writer', desc: 'Writes a story (or a roundup) from Live cards on the Funding and Pitch competitions pages, using only the card details.' },
@@ -64,6 +66,7 @@ export function Settings() {
         </Card>
 
         <div className="space-y-4">
+          <FreeSourcesCard />
           <AppearanceCard />
           <Card className="p-5">
             <Eyebrow>Connections</Eyebrow>
@@ -75,6 +78,7 @@ export function Settings() {
                   groq: `Groq · ${keysLabel(config.data.key_counts.groq)} · ${config.data.models.groq_smart}`,
                   pexels: 'Pexels images',
                   unsplash: 'Unsplash images',
+                  ai_image_edit: `AI pictures & remake · ${accountsLabel(config.data.key_counts.cloudflare ?? 0)} (Cloudflare)`,
                   youtube: 'YouTube channels (YOUTUBE_API_KEY)',
                   newsletter: 'Newsletter inbox (NEWSLETTER_IMAP_*)',
                   wikimedia: 'Wikimedia Commons (BOT_CONTACT)',
@@ -92,7 +96,8 @@ export function Settings() {
             </ul>
             <p className="mt-4 text-xs text-faint">
               Keys are read from the server's <code className="font-mono">.env</code> file and never shown here. Add several,
-              comma-separated, in <code className="font-mono">GEMINI_API_KEYS</code> / <code className="font-mono">GROQ_API_KEYS</code>. The web API
+              comma-separated, in <code className="font-mono">GEMINI_API_KEYS</code> / <code className="font-mono">GROQ_API_KEYS</code>, and
+              Cloudflare accounts as <code className="font-mono">account_id:token</code> pairs in <code className="font-mono">CLOUDFLARE_ACCOUNTS</code>. The web API
               uses <code className="font-mono">GEMINI_WEB_URL</code> / <code className="font-mono">GEMINI_WEB_KEY</code>; restart the API after changing its key.
             </p>
           </Card>
@@ -138,7 +143,11 @@ export function Settings() {
   )
 }
 
-const PROVIDER_NAME: Record<string, string> = { gemini_web: 'Gemini web API', gemini: 'Gemini', groq: 'Groq' }
+const PROVIDER_NAME: Record<string, string> = { gemini_web: 'Gemini web API', gemini: 'Gemini', groq: 'Groq', cloudflare: 'Cloudflare accounts (AI image remake)' }
+
+function accountsLabel(n: number) {
+  return n === 0 ? 'no accounts' : n === 1 ? '1 account' : `${n} accounts`
+}
 
 function keysLabel(n: number) {
   return n === 0 ? 'no keys' : n === 1 ? '1 key' : `${n} keys`

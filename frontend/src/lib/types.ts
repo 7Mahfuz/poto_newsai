@@ -104,9 +104,22 @@ export interface ImageCandidate {
   thumb?: string
   credit: string
   link?: string
+  /** upload | listing | published | source (the outlet's own photo) | pexels | unsplash | wikimedia | ai_edit | ai_generated */
   provider: string
   license?: string
+  /** Free-licensed or provided to us. False: rights must be confirmed before approving. */
   safe: boolean
+  /** Who published the photo (outlet's own photos and remakes of them). */
+  outlet?: string
+  rights_confirmed?: boolean
+  rights_confirmed_by?: string
+  /** An AI remake: the photo it was made from, the editor's instruction, and that photo's credit. */
+  ai_edited?: boolean
+  based_on?: string
+  instruction?: string
+  original_credit?: string
+  /** A new picture the AI made from a description (not based on any photo). */
+  ai_generated?: boolean
 }
 
 export interface FactCheck {
@@ -122,13 +135,31 @@ export interface FactCheck {
 export type ReviewAction = 'approve' | 'reject' | 'publish' | 'reopen'
 
 /** Mirrors backend app/services/editorial.py review_risks(). */
-export type ReviewRisk = 'fact_check_failed' | 'fact_check_stale' | 'too_close_to_source'
+export type ReviewRisk = 'fact_check_failed' | 'fact_check_stale' | 'too_close_to_source' | 'image_rights_unconfirmed'
 
-export function reviewRisks(a: { fact_check: FactCheck | null; originality_detail: Originality | null }): ReviewRisk[] {
+/** The picker entry of the draft's current image (null for an image that isn't in the list). */
+export function chosenImage(a: { image_url?: string | null; image_candidates?: ImageCandidate[] | null }): ImageCandidate | null {
+  if (!a.image_url) return null
+  return a.image_candidates?.find((c) => c.url === a.image_url) ?? null
+}
+
+/** Not free-licensed (an outlet's own photo, or an AI remake of one) and nobody confirmed rights yet. */
+export function imageRightsUnconfirmed(a: { image_url?: string | null; image_candidates?: ImageCandidate[] | null }): boolean {
+  const c = chosenImage(a)
+  return Boolean(c && !c.safe && !c.rights_confirmed)
+}
+
+export function reviewRisks(a: {
+  fact_check: FactCheck | null
+  originality_detail: Originality | null
+  image_url?: string | null
+  image_candidates?: ImageCandidate[] | null
+}): ReviewRisk[] {
   const risks: ReviewRisk[] = []
   if (a.fact_check?.verdict === 'fail') risks.push('fact_check_failed')
   if (a.fact_check?.stale) risks.push('fact_check_stale')
   if (a.originality_detail?.flagged) risks.push('too_close_to_source')
+  if (imageRightsUnconfirmed(a)) risks.push('image_rights_unconfirmed')
   return risks
 }
 
@@ -148,6 +179,9 @@ export interface Originality {
 /** Fallback for drafts written before the threshold was stored on them. */
 export const DEFAULT_OVERLAP_THRESHOLD = 0.12
 
+/** What PATCH /api/articles/{id} accepts: article fields, plus confirming rights to the current image. */
+export type ArticlePatch = Partial<ArticleDetail> & { image_rights_confirmed?: boolean }
+
 export interface ArticleDetail {
   id: number
   cluster_id: number | null
@@ -163,6 +197,8 @@ export interface ArticleDetail {
   image_url: string | null
   image_credit: string | null
   image_candidates: ImageCandidate[] | null
+  /** potomac24.com categories, main one first. */
+  p24_categories: string[] | null
   status: ArticleStatus
   originality_score: number | null
   originality_detail: Originality | null
@@ -251,7 +287,7 @@ export interface KeyUsage {
 export interface AppConfig {
   models: Record<string, string>
   keys: Record<string, boolean>
-  key_counts: { gemini_web?: number; gemini: number; groq: number }
+  key_counts: { gemini_web?: number; gemini: number; groq: number; cloudflare?: number }
   key_usage: Record<string, KeyUsage[]>
   pipeline: Record<string, number>
 }
@@ -422,7 +458,7 @@ export interface DraftJob {
   /** Articles (or Funding / Pitch competition cards) picked. */
   picked: number
   /** picks = articles from a scan · cards = Funding / Pitch competition cards · signals = Scoop Radar records */
-  origin: 'picks' | 'cards' | 'workspace' | 'signals'
+  origin: 'picks' | 'cards' | 'workspace' | 'signals' | 'desk'
   skipped: { url: string; title: string; reason: string }[] | null
   error: string | null
   created_at: string
@@ -689,4 +725,64 @@ export interface CoverAIResult {
   summary: string
   fields: { title?: string; subtitle?: string; kicker?: string; color?: string }
   model: string
+}
+
+// ---- Daily desk ------------------------------------------------------------------------------------------------
+
+export type DeskSection = 'news' | 'events' | 'funding'
+/** queued (written next run) · writing · drafted · older (not written automatically) · skipped · failed · dismissed · duplicate */
+export type DeskStatus = 'queued' | 'writing' | 'drafted' | 'older' | 'skipped' | 'failed' | 'dismissed' | 'duplicate'
+
+export interface DeskArticle {
+  id: number
+  headline: string
+  dek: string | null
+  status: ArticleStatus
+  image_url: string | null
+  image_credit: string | null
+  p24_categories: string[]
+  has_source_image: boolean
+  has_ai_image: boolean
+  created_at: string
+}
+
+export interface DeskItem {
+  id: number
+  url: string
+  title: string
+  summary: string | null
+  org_name: string
+  channel: string | null
+  section: DeskSection
+  status: DeskStatus
+  error: string | null
+  attempts: number
+  image_url: string | null
+  published_at: string | null
+  event_start: string | null
+  found_at: string
+  article: DeskArticle | null
+}
+
+export interface DeskDay {
+  day: string
+  today: string
+  days: { day: string; total: number; drafted: number }[]
+  items: DeskItem[]
+  last_run: {
+    id: number
+    status: string
+    current_step: string | null
+    started_at: string
+    finished_at: string | null
+    stats: { scan?: Record<string, number>; write?: Record<string, number> }
+  } | null
+  auto: { max_per_run: number; lookback_hours: number; cron_minute: number; ai_images: boolean; orgs: number }
+}
+
+export interface P24Category {
+  id: number
+  name: string
+  /** The parent category's name, for sub-categories. */
+  parent: string | null
 }

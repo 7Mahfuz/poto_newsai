@@ -6,6 +6,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Tip } from '../components/Tooltip'
 import { Button, Card, Empty, Eyebrow, Field, PageHeader, Select, Skeleton, Textarea } from '../components/ui'
+import { FreeSourcesPaused } from '../components/FreeSources'
 import { api } from '../lib/api'
 import { ago, friendlyAiError } from '../lib/format'
 import { inkForName } from '../lib/ink'
@@ -64,6 +65,7 @@ export function Stories() {
         Articles about the same event are grouped into one story. Open a story and tick articles (from one story or
         several) to have the AI build a new article from just those.
       </PageHeader>
+      <FreeSourcesPaused />
       <div className="mb-6 flex flex-wrap gap-3">
         <div className="w-44">
           <Select

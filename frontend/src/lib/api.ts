@@ -2,10 +2,15 @@ import { checkHealth } from '../components/wakeup/wakeupModel'
 import type {
   AppConfig,
   ArticleDetail,
+  ArticlePatch,
   ArticleList,
   ComposePickedInput,
   DraftJob,
   DiscoverResult,
+  DeskDay,
+  DeskItem,
+  DeskSection,
+  P24Category,
   Cluster,
   Opportunity,
   OpportunityInput,
@@ -47,6 +52,9 @@ import type {
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
 const TOKEN_KEY = 'newsai.token'
+
+/** Pictures stored by the API (uploads, AI pictures) may be saved as "/api/uploads/…": load them from the API. */
+export const mediaUrl = (src: string | undefined | null) => (src && src.startsWith('/api/') ? `${BASE}${src}` : src ?? undefined)
 
 export class ApiError extends Error {
   status: number
@@ -193,7 +201,7 @@ export const api = {
   articles: (params: { status?: string; q?: string; category?: string; page?: number; size?: number }) =>
     request<ArticleList>(`/api/articles${qs(params)}`),
   article: (id: number) => request<ArticleDetail>(`/api/articles/${id}`),
-  updateArticle: (id: number, body: Partial<ArticleDetail>) =>
+  updateArticle: (id: number, body: ArticlePatch) =>
     request<ArticleDetail>(`/api/articles/${id}`, { method: 'PATCH', body: json(body) }),
   review: (id: number, action: ReviewAction, opts: { notes?: string; override?: boolean } = {}) =>
     request<ArticleDetail>(`/api/articles/${id}/review`, { method: 'POST', body: json({ action, ...opts }) }),
@@ -208,6 +216,21 @@ export const api = {
     }),
   searchImages: (id: number, query: string) =>
     request<ArticleDetail>(`/api/articles/${id}/images/search`, { method: 'POST', body: json({ query }) }),
+  remakeImage: (id: number, source_url: string, instruction: string) =>
+    request<ArticleDetail>(`/api/articles/${id}/images/remake`, { method: 'POST', body: json({ source_url, instruction }) }),
+  generateImage: (id: number, description: string) =>
+    request<ArticleDetail>(`/api/articles/${id}/images/generate`, { method: 'POST', body: json({ description }) }),
+  useUploadedImage: (id: number, upload_id: string, credit?: string) =>
+    request<ArticleDetail>(`/api/articles/${id}/images/upload`, { method: 'POST', body: json({ upload_id, credit: credit || null }) }),
+
+  desk: (day?: string) => request<DeskDay>(`/api/desk${qs({ day })}`),
+  updateDeskItem: (id: number, body: { section?: DeskSection; action?: 'dismiss' | 'restore' }) =>
+    request<DeskItem>(`/api/desk/items/${id}`, { method: 'PATCH', body: json(body) }),
+  writeDeskItem: (id: number) => request<DraftJob>(`/api/desk/items/${id}/write`, { method: 'POST' }),
+  p24Categories: () => request<{ categories: P24Category[]; origin: 'site' | 'saved' | 'snapshot' }>('/api/desk/categories'),
+  deskSettings: () => request<{ free_sources: boolean }>('/api/desk/settings'),
+  setDeskSettings: (free_sources: boolean) =>
+    request<{ free_sources: boolean }>('/api/desk/settings', { method: 'PUT', body: json({ free_sources }) }),
   writeStoryUpdate: (clusterId: number) => request<ArticleDetail>(`/api/stories/${clusterId}/update`, { method: 'POST' }),
   deleteArticle: (id: number) => request<void>(`/api/articles/${id}`, { method: 'DELETE' }),
   exportArticle: (id: number, format: 'md' | 'json') => request<string>(`/api/articles/${id}/export?format=${format}`),

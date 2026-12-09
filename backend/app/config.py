@@ -48,6 +48,18 @@ class Settings(BaseSettings):
     # Images (optional free APIs)
     pexels_api_key: str = ""
     unsplash_access_key: str = ""
+    # AI image remake in Review ("make it a night scene", "remove the logo"): Cloudflare Workers AI, free plan
+    # (10,000 neurons a day per account, roughly 80 edits with FLUX.2 [klein] 4B). Token needs Workers AI
+    # Read + Edit. One account in CLOUDFLARE_ACCOUNT_ID/_API_TOKEN, and/or several in CLOUDFLARE_ACCOUNTS as
+    # comma-separated account_id:token pairs. When a token is refused (expired) or an account's daily limit
+    # is used up, the next account takes over.
+    cloudflare_account_id: str = ""
+    cloudflare_api_token: str = ""
+    cloudflare_accounts: str = ""
+    image_edit_model: str = "@cf/black-forest-labs/flux-2-klein-4b"
+    # A new picture from a text description (the daily desk's AI image, and "Generate" in Review), same accounts.
+    # FLUX.1 [schnell] costs about 50 neurons per 1024x576 picture, so ~190 a day on one free account.
+    image_gen_model: str = "@cf/black-forest-labs/flux-1-schnell"
     # YouTube Data API v3 key (free quota): lets "youtube" sources read a channel's latest uploads.
     youtube_api_key: str = ""
     # Newsletter inbox (optional): a mailbox subscribed to organizations' newsletters and press lists.
@@ -110,6 +122,10 @@ class Settings(BaseSettings):
     cluster_window_hours: int = 48
     single_source_after_hours: int = 6
     originality_max_overlap: float = 0.12  # max share of 5-grams copied from any one source
+    # Daily desk (hourly run over the Potomac24 list): drafts written per run, and how recent an item must be
+    # (by its publish date) to be written automatically. Older or undated items wait for an editor.
+    desk_max_drafts_per_run: int = 6
+    desk_lookback_hours: int = 36
 
     @property
     def is_production(self) -> bool:
@@ -124,6 +140,17 @@ class Settings(BaseSettings):
     @property
     def groq_keys(self) -> list[str]:
         return _split_keys(self.groq_api_key, self.groq_api_keys)
+
+    @property
+    def cloudflare_pairs(self) -> list[tuple[str, str]]:
+        """(account id, API token) for each Cloudflare account, the single pair first."""
+        single = f"{self.cloudflare_account_id.strip()}:{self.cloudflare_api_token.strip()}"
+        pairs = []
+        for entry in _split_keys(single if single != ":" else "", self.cloudflare_accounts):
+            account, _, token = entry.partition(":")
+            if account.strip() and token.strip() and (account.strip(), token.strip()) not in pairs:
+                pairs.append((account.strip(), token.strip()))
+        return pairs
 
 
 def _split_keys(*values: str) -> list[str]:

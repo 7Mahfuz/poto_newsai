@@ -70,6 +70,9 @@ def run(job_id: int) -> None:
         db.commit()
         try:
             req = job.request
+            if req.get("desk_item_id"):
+                _run_desk(db, job_id, req)
+                return
             if req.get("workspace_id"):
                 _run_workspace(db, job_id, req)
                 return
@@ -135,6 +138,40 @@ def _run_cards(db: Session, job_id: int, req: dict) -> None:
         return
     job = db.get(DraftJob, job_id)
     job.status, job.step, job.finished_at = "done", None, _now()
+    job.article_id, job.headline = gen.id, gen.headline[:500]
+    db.commit()
+
+
+def _run_desk(db: Session, job_id: int, req: dict) -> None:
+    """A Daily desk item an editor asked for: read, write, file under potomac24.com categories, AI picture."""
+    from app.models import DeskItem
+    from app.services import daily_desk
+
+    item = db.get(DeskItem, req["desk_item_id"])
+    if item is None:
+        _fail(db, db.get(DraftJob, job_id), "That item was removed from the desk, so there's nothing to write from.")
+        return
+    item_id = item.id
+    try:
+        gen = daily_desk.write_item(db, item, base_url=req.get("base_url"))
+    except daily_desk.DeskSkip as e:
+        item = db.get(DeskItem, item_id)
+        item.status, item.error = "skipped", str(e)
+        job = db.get(DraftJob, job_id)
+        job.skipped = [{"url": item.url, "title": item.title, "reason": str(e)}]
+        _fail(db, job, f"{e} Pick another item.")
+        return
+    except Exception as e:
+        db.rollback()
+        item = db.get(DeskItem, item_id)
+        if item is not None:
+            item.status, item.error = "failed", daily_desk.friendly_error(e)
+            db.commit()
+        raise
+    item = db.get(DeskItem, item_id)
+    item.status, item.article_id, item.error = "drafted", gen.id, None
+    job = db.get(DraftJob, job_id)
+    job.status, job.step, job.finished_at, job.used = "done", None, _now(), 1
     job.article_id, job.headline = gen.id, gen.headline[:500]
     db.commit()
 

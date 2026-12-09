@@ -1,6 +1,9 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+import re
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
@@ -8,12 +11,16 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.auth import require_admin
 from app.db import get_db
-from app.models import GeneratedArticle, RawArticle, StoryCluster
+from app.api.transcripts import _public_base
+from app.models import GeneratedArticle, RawArticle, StoryCluster, Upload
 from app.schemas import (
     ArticleCard,
     ArticleDetail,
     ArticlePatch,
     HeadlineIdeasOut,
+    ImageGenerateIn,
+    ImageRemakeIn,
+    ImageUploadIn,
     ImageSearchIn,
     PolishIn,
     PolishOut,
@@ -22,7 +29,7 @@ from app.schemas import (
 )
 from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
-from app.services import editorial, images, pdf_export, radar, social
+from app.services import daily_desk, editorial, image_edit, images, p24_categories, pdf_export, radar, social
 from app.services.opportunity_story import is_card_source, regenerate_note, regenerate_prompt
 from app.services.writer import (
     fact_check,
@@ -106,12 +113,22 @@ def get_article(article_id: int, db: Session = Depends(get_db)):
 
 
 @router.patch("/{article_id}", response_model=ArticleDetail)
-def update_article(article_id: int, body: ArticlePatch, db: Session = Depends(get_db)):
+def update_article(
+    article_id: int, body: ArticlePatch, db: Session = Depends(get_db), editor: str = Depends(require_admin)
+):
     a = _get(db, article_id)
     data = body.model_dump(exclude_unset=True)
+    rights_confirmed = data.pop("image_rights_confirmed", None)
     if "category" in data:
         if data["category"] not in CATEGORIES:
             raise HTTPException(422, f"Unknown topic. Use one of: {', '.join(CATEGORIES)}")
+    if data.get("p24_categories") is not None:
+        cats, _ = p24_categories.load(db)
+        known = p24_categories.normalize(data["p24_categories"], cats)
+        unknown = [c for c in data["p24_categories"] if p24_categories._key(c) not in {p24_categories._key(k) for k in known}]
+        if unknown:
+            raise HTTPException(422, f"Not a potomac24.com category: {', '.join(unknown)}. Pick one from the list.")
+        data["p24_categories"] = known
     body_changed = "body_md" in data and data["body_md"] != a.body_md
     for k, v in data.items():
         setattr(a, k, v)
@@ -122,6 +139,8 @@ def update_article(article_id: int, body: ArticlePatch, db: Session = Depends(ge
         # fact check as stale until the editor re-runs it.
         editorial.recheck_originality(a)
         editorial.mark_fact_check_stale(a)
+    if rights_confirmed:
+        editorial.confirm_image_rights(a, editor)
     db.commit()
     return _get(db, article_id)
 
@@ -231,6 +250,110 @@ def search_images(article_id: int, body: ImageSearchIn, db: Session = Depends(ge
     existing = a.image_candidates or []
     known = {c["url"] for c in existing}
     a.image_candidates = [c for c in found if c["url"] not in known] + existing
+    db.commit()
+    return _get(db, article_id)
+
+
+@router.post("/{article_id}/images/generate", response_model=ArticleDetail)
+def generate_image(article_id: int, body: ImageGenerateIn, request: Request, db: Session = Depends(get_db)):
+    """Make a new AI picture from the editor's description (free Cloudflare Workers AI; 5-30 seconds). It goes
+    first in the image list and becomes the draft's image, credited as an AI-generated illustration."""
+    a = _get(db, article_id)
+    try:
+        cand = daily_desk.ai_image(db, body.description.strip(), _public_base(request))
+    except image_edit.ImageEditError as e:
+        raise HTTPException(503 if not image_edit.available() else 502, str(e)) from e
+    daily_desk.add_candidate(a, cand, select=True)
+    db.commit()
+    return _get(db, article_id)
+
+
+@router.post("/{article_id}/images/upload", response_model=ArticleDetail)
+def use_uploaded_image(article_id: int, body: ImageUploadIn, request: Request, db: Session = Depends(get_db)):
+    """Use a photo the editor uploaded: added first to the image list and chosen as the draft's image."""
+    a = _get(db, article_id)
+    up = db.get(Upload, body.upload_id)
+    if up is None:
+        raise HTTPException(404, "The uploaded photo wasn't found. Upload it again.")
+    url = f"{_public_base(request)}/api/uploads/{up.id}"
+    cand = {
+        "url": url,
+        "thumb": url,
+        "credit": (body.credit or "").strip() or "Photo provided to Potomac24",
+        "provider": "upload",
+        "license": "Uploaded by the newsroom",
+        "safe": True,
+        "filename": up.filename,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    daily_desk.add_candidate(a, cand, select=True)
+    db.commit()
+    return _get(db, article_id)
+
+
+_UPLOAD_URL = re.compile(r"/api/uploads/([0-9a-f]{32})$")
+
+
+def _photo_bytes(db: Session, url: str) -> bytes:
+    """The photo behind a picker URL: our own uploads straight from the database, others downloaded."""
+    m = _UPLOAD_URL.search(url)
+    if m:
+        up = db.get(Upload, m.group(1))
+        if up is None:
+            raise HTTPException(404, "That uploaded photo no longer exists. Pick another one.")
+        return up.data
+    return image_edit.download(url)
+
+
+def _remake_credit(orig: dict) -> str:
+    if orig.get("original_credit"):  # a remake of a remake: credit the first photo
+        return orig["credit"]
+    if orig.get("outlet"):
+        return f"AI-edited image · based on a photo by {orig['outlet']}"
+    return f"AI-edited image · based on {orig.get('credit') or 'an earlier photo'}"
+
+
+@router.post("/{article_id}/images/remake", response_model=ArticleDetail)
+def remake_image(article_id: int, body: ImageRemakeIn, request: Request, db: Session = Depends(get_db)):
+    """Remake one of the draft's photos with AI (slow: up to a minute or two). The new picture is stored with
+    the uploads, added first to the image list and used as the draft's image. It keeps the original's credit
+    and its rights status: a remake of an outlet's photo still needs the editor to confirm rights."""
+    a = _get(db, article_id)
+    orig = next((c for c in a.image_candidates or [] if c.get("url") == body.source_url), None)
+    if orig is None:
+        raise HTTPException(404, "That photo isn't in this draft's image list. Pick one from the Image panel.")
+    if not image_edit.available():
+        raise HTTPException(
+            503,
+            "AI image remake isn't set up. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN, or several "
+            "accounts in CLOUDFLARE_ACCOUNTS (free Cloudflare Workers AI), on the server.",
+        )
+    try:
+        data = _photo_bytes(db, body.source_url)
+        out, ctype = image_edit.remake(data, body.instruction)
+    except image_edit.ImageEditError as e:
+        raise HTTPException(502, str(e)) from e
+
+    up = Upload(id=uuid.uuid4().hex, filename="ai-remake.png" if ctype == "image/png" else "ai-remake.jpg",
+                content_type=ctype, size=len(out), data=out)
+    db.add(up)
+    url = f"{_public_base(request)}/api/uploads/{up.id}"
+    keep = {k: orig[k] for k in ("outlet", "link", "license") if orig.get(k)}
+    remade = {
+        **keep,
+        "url": url,
+        "thumb": url,
+        "credit": _remake_credit(orig)[:300],
+        "original_credit": orig.get("original_credit") or orig.get("credit"),
+        "provider": "ai_edit",
+        "safe": bool(orig.get("safe")),
+        "ai_edited": True,
+        "based_on": orig.get("based_on") or orig["url"],
+        "instruction": body.instruction.strip(),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    a.image_candidates = [remade, *(a.image_candidates or [])]
+    a.image_url, a.image_credit = url, remade["credit"]
     db.commit()
     return _get(db, article_id)
 

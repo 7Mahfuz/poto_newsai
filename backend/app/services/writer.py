@@ -207,8 +207,23 @@ def image_candidates(
         pass
     if not queries:
         queries = article["tags"][:2] or [article["category"]]
-    found = images.find_candidates(queries, [a.image_url for a in sources if a.image_url])
+    refs = [(a.image_url, a.source.name if a.source else None, a.url) for a in sources if a.image_url]
+    found = images.find_candidates(queries, refs)
     return (provided or []) + [c for c in found if c["url"] not in {p["url"] for p in provided or []}]
+
+
+def default_image(candidates: list[dict]) -> dict | None:
+    """The image a new draft shows: the editor's own photo (or the one already published), else the source
+    outlet's photo (credited, with a rights caution in Review), else the first free-licensed one."""
+    for test in (
+        lambda c: c.get("provider") in ("upload", "listing", "published"),
+        lambda c: c.get("provider") == "source",
+        lambda c: c.get("safe"),
+    ):
+        hit = next((c for c in candidates if test(c)), None)
+        if hit:
+            return hit
+    return None
 
 
 def generate_for_cluster(
@@ -272,7 +287,7 @@ def generate_from_sources(
 
     checks = fact_check(db, article["body_md"], sources)
     candidates = image_candidates(db, article, sources, provided_images)
-    first_safe = next((c for c in candidates if c.get("safe")), None)
+    chosen = default_image(candidates)
 
     fields = dict(
         cluster_id=cluster.id if cluster else None,
@@ -285,8 +300,8 @@ def generate_from_sources(
         fact_map=article["fact_map"],
         category=article["category"],
         tags=article["tags"],
-        image_url=first_safe["url"] if first_safe else None,
-        image_credit=first_safe["credit"] if first_safe else None,
+        image_url=chosen["url"] if chosen else None,
+        image_credit=chosen["credit"] if chosen else None,
         image_candidates=candidates,
         originality_score=score,
         originality_detail=detail,

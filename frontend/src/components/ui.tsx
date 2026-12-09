@@ -2,6 +2,7 @@ import { clsx } from 'clsx'
 import { ImageOff, LoaderCircle } from 'lucide-react'
 import { useState } from 'react'
 import type { ButtonHTMLAttributes, ImgHTMLAttributes, InputHTMLAttributes, ReactNode, Ref, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
+import { mediaUrl } from '../lib/api'
 import type { TipProp } from '../lib/tooltipModel'
 import type { ArticleStatus, Health } from '../lib/types'
 import { Tip } from './Tooltip'
@@ -72,7 +73,7 @@ export function SafeImg({ className, ...props }: ImgHTMLAttributes<HTMLImageElem
         <ImageOff className="size-4" />
       </span>
     )
-  return <img alt="" loading="lazy" {...props} className={className} onError={() => setBroken(true)} />
+  return <img alt="" loading="lazy" {...props} src={mediaUrl(props.src as string)} className={className} onError={() => setBroken(true)} />
 }
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {

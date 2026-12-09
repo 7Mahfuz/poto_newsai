@@ -3,7 +3,12 @@ import { Check, CircleAlert } from 'lucide-react'
 import { motion } from 'motion/react'
 import type { Run } from '../lib/types'
 
-const STEPS = [
+const DESK_STEPS = [
+  { key: 'scan', label: 'Read Potomac24 list', stat: (s: Stats) => s.scan?.new, unit: 'new items', detail: (s: Stats) => s.scan && `${s.scan.orgs ?? 0} organizations · ${s.scan.queued ?? 0} to write · ${s.scan.older ?? 0} older` },
+  { key: 'write', label: 'Write drafts', stat: (s: Stats) => s.write?.written, unit: 'drafts', detail: (s: Stats) => s.write && `${s.write.waiting ?? 0} waiting · ${s.write.skipped ?? 0} skipped · ${s.write.failed ?? 0} failed` },
+] as const
+
+const FREE_STEPS = [
   { key: 'fetch', label: 'Pull wires', stat: (s: Stats) => s.fetch?.new_articles, unit: 'new items', detail: (s: Stats) => s.fetch && `${s.fetch.sources_checked} sources checked` },
   { key: 'extract', label: 'Read articles', stat: (s: Stats) => s.extract?.extracted, unit: 'full texts', detail: (s: Stats) => s.extract && `${s.extract.summary_only ?? 0} summary-only · ${s.extract.failed} skipped` },
   { key: 'cluster', label: 'Match stories', stat: (s: Stats) => s.cluster?.new_clusters, unit: 'new stories', detail: (s: Stats) => s.cluster && `${s.cluster.clustered} articles · ${s.cluster.embeddings} embeddings` },
@@ -15,10 +20,13 @@ type Stats = Record<string, Record<string, number | string>>
 export function PipelineStepper({ run }: { run: Run | undefined }) {
   const stats: Stats = run?.stats ?? {}
   const running = run?.status === 'running'
+  // The free public sources (fetch … generate) only show when this run read them.
+  const free = Boolean(stats.fetch) || ['fetch', 'extract', 'cluster', 'generate'].includes(run?.current_step ?? '')
+  const STEPS = [...DESK_STEPS, ...(free ? FREE_STEPS : [])]
   const currentIdx = running ? STEPS.findIndex((s) => s.key === run?.current_step) : STEPS.length
 
   return (
-    <ol className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line-soft bg-line-soft md:grid-cols-4">
+    <ol className={clsx("grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line-soft bg-line-soft md:grid-cols-2", free && 'xl:grid-cols-6')}>
       {STEPS.map((step, i) => {
         const done = !running ? Boolean(run) : i < currentIdx
         const active = running && i === currentIdx

@@ -197,7 +197,8 @@ def card_image(o: Opportunity) -> dict | None:
     return {
         "url": o.image_url,
         "thumb": o.image_url,
-        "credit": o.image_credit or ("Photo provided to Potomac24" if uploaded else f"From {o.organizer or 'the organizer'}"),
+        "credit": o.image_credit or ("Photo provided to Potomac24" if uploaded else f"Photo: {o.organizer or 'the organizer'}"),
+        **({} if uploaded or not o.organizer else {"outlet": o.organizer}),
         "caption": o.title,
         "link": o.source_url or o.image_url,
         "provider": "upload" if uploaded else "listing",

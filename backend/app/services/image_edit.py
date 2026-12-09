@@ -1,0 +1,286 @@
+"""AI remake of an article photo: the editor describes a change ("make it a night scene", "remove the logo",
+"turn it into a watercolor illustration") and a free image-editing model returns a new picture.
+
+Uses Cloudflare Workers AI (free plan: 10,000 neurons a day per account, resets 00:00 UTC). With the default
+model, FLUX.2 [klein] 4B, one 1024-px edit costs about 125 neurons, so roughly 80 edits a day. Slow is fine:
+an edit usually takes 5-60 seconds.
+
+Several accounts can be set (CLOUDFLARE_ACCOUNTS). They take turns; an account whose token is refused
+(expired, revoked, wrong account id) rests for 6 hours and one whose daily limit is used up rests until
+00:00 UTC, and the next account takes the edit at once.
+
+A remake of an outlet's photo is still based on that photo: it keeps the original's credit and rights
+caution (see editorial.IMAGE_RIGHTS).
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import logging
+import threading
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urljoin
+
+import httpx
+
+from app.config import get_settings
+from app.services.fetch.http import Blocked, check_url_allowed
+from app.services.llm.keypool import KeyPool
+from app.services.llm.router import RateLimited, call_with_keys
+
+log = logging.getLogger(__name__)
+
+MAX_SOURCE_BYTES = 15 * 1024 * 1024
+INPUT_SIDE = 768  # the photo is shrunk to this before sending: enough detail, few neurons
+OUTPUT_SIDE = 1024  # longest side of the new picture
+TIMEOUT = 180  # seconds; editing models can be slow on the free plan
+CF_URL = "https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}"
+REFUSED_REST = 6 * 3600  # a refused token rests this long (or until the keys change / the API restarts)
+
+
+class ImageEditError(Exception):
+    """Plain-language reason the remake failed (shown to the editor)."""
+
+
+class AccountUnusable(ImageEditError):
+    """This Cloudflare account can't take edits for a while: try the next one."""
+
+    def __init__(self, message: str, kind: str, rest_seconds: float):
+        super().__init__(message)
+        self.kind = kind  # "refused" | "limit"
+        self.rest_seconds = rest_seconds
+
+
+def available() -> bool:
+    return bool(get_settings().cloudflare_pairs)
+
+
+_pool_lock = threading.Lock()
+_pool_cache: tuple[tuple[str, ...], KeyPool] | None = None
+
+
+def _pool() -> KeyPool:
+    """One rotation pool per set of accounts (rebuilt when the accounts in the settings change)."""
+    global _pool_cache
+    keys = tuple(f"{a}:{t}" for a, t in get_settings().cloudflare_pairs)
+    with _pool_lock:
+        if _pool_cache is None or _pool_cache[0] != keys:
+            _pool_cache = (keys, KeyPool(list(keys), rpm=30, max_wait=5))
+        return _pool_cache[1]
+
+
+def pool_status() -> list[dict]:
+    """Per-account usage for the Settings page (labels only, never the ids or tokens)."""
+    if not available():
+        return []
+    return [{**st, "key": f"acct#{i + 1}"} for i, st in enumerate(_pool().status())]
+
+
+def _until_utc_midnight() -> float:
+    now = datetime.now(timezone.utc)
+    reset = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return (reset - now).total_seconds() + 60
+
+
+def download(url: str) -> bytes:
+    """Fetch a photo from the web (public hosts only, redirects checked too)."""
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; NewsAI/0.1; image remake)", "Accept": "image/*"}
+    with httpx.Client(timeout=30, follow_redirects=False, headers=headers) as http:
+        for _ in range(4):
+            try:
+                check_url_allowed(url)
+            except Blocked as e:
+                raise ImageEditError("This picture's address can't be downloaded by the server.") from e
+            try:
+                with http.stream("GET", url) as r:
+                    if r.is_redirect and r.headers.get("location"):
+                        url = urljoin(url, r.headers["location"])
+                        continue
+                    if r.status_code >= 400:
+                        raise ImageEditError(f"The photo's website refused to send it (HTTP {r.status_code}).")
+                    data = bytearray()
+                    for chunk in r.iter_bytes():
+                        data += chunk
+                        if len(data) > MAX_SOURCE_BYTES:
+                            raise ImageEditError("The original photo is over 15 MB, too large to remake.")
+                    return bytes(data)
+            except httpx.HTTPError as e:
+                raise ImageEditError(f"Couldn't download the original photo ({type(e).__name__}).") from e
+    raise ImageEditError("The photo's address redirects too many times.")
+
+
+def _fit(w: int, h: int, side: int) -> tuple[int, int]:
+    """Scale (w, h) so the longest side is `side`, both multiples of 16 (what diffusion models expect)."""
+    scale = side / max(w, h)
+    return max(256, round(w * scale / 16) * 16), max(256, round(h * scale / 16) * 16)
+
+
+def prepare(data: bytes) -> tuple[bytes, int, int]:
+    """(PNG of the photo shrunk to INPUT_SIDE, output width, output height)."""
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    try:
+        img = Image.open(io.BytesIO(data))
+        img = ImageOps.exif_transpose(img).convert("RGB")
+    except (UnidentifiedImageError, OSError) as e:
+        raise ImageEditError("The original isn't a picture the AI can read (JPEG, PNG, WebP or GIF).") from e
+    out_w, out_h = _fit(*img.size, OUTPUT_SIDE)
+    if max(img.size) > INPUT_SIDE:
+        img = img.resize(_fit(*img.size, INPUT_SIDE), Image.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue(), out_w, out_h
+
+
+PROMPT = (
+    "Edit this news photo. {instruction}. Keep everything else as it is: realistic, natural light, no added "
+    "text, captions, logos or watermarks."
+)
+
+
+def remake(data: bytes, instruction: str) -> tuple[bytes, str]:
+    """Send the photo and the instruction to the editing model. Returns (image bytes, content type).
+
+    Tries the Cloudflare accounts in turn: a refused token or a used-up daily limit moves on to the next."""
+    s = get_settings()
+    if not available():
+        raise ImageEditError(
+            "AI image remake isn't set up. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN, or several "
+            "accounts in CLOUDFLARE_ACCOUNTS (free Cloudflare Workers AI), on the server."
+        )
+    png, width, height = prepare(data)
+    prompt = PROMPT.format(instruction=instruction.strip().rstrip("."))
+    pool = _pool()
+    failures: list[AccountUnusable] = []
+
+    def call(slot):
+        account, _, token = slot.key.partition(":")
+        try:
+            r = httpx.post(
+                CF_URL.format(account=account, model=s.image_edit_model),
+                headers={"Authorization": f"Bearer {token}"},
+                data={"prompt": prompt, "width": str(width), "height": str(height)},
+                files={"input_image_0": ("photo.png", png, "image/png")},
+                timeout=TIMEOUT,
+            )
+        except httpx.TimeoutException as e:
+            raise ImageEditError("The AI took too long (over 3 minutes). Try again in a moment.") from e
+        except httpx.HTTPError as e:
+            raise ImageEditError(f"Couldn't reach Cloudflare Workers AI ({type(e).__name__}).") from e
+        try:
+            return _read_response(r)
+        except AccountUnusable as e:
+            log.info("Cloudflare %s unusable (%s), trying the next account", f"acct#{slot.index + 1}", e.kind)
+            failures.append(e)
+            raise
+
+    try:
+        return call_with_keys(pool, call, lambda e: isinstance(e, AccountUnusable))
+    except RateLimited as e:
+        raise ImageEditError(_all_resting_message(len(pool), failures)) from e
+
+
+GENERATE_PROMPT = (
+    "Editorial news photograph for a regional business and innovation news site. {description}. Realistic, "
+    "natural light, documentary style, wide 16:9 composition. No text, captions, logos, watermarks or "
+    "recognizable real people."
+)
+
+
+def generate(description: str) -> tuple[bytes, str]:
+    """A new picture from a text description (no photo to start from). Returns (image bytes, content type).
+
+    Same accounts and rotation as `remake`. FLUX.1 [schnell] takes JSON; FLUX.2 models take a form."""
+    s = get_settings()
+    if not available():
+        raise ImageEditError(
+            "AI images aren't set up. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN, or several "
+            "accounts in CLOUDFLARE_ACCOUNTS (free Cloudflare Workers AI), on the server."
+        )
+    description = " ".join(description.split()).strip().rstrip(".")
+    if not description:
+        raise ImageEditError("Describe the picture first.")
+    prompt = GENERATE_PROMPT.format(description=description)[:2000]
+    model = s.image_gen_model
+    pool = _pool()
+    failures: list[AccountUnusable] = []
+
+    def call(slot):
+        account, _, token = slot.key.partition(":")
+        url = CF_URL.format(account=account, model=model)
+        headers = {"Authorization": f"Bearer {token}"}
+        try:
+            if "flux-2" in model:
+                # FLUX.2 only takes multipart/form-data: plain fields sent as form parts.
+                form = {"prompt": (None, prompt), "width": (None, "1024"), "height": (None, "576")}
+                r = httpx.post(url, headers=headers, files=form, timeout=TIMEOUT)
+            else:
+                r = httpx.post(url, headers=headers, json={"prompt": prompt, "steps": 6}, timeout=TIMEOUT)
+        except httpx.TimeoutException as e:
+            raise ImageEditError("The AI took too long (over 3 minutes). Try again in a moment.") from e
+        except httpx.HTTPError as e:
+            raise ImageEditError(f"Couldn't reach Cloudflare Workers AI ({type(e).__name__}).") from e
+        try:
+            return _read_response(r)
+        except AccountUnusable as e:
+            log.info("Cloudflare %s unusable (%s), trying the next account", f"acct#{slot.index + 1}", e.kind)
+            failures.append(e)
+            raise
+
+    try:
+        return call_with_keys(pool, call, lambda e: isinstance(e, AccountUnusable))
+    except RateLimited as e:
+        raise ImageEditError(_all_resting_message(len(pool), failures)) from e
+
+
+def _all_resting_message(n: int, failures: list[AccountUnusable]) -> str:
+    which = "The Cloudflare account" if n == 1 else f"All {n} Cloudflare accounts"
+    kinds = {f.kind for f in failures}
+    if kinds == {"refused"}:
+        return (
+            f"{which} refused the token{'s' if n > 1 else ''} (expired or revoked?). Make a new token (Workers AI "
+            "Read + Edit) and update CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNTS on the server."
+        )
+    if kinds == {"limit"}:
+        return f"{which} used up the free daily AI image limit. It resets at 00:00 UTC (7-8 pm Eastern)."
+    return (
+        f"{which} can't take edits right now (daily limit used up or token refused). The limit resets at "
+        "00:00 UTC; see Settings > Key rotation."
+    )
+
+
+def _read_response(r: httpx.Response) -> tuple[bytes, str]:
+    ctype = r.headers.get("content-type", "")
+    if r.status_code < 400 and ctype.startswith("image/"):
+        return r.content, ctype.split(";")[0]
+    try:
+        body = r.json()
+    except ValueError:
+        body = {}
+    errors = " ".join(str(e.get("message", e)) for e in body.get("errors") or [] if e)
+    low = errors.lower()
+    if r.status_code in (401, 403) or "authentication" in low or "identifier is invalid" in low:
+        raise AccountUnusable(
+            "Cloudflare refused the token. Check CLOUDFLARE_API_TOKEN (needs Workers AI Read + Edit).",
+            "refused",
+            REFUSED_REST,
+        )
+    if r.status_code == 429 or "neuron" in low or "limit" in low:
+        raise AccountUnusable(
+            "The free daily AI image limit is used up. It resets at 00:00 UTC (7-8 pm Eastern).",
+            "limit",
+            _until_utc_midnight(),
+        )
+    if r.status_code >= 400 or not body.get("success", True):
+        log.warning("Workers AI image edit failed: %s %s", r.status_code, errors or r.text[:300])
+        raise ImageEditError(f"The AI couldn't remake the photo: {errors[:200] or f'HTTP {r.status_code}'}.")
+    result = body.get("result") if isinstance(body.get("result"), dict) else body
+    b64 = result.get("image") if isinstance(result, dict) else None
+    if not b64:
+        raise ImageEditError("The AI answered without a picture. Try a different instruction.")
+    try:
+        img = base64.b64decode(b64)
+    except ValueError as e:
+        raise ImageEditError("The AI sent back a picture that couldn't be read.") from e
+    return img, "image/png" if img.startswith(b"\x89PNG") else "image/jpeg"

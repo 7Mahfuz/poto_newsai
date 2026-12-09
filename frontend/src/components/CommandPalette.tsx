@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Command } from 'cmdk'
-import { BookOpenText, CalendarDays, FileText, HandCoins, Layers, LayoutDashboard, Mic, Network, Newspaper, Play, Radar, Radio, Rss, ScrollText, Settings, Trophy } from 'lucide-react'
+import { BookOpenText, CalendarDays, FileText, HandCoins, Layers, LayoutDashboard, Mic, Network, Newspaper, Play, Radar, Radio, Rss, ScrollText, Settings, Sunrise, Trophy } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -9,6 +9,7 @@ import { CATEGORIES } from '../lib/categories'
 
 const PAGES = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/desk', label: 'Daily desk', icon: Sunrise },
   { to: '/queue', label: 'Review queue', icon: Newspaper },
   { to: '/stories', label: 'Stories', icon: Layers },
   { to: '/write', label: 'From transcript', icon: ScrollText },

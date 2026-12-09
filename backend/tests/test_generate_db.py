@@ -103,7 +103,7 @@ def test_generate_for_cluster_end_to_end(pg_db, monkeypatch):
     monkeypatch.setattr(writer, "get_router", lambda: LLMRouter({"gemini": fake}, {}))
     monkeypatch.setattr(writer.images, "find_candidates", lambda q, refs: [
         {"url": "https://img/safe.jpg", "credit": "Pexels", "safe": True},
-        {"url": "https://img/ref.jpg", "credit": "ref", "safe": False},
+        {"url": "https://img/ref.jpg", "credit": "Photo: Outlet A", "provider": "source", "safe": False},
     ])
 
     tag = uuid.uuid4().hex[:8]
@@ -126,7 +126,7 @@ def test_generate_for_cluster_end_to_end(pg_db, monkeypatch):
         assert gen.originality_detail["rewritten"] is True
         assert gen.originality_score > 0.9 and gen.originality_detail["flagged"] is False
         assert gen.fact_check["verdict"] == "pass"
-        assert gen.image_url == "https://img/safe.jpg"  # never auto-picks the outlet's own image
+        assert gen.image_url == "https://img/ref.jpg"  # the outlet's photo, credited; Review asks about rights
         assert {s.id for s in gen.sources} == {a.id, b.id}
         assert gen.status == "draft" and cluster.status == "generated"
         assert a.facts["facts"] == ["Senate voted 52-48"]  # cached for regenerate

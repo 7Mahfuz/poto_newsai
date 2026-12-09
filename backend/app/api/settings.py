@@ -7,6 +7,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.models import Prompt
 from app.schemas import PromptIn, PromptOut
+from app.services import image_edit
 from app.services.llm.router import key_status
 from app.services.prompts_store import DEFAULT_PROMPTS, get_active, save_new_version
 
@@ -53,6 +54,7 @@ def config_view():
             "groq": bool(s.groq_keys),
             "pexels": bool(s.pexels_api_key),
             "unsplash": bool(s.unsplash_access_key),
+            "ai_image_edit": bool(s.cloudflare_pairs),
             "youtube": bool(s.youtube_api_key),
             "newsletter": bool(s.newsletter_imap_host and s.newsletter_imap_user and s.newsletter_imap_password),
             "wikimedia": bool(s.bot_contact),
@@ -63,8 +65,9 @@ def config_view():
             "gemini_web": int(bool(s.gemini_web_url and s.gemini_web_key)),
             "gemini": len(s.gemini_keys),
             "groq": len(s.groq_keys),
+            "cloudflare": len(s.cloudflare_pairs),
         },
-        "key_usage": key_status(),
+        "key_usage": {**key_status(), "cloudflare": image_edit.pool_status()},
         "pipeline": {
             "max_items_per_source": s.max_items_per_source,
             "max_clusters_per_run": s.max_clusters_per_run,

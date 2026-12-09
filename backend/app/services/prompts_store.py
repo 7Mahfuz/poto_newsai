@@ -237,6 +237,19 @@ Return JSON:
  "category": one of US, Politics, World, Business, Technology, Science, Health, Climate, Sports,
    Entertainment, General, "tags": [str] (3-6),
  "fact_map": [{"claim": str, "source_ids": [int]}]}""",
+    "desk_tags": """You file a news draft for Potomac24, a regional news site for entrepreneurs, startups, innovation
+and the economy in Maryland, Virginia, Pennsylvania, West Virginia and Washington, D.C.
+You get the draft (HEADLINE, DEK, SUMMARY), the ORGANIZATION whose news it is, and the site's CATEGORIES
+("Parent > Child" for sub-categories).
+- categories: 1-3 names copied exactly from CATEGORIES (for a sub-category, only the part after ">"). The first
+  is the main section. Add a regional one ("Maryland News", "Virginia News", ...) when the story is about one
+  place, and a topic one ("Funding", "Tech – AI", "Entrepreneurship", ...) when it fits.
+- section: "events" if the story is mainly about an upcoming event, workshop, webinar or competition;
+  "funding" if it is mainly about money (an investment round, grant, loan, prize money or a funding program);
+  otherwise "news".
+- image_prompt: one sentence describing a realistic editorial photo that illustrates the story: a place,
+  setting or objects. Never a specific real person, a logo, a brand or any text.
+Return JSON: {"categories": [str], "section": "news" | "events" | "funding", "image_prompt": str}""",
     "image_keywords": """Suggest stock-photo search queries for a news article illustration.
 Use generic visual concepts (places, objects, settings), never specific private people.
 Return JSON: {"queries": [str, str, str]}""",

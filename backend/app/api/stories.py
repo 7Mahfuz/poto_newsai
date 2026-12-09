@@ -179,6 +179,8 @@ def _job_out(job: DraftJob) -> DraftJobOut:
     cards = req.get("opportunity_ids") or []
     if req.get("signal_ids"):  # Scoop Radar: public filings and awards
         return DraftJobOut.model_validate(job).model_copy(update={"picked": len(req["signal_ids"]), "origin": "signals"})
+    if req.get("desk_item_id"):  # Daily desk: one item from the Potomac24 list
+        return DraftJobOut.model_validate(job).model_copy(update={"picked": 1, "origin": "desk"})
     if req.get("workspace_id"):  # written from an editorial workspace: "picked" = parts of material read
         return DraftJobOut.model_validate(job).model_copy(update={"picked": job.used, "origin": "workspace"})
     return DraftJobOut.model_validate(job).model_copy(

@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import articles, dashboard, ecosystem, inbox, live, magazine, opportunities, pipeline, radar, recordings, settings, sources, stories, transcripts, workspaces
+from app.api import articles, dashboard, desk, ecosystem, inbox, live, magazine, opportunities, pipeline, radar, recordings, settings, sources, stories, transcripts, workspaces
 from app.auth import check_credentials, client_key, create_token, insecure_settings, login_throttle
 from app.config import get_settings
 from app.db import init_db
@@ -78,7 +78,7 @@ def login(body: LoginIn, request: Request):
     return TokenOut(token=create_token(body.email), email=body.email)
 
 
-for module in (sources, articles, stories, pipeline, dashboard, settings, transcripts, recordings, opportunities, magazine, workspaces, inbox, radar, ecosystem, live):
+for module in (sources, articles, stories, pipeline, dashboard, settings, transcripts, recordings, opportunities, magazine, workspaces, inbox, radar, ecosystem, live, desk):
     app.include_router(module.router)
 app.include_router(transcripts.public)
 app.include_router(inbox.public)

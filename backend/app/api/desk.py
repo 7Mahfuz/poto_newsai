@@ -1,0 +1,181 @@
+"""Daily desk: what the hourly run found on the Potomac24 list today (or on an earlier day), by section."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.transcripts import _public_base
+from app.auth import require_admin
+from app.config import get_settings
+from app.db import get_db
+from app.models import DeskItem, GeneratedArticle, PipelineRun, as_utc
+from app.schemas import DraftJobOut
+from app.services import daily_desk, draft_jobs, image_edit, p24_categories
+
+router = APIRouter(prefix="/api/desk", tags=["desk"], dependencies=[Depends(require_admin)])
+
+HISTORY_DAYS = 14
+
+
+def _iso(dt: datetime | None) -> str | None:
+    return as_utc(dt).isoformat() if dt else None
+
+
+def _article(a: GeneratedArticle | None) -> dict | None:
+    if a is None:
+        return None
+    cands = a.image_candidates or []
+    return {
+        "id": a.id,
+        "headline": a.headline,
+        "dek": a.dek,
+        "status": a.status,
+        "image_url": a.image_url,
+        "image_credit": a.image_credit,
+        "p24_categories": a.p24_categories or [],
+        "has_source_image": any(c.get("provider") == "source" for c in cands),
+        "has_ai_image": any(c.get("ai_generated") for c in cands),
+        "created_at": _iso(a.created_at),
+    }
+
+
+def _item(d: DeskItem, a: GeneratedArticle | None) -> dict:
+    return {
+        "id": d.id,
+        "url": d.url,
+        "title": d.title,
+        "summary": d.summary,
+        "org_name": d.org_name,
+        "channel": d.channel,
+        "section": d.section,
+        "status": d.status,
+        "error": d.error,
+        "attempts": d.attempts,
+        "image_url": d.image_url,
+        "published_at": _iso(d.published_at),
+        "event_start": _iso(d.event_start),
+        "found_at": _iso(d.found_at),
+        "article": _article(a),
+    }
+
+
+@router.get("")
+def desk(day: date | None = None, db: Session = Depends(get_db)):
+    """One day's items (Eastern time; today by default), with the last two weeks' counts for the day picker."""
+    s = get_settings()
+    today = daily_desk.eastern_day(daily_desk._now())
+    day = day or today
+    start, end = daily_desk.day_bounds(day)
+    rows = list(db.scalars(select(DeskItem).where(DeskItem.found_at >= start, DeskItem.found_at < end)))
+    ids = [d.article_id for d in rows if d.article_id]
+    arts = {a.id: a for a in db.scalars(select(GeneratedArticle).where(GeneratedArticle.id.in_(ids)))} if ids else {}
+
+    since, _ = daily_desk.day_bounds(today - timedelta(days=HISTORY_DAYS - 1))
+    history: dict[date, dict] = {}
+    for found_at, status in db.execute(select(DeskItem.found_at, DeskItem.status).where(DeskItem.found_at >= since)):
+        h = history.setdefault(daily_desk.eastern_day(found_at), {"total": 0, "drafted": 0})
+        if status not in ("duplicate", "dismissed"):
+            h["total"] += 1
+        if status == "drafted":
+            h["drafted"] += 1
+
+    last = db.scalar(select(PipelineRun).order_by(PipelineRun.id.desc()).limit(1))
+    rows.sort(key=lambda d: as_utc(d.published_at or d.event_start or d.found_at), reverse=True)
+    return {
+        "day": day.isoformat(),
+        "today": today.isoformat(),
+        "days": [
+            {"day": d.isoformat(), **history.get(d, {"total": 0, "drafted": 0})}
+            for d in (today - timedelta(days=n) for n in range(HISTORY_DAYS))
+        ],
+        "items": [_item(d, arts.get(d.article_id)) for d in rows],
+        "last_run": None if last is None else {
+            "id": last.id, "status": last.status, "current_step": last.current_step,
+            "started_at": _iso(last.started_at), "finished_at": _iso(last.finished_at),
+            "stats": {k: last.stats.get(k) for k in ("scan", "write") if (last.stats or {}).get(k)},
+        },
+        "auto": {
+            "max_per_run": s.desk_max_drafts_per_run,
+            "lookback_hours": s.desk_lookback_hours,
+            "cron_minute": s.pipeline_cron_minute,
+            "ai_images": image_edit.available(),
+            "orgs": len(daily_desk.main_list(db)),
+        },
+    }
+
+
+class ItemPatch(BaseModel):
+    section: Literal["news", "events", "funding"] | None = None
+    # dismiss: hide an item nobody will write; restore: bring a dismissed one back (as not written yet)
+    action: Literal["dismiss", "restore"] | None = None
+
+
+def _get(db: Session, item_id: int) -> DeskItem:
+    d = db.get(DeskItem, item_id)
+    if d is None:
+        raise HTTPException(404, "That item is no longer on the desk. Refresh the page.")
+    return d
+
+
+@router.patch("/items/{item_id}")
+def update_item(item_id: int, body: ItemPatch, db: Session = Depends(get_db)):
+    d = _get(db, item_id)
+    if body.section:
+        d.section = body.section
+    if body.action == "dismiss":
+        if d.status in ("writing",):
+            raise HTTPException(409, "A draft is being written for this item right now. Wait for it to finish.")
+        d.status = "dismissed"
+    elif body.action == "restore" and d.status == "dismissed":
+        d.status = "drafted" if d.article_id else "older"
+    db.commit()
+    a = db.get(GeneratedArticle, d.article_id) if d.article_id else None
+    return _item(d, a)
+
+
+@router.post("/items/{item_id}/write", response_model=DraftJobOut, status_code=202)
+def write_item(item_id: int, request: Request, db: Session = Depends(get_db)):
+    """Write a draft for an item now (an older one, or one that was skipped or failed). Runs in the background."""
+    d = _get(db, item_id)
+    if d.status == "writing":
+        raise HTTPException(409, "A draft is already being written for this item.")
+    if d.article_id and db.get(GeneratedArticle, d.article_id):
+        raise HTTPException(409, "This item already has a draft. Open it from the desk.")
+    d.status, d.error = "writing", None
+    db.commit()
+    job = draft_jobs.create(
+        db,
+        {"desk_item_id": d.id, "items": [{"title": d.title, "url": d.url}], "base_url": _public_base(request)},
+        title=d.title,
+    )
+    from app.api.stories import _job_out
+
+    return _job_out(job)
+
+
+@router.get("/categories")
+def categories(db: Session = Depends(get_db)):
+    """potomac24.com's categories (live from the site, else the last list read, else the built-in snapshot)."""
+    cats, origin = p24_categories.load(db)
+    return {"categories": cats, "origin": origin}
+
+
+class DeskSettings(BaseModel):
+    free_sources: bool
+
+
+@router.get("/settings")
+def get_desk_settings(db: Session = Depends(get_db)):
+    return {"free_sources": daily_desk.free_sources_enabled(db)}
+
+
+@router.put("/settings")
+def put_desk_settings(body: DeskSettings, db: Session = Depends(get_db)):
+    daily_desk.set_free_sources(db, body.free_sources)
+    return {"free_sources": daily_desk.free_sources_enabled(db)}
