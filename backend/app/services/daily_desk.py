@@ -488,3 +488,100 @@ def step_write(db: Session, run_errors: list, limit: int) -> dict:
         stats["written"] += 1
     stats["waiting"] = db.query(DeskItem).filter(DeskItem.status == "queued").count()
     return stats
+
+
+# ---- Refresh chosen days (Review queue "Refresh news") ------------------------------------------------------
+REFRESH_KEY = "desk_refresh"
+MAX_REFRESH_DRAFTS = 30  # drafts started by one refresh; the rest stay on the desk under "Not written"
+REFRESH_STUCK = timedelta(minutes=20)  # a refresh "running" this long was lost (the API restarted)
+WRITABLE = ("queued", "older", "skipped", "failed")
+
+
+class RefreshBusy(Exception):
+    pass
+
+
+def refresh_state(db: Session) -> dict | None:
+    row = db.get(AppSetting, REFRESH_KEY)
+    return row.value if row is not None and isinstance(row.value, dict) else None
+
+
+def _set_refresh(db: Session, state: dict) -> dict:
+    row = db.get(AppSetting, REFRESH_KEY)
+    if row is None:
+        db.add(AppSetting(key=REFRESH_KEY, value=state))
+    else:
+        row.value = state
+    db.commit()
+    return state
+
+
+def begin_refresh(db: Session, date_from, date_to, mode: str) -> dict:
+    """Mark a refresh as running (one at a time). Raises RefreshBusy while another one runs."""
+    cur = refresh_state(db)
+    if cur and cur.get("status") == "running":
+        started = datetime.fromisoformat(cur["started_at"])
+        if _now() - started < REFRESH_STUCK:
+            raise RefreshBusy("A refresh is already running. Its drafts appear under Being written as they start.")
+    return _set_refresh(db, {
+        "status": "running", "step": "scan", "mode": mode, "date_from": date_from.isoformat(),
+        "date_to": date_to.isoformat(), "started_at": _now().isoformat(), "finished_at": None, "stats": {}, "error": None,
+    })
+
+
+def _in_days(item: DeskItem, start: datetime, end: datetime) -> bool:
+    """Published on those days. Undated items don't count: an old page found today would look like today's
+    news (they stay on the Daily desk under "Not written", with a Write draft button)."""
+    return item.published_at is not None and start <= as_utc(item.published_at) < end
+
+
+def run_refresh(db: Session, date_from, date_to, mode: str, base_url: str | None = None) -> dict:
+    """Read the list again, then write drafts for the chosen days' news.
+
+    mode "new": only news on those days without a draft yet.
+    mode "full": also delete those days' drafts still waiting for review and write them again (approved,
+    published and rejected stories are kept)."""
+    from app.services import draft_jobs, scan_store
+
+    state = refresh_state(db) or {}
+    try:
+        errors: list = []
+        scan = step_scan(db, errors)
+        state = _set_refresh(db, {**state, "step": "write", "stats": {"found": scan.get("found", 0), "new": scan.get("new", 0)}})
+        start, end = day_bounds(date_from)[0], day_bounds(date_to)[1]
+        rows = [d for d in db.scalars(select(DeskItem).where(DeskItem.status.notin_(("dismissed", "duplicate", "writing"))))
+                if _in_days(d, start, end)]
+        removed = kept = 0
+        todo: list[DeskItem] = []
+        for d in rows:
+            art = db.get(GeneratedArticle, d.article_id) if d.article_id else None
+            if art is None:
+                art = scan_store.existing_draft(db, [d.url])  # written earlier from a scan pick
+            if art is not None and mode == "full" and art.status == "draft":
+                db.delete(art)
+                removed += 1
+                d.article_id, d.status = None, "older"
+                art = None
+            if art is not None:
+                d.status, d.article_id = "drafted", art.id
+                kept += 1
+                continue
+            if d.status in WRITABLE or d.status == "drafted":
+                todo.append(d)
+        db.commit()
+        oldest = datetime.min.replace(tzinfo=timezone.utc)
+        todo.sort(key=lambda d: as_utc(d.published_at or oldest), reverse=True)
+        started = 0
+        for d in todo[:MAX_REFRESH_DRAFTS]:
+            d.status, d.error = "writing", None
+            db.commit()
+            draft_jobs.create(db, {"desk_item_id": d.id, "items": [{"title": d.title, "url": d.url}], "base_url": base_url}, title=d.title)
+            started += 1
+        stats = {**state["stats"], "in_days": len(rows), "removed": removed, "kept": kept, "writing": started,
+                 "left": max(0, len(todo) - started), "feed_errors": len(errors)}
+        return _set_refresh(db, {**state, "status": "done", "step": None, "finished_at": _now().isoformat(), "stats": stats})
+    except Exception as e:  # noqa: BLE001 - reported on the page
+        log.exception("Refresh failed")
+        db.rollback()
+        return _set_refresh(db, {**state, "status": "failed", "step": None, "finished_at": _now().isoformat(),
+                                 "error": friendly_error(e)})

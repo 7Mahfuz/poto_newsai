@@ -1,14 +1,17 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { CalendarDays, DownloadCloud, LayoutGrid, Newspaper, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react'
+import { CalendarDays, DownloadCloud, LayoutGrid, Newspaper, Search, ShieldAlert, ShieldCheck, Trash2, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DraftJobsPanel } from '../components/DraftJobs'
+import { RefreshNewsButton, RefreshStatus } from '../components/RefreshNews'
 import { RunButton } from '../components/RunButton'
 import { Tip } from '../components/Tooltip'
 import { Button, Empty, Input, OriginalityMeter, PageHeader, SafeImg, Skeleton, StatusPill } from '../components/ui'
 import { api } from '../lib/api'
+import { useConfirm } from '../lib/confirm'
+import { toast } from 'sonner'
 import { CATEGORIES, categoryMeta } from '../lib/categories'
 import { ago } from '../lib/format'
 import { inkForName } from '../lib/ink'
@@ -115,10 +118,11 @@ export function Queue() {
 
   return (
     <div>
-      <PageHeader eyebrow="Review queue" title={category ? `${category} drafts` : 'Drafts'} actions={<RunButton />}>
+      <PageHeader eyebrow="Review queue" title={category ? `${category} drafts` : 'Drafts'} actions={<RefreshNewsButton from={from} to={to} rangeText={rangeText} />}>
         AI-written stories wait here until you approve them. Nothing is published automatically.
       </PageHeader>
 
+      <RefreshStatus />
       <DraftJobsPanel />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -318,10 +322,50 @@ function TopicChip({ label, icon: Icon, count, active, onClick }: { label: strin
   )
 }
 
+function DeleteDraft({ a }: { a: ArticleCard }) {
+  const qc = useQueryClient()
+  const confirm = useConfirm()
+  const remove = useMutation({
+    mutationFn: () => api.deleteArticle(a.id),
+    onSuccess: () => {
+      toast.success('Draft deleted', { description: a.headline })
+      for (const key of ['articles', 'article-counts', 'dashboard', 'stories', 'desk']) qc.invalidateQueries({ queryKey: [key] })
+    },
+    onError: (e: Error) => toast.error("Draft wasn't deleted", { description: e.message }),
+  })
+  const ask = async () => {
+    const ok = await confirm({
+      title: 'Delete this draft?',
+      body: (
+        <>
+          <span className="font-medium text-ink">{a.headline}</span> will be removed for good. The news it came from stays on the
+          Daily desk, where you can have it written again.
+        </>
+      ),
+      confirmLabel: 'Delete draft',
+      tone: 'danger',
+    })
+    if (ok) remove.mutate()
+  }
+  return (
+    <Tip tip={{ title: 'Delete draft', description: 'Remove this draft for good (you are asked first).' }}>
+      <button
+        type="button"
+        onClick={ask}
+        disabled={remove.isPending}
+        aria-label={`Delete "${a.headline}"`}
+        className="absolute right-3 top-3 z-10 grid size-8 place-items-center rounded-lg bg-canvas/85 text-muted shadow-sm backdrop-blur hover:bg-danger hover:text-white disabled:opacity-50"
+      >
+        <Trash2 className="size-4" />
+      </button>
+    </Tip>
+  )
+}
+
 function DraftCard({ a, i }: { a: ArticleCard; i: number }) {
   const topic = categoryMeta(a.category)
   return (
-    <motion.div className="min-w-0" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.04, duration: 0.35 }}>
+    <motion.div className="relative min-w-0" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.04, duration: 0.35 }}>
       <Link
         to={`/review/${a.id}`}
         className="group flex h-full flex-col overflow-hidden rounded-2xl border border-line-soft bg-panel transition-all duration-200 hover:-translate-y-0.5 hover:border-line hover:shadow-[0_18px_40px_-22px_rgb(0_0_0/0.35)]"
@@ -363,6 +407,7 @@ function DraftCard({ a, i }: { a: ArticleCard; i: number }) {
           <p className="mt-2 font-mono text-[0.625rem] text-faint">{ago(a.created_at)}</p>
         </div>
       </Link>
+      <DeleteDraft a={a} />
     </motion.div>
   )
 }

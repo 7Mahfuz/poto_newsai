@@ -402,6 +402,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
             })
             if (ok) remove.mutate()
           }} />
+          <ImagePicker article={article} onPick={(c) => save.mutate({ image_url: c.url, image_credit: creditOf(c) })} onUpdated={refresh} />
           <Regenerate article={article} onDone={refresh} editing={editing} onReopen={() => decide('reopen')} />
           <AiTools
             article={article}
@@ -428,7 +429,6 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
               <div className="mt-4 flex flex-wrap gap-1.5">{article.tags.map((t) => <Chip key={t}>#{t}</Chip>)}</div>
             )}
           </Card>
-          <ImagePicker article={article} onPick={(c) => save.mutate({ image_url: c.url, image_credit: creditOf(c) })} onUpdated={refresh} />
           <Feedback article={article} onSave={(body) => save.mutate(body)} />
         </aside>
       </div>
@@ -1165,6 +1165,15 @@ function HeroImage({ article, onConfirmRights, confirming }: { article: ArticleD
   )
 }
 
+/** What kind of picture a candidate is, for its label in the picker. */
+function kindOf(c: ImageCandidate): string {
+  if (c.ai_edited) return 'AI remake'
+  if (c.ai_generated) return 'AI picture'
+  if (c.provider === 'source') return 'Source photo'
+  if (c.provider === 'upload') return 'Upload'
+  return 'Free photo'
+}
+
 function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; onPick: (c: ImageCandidate) => void; onUpdated: (d: ArticleDetail) => void }) {
   const candidates = article.image_candidates ?? []
   const [query, setQuery] = useState('')
@@ -1183,7 +1192,10 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
   return (
     <Card className="scroll-mt-24 p-5">
       <div id="image-panel" />
-      <Eyebrow>Image</Eyebrow>
+      <div className="flex items-baseline justify-between gap-2">
+        <Eyebrow>Images{candidates.length > 0 && ` · ${candidates.length}`}</Eyebrow>
+        {candidates.length > 1 && <span className="text-[0.6875rem] text-faint">Click one to use it</span>}
+      </div>
       <form
         className="mt-3 flex gap-2"
         onSubmit={(e) => {
@@ -1216,7 +1228,7 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
         <p className="mt-2 text-sm text-muted">No images yet. Search above with a place, object or setting from the story.</p>
       ) : (
         <>
-          <div className="mt-3 grid grid-cols-3 gap-2">
+          <div className="mt-3 grid grid-cols-2 gap-2">
             {candidates.map((c) => {
               const active = c.url === article.image_url
               const caution = !c.safe && !c.rights_confirmed
@@ -1241,18 +1253,25 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
                   <button
                     onClick={() => onPick(c)}
                     aria-label={`Use image: ${creditOf(c)}`}
-                    className={clsx('group relative aspect-square overflow-hidden rounded-lg border-2 transition-all', active ? 'border-accent' : 'border-transparent hover:border-line')}
+                    className={clsx('group relative aspect-[4/3] overflow-hidden rounded-lg border-2 transition-all', active ? 'border-accent ring-2 ring-accent/30' : 'border-transparent hover:border-line')}
                   >
-                    <SafeImg src={c.thumb ?? c.url} alt="" loading="lazy" className="size-full object-cover" />
-                    {caution && (
-                      <span className="absolute left-1 top-1 grid size-5 place-items-center rounded-full bg-canvas/90 text-accent" aria-label="Rights not confirmed">
-                        <ShieldAlert className="size-3" />
-                      </span>
-                    )}
+                    <SafeImg src={c.thumb ?? c.url} alt="" loading="lazy" className="size-full object-cover transition-transform group-hover:scale-[1.03]" />
+                    <span className="absolute left-1 top-1 flex items-center gap-1">
+                      <span className="rounded bg-canvas/90 px-1.5 py-px font-mono text-[0.5625rem] uppercase tracking-wide text-ink">{kindOf(c)}</span>
+                      {caution && (
+                        <span className="grid size-4 place-items-center rounded-full bg-canvas/90 text-accent" aria-label="Rights not confirmed">
+                          <ShieldAlert className="size-2.5" />
+                        </span>
+                      )}
+                    </span>
                     <span className="absolute inset-x-0 bottom-0 truncate bg-canvas/85 px-1 py-0.5 text-center font-mono text-[0.5625rem] text-muted">
                       {shortCredit(c)}
                     </span>
-                    {active && <span className="absolute right-1 top-1 grid size-5 place-items-center rounded-full bg-accent text-on-accent"><Check className="size-3" /></span>}
+                    {active && (
+                      <span className="absolute right-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-accent px-1.5 py-px font-mono text-[0.5625rem] uppercase text-on-accent">
+                        <Check className="size-2.5" /> In use
+                      </span>
+                    )}
                   </button>
                 </Tip>
               )

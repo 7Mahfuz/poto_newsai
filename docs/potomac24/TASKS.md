@@ -380,6 +380,22 @@ Code: `backend/app/services/scan_store.py`, `api/sources.py` (GET `/potomac24/sc
 (compose-picked 409), `api/articles.py` (`date_from`/`date_to`), `services/daily_desk.py` (`auto_picture`,
 `remake_candidate`), `services/image_edit.py` (`recreate`); `frontend/src/pages/Queue.tsx`, `components/NewsScan.tsx`.
 
+## 27. Review queue: delete a draft, Refresh news for the chosen days (2026-12-09)
+
+- **Delete** (bin icon on every draft card, asks first). The news stays on the Daily desk to be written again.
+- **Refresh news** (Review queue header) for the dates picked (today by default), two choices:
+  - **Just new ones**: reads the Potomac24 list again and writes drafts only for that period's news without a draft.
+  - **Full refresh**: also deletes that period's drafts still in review and writes them again. Approved, published
+    and rejected stories are kept.
+  News counts for a day by its **publish date** (Eastern); undated items stay on the Daily desk (an old page found
+  today would otherwise look like today's news). Up to 30 drafts per refresh; the rest wait for the next one.
+  Runs in the background (`POST/GET /api/desk/refresh`), one at a time; a strip shows progress, the drafts show
+  under Being written.
+- Dry run on the real list (AI stubbed): yesterday had 11 dated items, 11 drafts queued; a second run queued none.
+
+Code: `daily_desk.run_refresh`, `api/desk.py`, `tests/test_refresh.py`; `frontend/src/components/RefreshNews.tsx`,
+`pages/Queue.tsx`.
+
 ## Ideas for later
 - Mark the old published article as "superseded" when its update is published.
 - Quick edits on a selected paragraph only, not just the whole draft.

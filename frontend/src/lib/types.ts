@@ -769,6 +769,22 @@ export interface DeskItem {
   article: DeskArticle | null
 }
 
+/** "new": only news without a draft; "full": also rewrite the days' drafts still in review. */
+export type RefreshMode = 'new' | 'full'
+
+/** Review queue "Refresh news" for chosen days. */
+export interface DeskRefresh {
+  status: 'running' | 'done' | 'failed'
+  step: 'scan' | 'write' | null
+  mode: RefreshMode
+  date_from: string
+  date_to: string
+  started_at: string
+  finished_at: string | null
+  error: string | null
+  stats: { found?: number; new?: number; in_days?: number; removed?: number; kept?: number; writing?: number; left?: number; feed_errors?: number }
+}
+
 export interface DeskDay {
   day: string
   today: string

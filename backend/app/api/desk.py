@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from datetime import date, datetime, timedelta
 from typing import Literal
 
@@ -179,3 +180,43 @@ def get_desk_settings(db: Session = Depends(get_db)):
 def put_desk_settings(body: DeskSettings, db: Session = Depends(get_db)):
     daily_desk.set_free_sources(db, body.free_sources)
     return {"free_sources": daily_desk.free_sources_enabled(db)}
+
+
+class RefreshIn(BaseModel):
+    date_from: date
+    date_to: date
+    # new: only news without a draft yet; full: also rewrite the days' drafts still waiting for review
+    mode: Literal["new", "full"] = "new"
+
+
+def _refresh_thread(date_from: date, date_to: date, mode: str, base_url: str) -> None:
+    from app.db import SessionLocal
+
+    with SessionLocal() as db:
+        daily_desk.run_refresh(db, date_from, date_to, mode, base_url)
+
+
+@router.post("/refresh", status_code=202)
+def start_refresh(body: RefreshIn, request: Request, db: Session = Depends(get_db)):
+    """Read the Potomac24 list again and write drafts for the chosen days (Eastern time). Runs in the background:
+    GET /api/desk/refresh shows its progress; the drafts show under Being written."""
+    date_from, date_to = sorted((body.date_from, body.date_to))
+    today = daily_desk.eastern_day(daily_desk._now())
+    if date_from > today:
+        raise HTTPException(422, "Those days haven't happened yet. Pick today or earlier.")
+    if (date_to - date_from).days > 31:
+        raise HTTPException(422, "Refresh at most a month at a time.")
+    try:
+        state = daily_desk.begin_refresh(db, date_from, min(date_to, today), body.mode)
+    except daily_desk.RefreshBusy as e:
+        raise HTTPException(409, str(e)) from e
+    threading.Thread(
+        target=_refresh_thread, args=(date_from, min(date_to, today), body.mode, _public_base(request)), daemon=True
+    ).start()
+    return state
+
+
+@router.get("/refresh")
+def refresh_status(db: Session = Depends(get_db)):
+    """The last refresh (null if none ran)."""
+    return daily_desk.refresh_state(db)
