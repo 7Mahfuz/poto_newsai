@@ -442,3 +442,27 @@ def test_cover_ai(api, wp, monkeypatch):
     monkeypatch.setattr(llm, "get_router", lambda: Down())
     r = api.post("/api/magazine/cover/ai", json={"options": {"post_ids": [1]}, "instruction": "make it navy"})
     assert r.status_code == 503 and "AI" in r.json()["detail"]
+
+
+def test_cover_photo_made_by_ai(api, wp, monkeypatch):
+    from app.services import image_edit
+
+    asked = []
+    monkeypatch.setattr(image_edit, "available", lambda: True)
+    monkeypatch.setattr(image_edit, "generate", lambda d, shape="wide": asked.append((d, shape)) or (b"\xff\xd8\xffpicture", "image/jpeg"))
+    # Empty description: the AI pictures the issue from its title and lead stories, in portrait for a cover.
+    r = api.post("/api/magazine/cover/photo-ai", json={"options": {"post_ids": [1], "title": "Funding Special"}, "description": ""})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert "Funding Special" in out["description"] and asked[-1][1] == "portrait"
+    assert api.get(f"/api/uploads/{out['id']}").status_code == 200
+    # It works as the cover photo inside a design, like an uploaded one.
+    html = api.post("/api/magazine/export?format=html", json={"post_ids": [1], "cover_upload_id": out["id"], "cover_upload_role": "photo"})
+    assert html.status_code == 200 and out["id"] in html.text
+
+    api.post("/api/magazine/cover/photo-ai", json={"options": {"post_ids": [1]}, "description": "Baltimore harbour at sunrise"})
+    assert asked[-1][0] == "Baltimore harbour at sunrise"
+
+    monkeypatch.setattr(image_edit, "available", lambda: False)
+    r = api.post("/api/magazine/cover/photo-ai", json={"options": {"post_ids": [1]}, "description": "x"})
+    assert r.status_code == 503 and "upload a photo" in r.json()["detail"]

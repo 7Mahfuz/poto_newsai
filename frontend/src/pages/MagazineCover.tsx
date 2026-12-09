@@ -1,6 +1,6 @@
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { Check, ChevronDown, Code2, Download, HelpCircle, ImagePlus, Sparkles, Trash2, Undo2, Upload } from 'lucide-react'
+import { Check, ChevronDown, Code2, Download, HelpCircle, ImagePlus, Sparkles, Trash2, Undo2, Upload, Wand2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -89,6 +89,10 @@ export function MagazineCover({
   const [aiBusy, setAiBusy] = useState(false)
   const [aiResult, setAiResult] = useState<{ summary: string; before: Snapshot } | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [photoPrompt, setPhotoPrompt] = useState('')
+  const [photoBusy, setPhotoBusy] = useState(false)
+  // Whether the image in the upload slot was made by AI (labels only; the slot holds one image either way).
+  const [aiPhotoId, setAiPhotoId] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
   // The gallery only depends on what a cover shows, not on layout or the editor's note.
@@ -207,6 +211,31 @@ export function MagazineCover({
     }
   }
 
+  const makeAiPhoto = async () => {
+    if (hasUpload && settings.cover_upload_id !== aiPhotoId) {
+      const ok = await confirm({
+        title: 'Replace your uploaded image?',
+        body: <p>The cover holds one image of your own. The AI photo takes the place of the one you uploaded (you can upload it again later).</p>,
+        confirmLabel: 'Make the AI photo',
+      })
+      if (!ok) return
+    }
+    setPhotoBusy(true)
+    try {
+      const res = await api.magazineCoverPhotoAI({ ...body, cover_upload_id: null }, photoPrompt.trim())
+      setAiPhotoId(res.id)
+      set({ cover_upload_id: res.id, cover_upload_role: 'photo', ...(style === 'upload' ? { cover_style: 'classic' as const } : {}) })
+      if (!photoPrompt.trim()) setPhotoPrompt(res.description)
+      toast.success('AI cover photo ready', {
+        description: photoPrompt.trim() ? 'It is now the cover photo. Not right? Change the description and make another.' : 'Pictured from the issue title and lead stories. Edit the description and make another if you like.',
+      })
+    } catch (e) {
+      toast.error("The AI cover photo wasn't made", { description: (e as Error).message })
+    } finally {
+      setPhotoBusy(false)
+    }
+  }
+
   const removeUpload = async () => {
     const ok = await confirm({
       title: 'Remove the uploaded image?',
@@ -241,7 +270,7 @@ export function MagazineCover({
       {help && (
         <div className="space-y-2 rounded-xl border border-line-soft bg-panel-2 p-3 text-[0.8125rem] leading-relaxed text-muted">
           <p><b className="text-ink">1. Pick a design.</b> Potomac24 Classic is the default. Every design uses your title, subtitle, date, photo and lead headlines, so it updates as you edit.</p>
-          <p><b className="text-ink">2. Adjust the text and colour</b> below: cover label, accent colour, cover photo and cover lines.</p>
+          <p><b className="text-ink">2. Adjust the text and colour</b> below: cover label, accent colour, cover photo and cover lines. No good photo? <i>Make the cover photo with AI</i> pictures one for you.</p>
           <p><b className="text-ink">3. Describe a change to the AI</b>, in plain words: “make the background navy and the title red”, “add a ‘Special Funding Issue’ banner”. It rewrites the design; Undo brings the old one back.</p>
           <p><b className="text-ink">4. Or bring your own design.</b> Upload an image (portrait A4, ideally 2480 × 3508 px, JPEG or PNG) to use as the whole cover or as its photo, or upload an .html file. Start from <i>Download template</i> to get one that keeps the {'{{title}}'}, {'{{photo}}'} and other placeholders live.</p>
           <p className="text-xs text-faint">The HTML, Print/PDF and PDF exports show the cover exactly as in the preview. Word gets a simpler branded cover with the same logo, photo and text (or your uploaded image).</p>
@@ -307,7 +336,7 @@ export function MagazineCover({
                 {withPhotos.map((p) => (
                   <option key={p.id} value={p.id}>{p.title.slice(0, 80)}</option>
                 ))}
-                {hasUpload && <option value="upload">Your uploaded image</option>}
+                {hasUpload && <option value="upload">{settings.cover_upload_id === aiPhotoId ? 'AI-made photo' : 'Your uploaded image'}</option>}
               </Select>
             </Field>
             <label className="block">
@@ -327,6 +356,33 @@ export function MagazineCover({
                 )}
               </span>
             </label>
+          </div>
+          <div className="space-y-2 rounded-xl border border-line-soft p-3">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <Wand2 className="size-4 text-accent" /> Make the cover photo with AI
+            </div>
+            <Textarea
+              rows={2}
+              maxLength={600}
+              value={photoPrompt}
+              placeholder="Optional: what the photo should show, e.g. “Baltimore harbour at sunrise with modern offices”. Leave empty and the AI pictures the issue’s theme."
+              onChange={(e) => setPhotoPrompt(e.target.value)}
+            />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[0.6875rem] text-faint">A new portrait picture, used as the cover photo in your design. Takes up to a minute.</span>
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Wand2 className="size-3.5" />}
+                loading={photoBusy}
+                disabled={body.post_ids.length === 0}
+                disabledReason="Pick at least one story first."
+                tip={{ title: 'Make an AI cover photo', description: 'A realistic editorial picture: no text, logos or real people. Your title and cover lines sit on top of it.', effect: 'ai' }}
+                onClick={() => void makeAiPhoto()}
+              >
+                {photoBusy ? 'Making…' : settings.cover_upload_id && settings.cover_upload_id === aiPhotoId ? 'Make another' : 'Make with AI'}
+              </Button>
+            </div>
           </div>
           <label className="flex items-center justify-between gap-3 text-sm">
             <span>
@@ -414,7 +470,7 @@ export function MagazineCover({
         {hasUpload && (
           <div className="space-y-2 rounded-lg border border-line-soft p-2.5">
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-ink">Uploaded image</span>
+              <span className="font-medium text-ink">{settings.cover_upload_id === aiPhotoId ? 'AI-made image' : 'Uploaded image'}</span>
               <button type="button" onClick={() => void removeUpload()} className="inline-flex items-center gap-1 text-faint hover:text-danger">
                 <Trash2 className="size-3.5" /> Remove
               </button>

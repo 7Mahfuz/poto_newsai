@@ -203,12 +203,17 @@ def _edit(data: bytes, prompt: str) -> tuple[bytes, str]:
 
 GENERATE_PROMPT = (
     "Editorial news photograph for a regional business and innovation news site. {description}. Realistic, "
-    "natural light, documentary style, wide 16:9 composition. No text, captions, logos, watermarks or "
+    "natural light, documentary style, {shape}. No text, captions, logos, watermarks or "
     "recognizable real people."
 )
+SHAPES = {
+    "wide": ("wide 16:9 composition", "1024", "576"),
+    # A magazine cover: tall, with calm space at the top and bottom where the title and cover lines sit.
+    "portrait": ("tall portrait 3:4 composition with calm space at the top and bottom for magazine text", "768", "1024"),
+}
 
 
-def generate(description: str) -> tuple[bytes, str]:
+def generate(description: str, shape: str = "wide") -> tuple[bytes, str]:
     """A new picture from a text description (no photo to start from). Returns (image bytes, content type).
 
     Same accounts and rotation as `remake`. FLUX.1 [schnell] takes JSON; FLUX.2 models take a form."""
@@ -221,7 +226,8 @@ def generate(description: str) -> tuple[bytes, str]:
     description = " ".join(description.split()).strip().rstrip(".")
     if not description:
         raise ImageEditError("Describe the picture first.")
-    prompt = GENERATE_PROMPT.format(description=description)[:2000]
+    words, width, height = SHAPES.get(shape, SHAPES["wide"])
+    prompt = GENERATE_PROMPT.format(description=description, shape=words)[:2000]
     model = s.image_gen_model
     pool = _pool()
     failures: list[AccountUnusable] = []
@@ -233,7 +239,7 @@ def generate(description: str) -> tuple[bytes, str]:
         try:
             if "flux-2" in model:
                 # FLUX.2 only takes multipart/form-data: plain fields sent as form parts.
-                form = {"prompt": (None, prompt), "width": (None, "1024"), "height": (None, "576")}
+                form = {"prompt": (None, prompt), "width": (None, width), "height": (None, height)}
                 r = httpx.post(url, headers=headers, files=form, timeout=TIMEOUT)
             else:
                 r = httpx.post(url, headers=headers, json={"prompt": prompt, "steps": 6}, timeout=TIMEOUT)

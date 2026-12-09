@@ -252,6 +252,16 @@ PLACEHOLDERS: dict[str, str] = {
     "color": "Accent colour chosen in the editor, e.g. #e52521",
 }
 
+def photo_description(issue: Issue) -> str:
+    """What an AI cover photo should show when the editor didn't say: the issue's theme from its title and
+    lead stories (the editor sees this and can change it before trying again)."""
+    o = issue.options
+    leads = "; ".join(_clip(a.title, 90) for a in issue.articles[:3])
+    theme = f"the theme of a magazine issue titled “{o.title}”" if o.title else "a regional innovation magazine"
+    return _clip(f"A striking cover photo that captures {theme}, for entrepreneurs and innovators in Maryland, "
+                 f"Virginia and Washington, D.C. Lead stories: {leads}", 560)
+
+
 _PLACEHOLDER = re.compile(r"\{\{\s*([a-z_0-9]+)\s*\}\}")
 
 

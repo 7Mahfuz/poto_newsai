@@ -178,6 +178,9 @@ export const api = {
   magazineCovers: (body: MagazineOptions) => request<CoverGallery>('/api/magazine/covers', { method: 'POST', body: json(body) }),
   magazineCoverAI: (options: MagazineOptions, instruction: string) =>
     request<CoverAIResult>('/api/magazine/cover/ai', { method: 'POST', body: json({ options, instruction }) }),
+  /** A new AI cover photo (portrait, up to a minute). Empty description: the AI pictures the issue's theme. */
+  magazineCoverPhotoAI: (options: MagazineOptions, description: string) =>
+    request<{ id: string; url: string; description: string }>('/api/magazine/cover/photo-ai', { method: 'POST', body: json({ options, description }) }),
   magazineCleanCover: (html: string) => request<{ html: string }>('/api/magazine/cover/clean', { method: 'POST', body: json({ html }) }),
 
   opportunities: (kind: OpportunityKind) => request<OpportunityList>(`/api/opportunities${qs({ kind })}`),

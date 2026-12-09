@@ -2,6 +2,7 @@
 magazine issue (HTML, PDF or Word). Nothing is stored: each export is built from the live site (an uploaded
 cover image lives with the other uploads)."""
 
+import uuid
 from datetime import date
 from typing import Literal
 
@@ -13,6 +14,7 @@ from app.api.transcripts import _public_base
 from app.auth import require_admin
 from app.db import get_db
 from app.models import Upload
+from app.services import daily_desk, image_edit
 from app.services import magazine as svc
 from app.services import magazine_covers as covers
 from app.services.llm.router import LLMError
@@ -155,6 +157,35 @@ def clean_cover_html(body: CoverHtmlIn):
         return {"html": covers.sanitize(body.html)}
     except covers.CoverHtmlError as e:
         raise HTTPException(422, str(e)) from e
+
+
+class CoverPhotoIn(BaseModel):
+    options: svc.MagazineOptions
+    description: str = Field("", max_length=600)
+
+
+@router.post("/cover/photo-ai")
+def cover_photo_ai(body: CoverPhotoIn, request: Request, db: Session = Depends(get_db)):
+    """Make a new cover photo with AI (portrait, up to a minute). Empty description: the AI pictures the issue's
+    theme from its title and lead stories. Stored with the uploads; the editor uses it like an uploaded photo."""
+    if not image_edit.available():
+        raise HTTPException(
+            503,
+            "AI pictures aren't set up on the server. Add the free Cloudflare Workers AI account "
+            "(CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN), or upload a photo instead.",
+        )
+    description = body.description.strip()
+    if not description:
+        description = covers.photo_description(_issue(body.options.model_copy(update={"cover_upload_id": None}), request, db))
+    try:
+        data, ctype = daily_desk._compact(*image_edit.generate(description, shape="portrait"))
+    except image_edit.ImageEditError as e:
+        raise HTTPException(502, str(e)) from e
+    up = Upload(id=uuid.uuid4().hex, filename="ai-cover.jpg" if ctype == "image/jpeg" else "ai-cover.png",
+                content_type=ctype, size=len(data), data=data)
+    db.add(up)
+    db.commit()
+    return {"id": up.id, "url": f"{_public_base(request)}/api/uploads/{up.id}", "description": description}
 
 
 class CoverAIIn(BaseModel):
