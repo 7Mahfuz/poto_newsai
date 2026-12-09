@@ -3,8 +3,9 @@
  * at a glance where it started and open the original post.
  */
 import { clsx } from 'clsx'
-import { Camera, ExternalLink } from 'lucide-react'
+import { Camera, ExternalLink, Globe } from 'lucide-react'
 import { PLATFORM_LABEL, type Platform } from '../lib/social'
+import type { SocialPostLink } from '../lib/types'
 import { Tip } from './Tooltip'
 
 /** The platform's small square mark, drawn in its own colour. */
@@ -50,5 +51,46 @@ export function SocialBadge({ platform, href, solid = false, className }: { plat
         </span>
       )}
     </Tip>
+  )
+}
+
+/** The website's mark: a globe, in the same small square as the platform marks. */
+export function WebsiteMark({ className }: { className?: string }) {
+  return (
+    <span aria-hidden className={clsx('inline-grid size-4 shrink-0 place-items-center rounded-[3px] bg-emerald-600 text-white', className)}>
+      <Globe className="size-2.5" strokeWidth={2.5} />
+    </span>
+  )
+}
+
+/** "Website" chip: the story was found on an organization's website (or a news site), not only on social media. */
+export function WebsiteBadge({ alsoOn = [], solid = false, className }: { alsoOn?: Platform[]; solid?: boolean; className?: string }) {
+  const chip = clsx(
+    'inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[0.6875rem] font-medium',
+    solid ? 'bg-canvas/90 text-ink shadow-sm' : 'border border-line-soft bg-panel-2 text-ink',
+    className,
+  )
+  const also = alsoOn.map((p) => PLATFORM_LABEL[p]).join(' and ')
+  const tip = also
+    ? { title: `On the website and ${also}`, description: `The same story was found on a website and in a ${also} post, and they were checked to be one story. Both are used to write it.` }
+    : { title: 'From a website', description: "This story was found on a website (the organization's own news or a news site)." }
+  return (
+    <Tip tip={tip}>
+      <span className={chip}>
+        <WebsiteMark /> Website
+      </span>
+    </Tip>
+  )
+}
+
+/** Every place a story was found, as chips: Website, then each social platform. Nothing when neither is known. */
+export function SourceBadges({ websiteUrl, posts, solid = false, className }: { websiteUrl?: string | null; posts: SocialPostLink[]; solid?: boolean; className?: string }) {
+  const platforms = [...new Set(posts.map((p) => p.platform))]
+  if (!websiteUrl && !platforms.length) return null
+  return (
+    <div className={clsx('flex flex-wrap justify-end gap-1', className)}>
+      {websiteUrl && <WebsiteBadge alsoOn={platforms} solid={solid} />}
+      {platforms.map((p) => <SocialBadge key={p} platform={p} solid={solid} />)}
+    </div>
   )
 }

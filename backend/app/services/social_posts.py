@@ -499,11 +499,42 @@ def find_match(db: Session, post: dict, now: datetime) -> DeskItem | None:
     return None
 
 
+def match_post_item(db: Session, item: dict, now: datetime) -> DeskItem | None:
+    """The reverse of find_match: a LinkedIn/Facebook post item already on the desk that is the same story as
+    website news found now. The post linked to the page, or the news headline is in the post's opening."""
+    url, title = item.get("url") or "", item.get("title") or ""
+    q = select(DeskItem).where(
+        DeskItem.found_at >= now - MATCH_WINDOW, DeskItem.channel.in_(PLATFORMS),
+        DeskItem.status.notin_(("duplicate", "dismissed")),
+    )
+    if item.get("org_id"):
+        q = q.where(DeskItem.org_id == item["org_id"])
+    for cand in db.scalars(q):
+        note = (cand.extra or {}).get("post") or {}
+        if url and url in (note.get("links") or []):
+            return cand
+        if same_story(title, note.get("text") or cand.summary or ""):
+            return cand
+    return None
+
+
+def website_url(item: DeskItem, sources: list[RawArticle] | None = None) -> str | None:
+    """The website page behind a desk item: its own page, website news joined to its post, or (once drafted) a
+    source that isn't a social post. None when the story is known only from social media."""
+    if item.channel not in PLATFORMS:
+        return item.url
+    for w in (item.extra or {}).get("websites") or []:
+        if w.get("url"):
+            return w["url"]
+    return next((s.url for s in sources or [] if s.url and not platform_of(s.url)), None)
+
+
 def _post_note(post: dict) -> dict:
     return {
         "platform": post["platform"], "url": post["url"], "author": post["author"], "text": post["text"][:6000],
         "published_at": post["published_at"].isoformat() if post["published_at"] else None,
         "links": post["links"], "short_links": post["short_links"],
+        "image_url": (post.get("image_url") or None) and post["image_url"][:1500],
     }
 
 
@@ -562,17 +593,20 @@ def _post_text(note: dict, org_name: str) -> str:
 
 
 def post_source(db: Session, note: dict, org_name: str, title: str) -> RawArticle:
-    """The post itself as a source article (credited to the organization's page)."""
+    """The post itself as a source article (credited to the organization's page). The post's own photo goes
+    with it, so the draft shows the real picture (and the AI picture is remade from it) instead of a drawing."""
     text = _post_text(note, org_name)
+    image = note.get("image_url") or None
     existing = db.scalar(select(RawArticle).where(RawArticle.url == note["url"]))
     if existing is not None:
         existing.text, existing.content_hash, existing.status = text, content_hash(text), "picked"
+        existing.image_url = existing.image_url or image
         return existing
     outlet = f"{org_name} on {LABEL.get(note.get('platform'), 'social media')}"
     src = _source_for(db, Pick(url=note["url"], title=title, outlet=outlet, category="Business"))
     raw = RawArticle(
         source_id=src.id, url=note["url"], title=title[:800], published_at=_when(note.get("published_at")),
-        feed_summary=note["text"][:1000], text=text, content_hash=content_hash(text), status="picked",
+        feed_summary=note["text"][:1000], text=text, image_url=image, content_hash=content_hash(text), status="picked",
     )
     raw.source = src
     db.add(raw)
@@ -580,9 +614,9 @@ def post_source(db: Session, note: dict, org_name: str, title: str) -> RawArticl
     return raw
 
 
-def linked_source(db: Session, links: list[str], title: str) -> RawArticle | None:
+def linked_source(db: Session, links: list[str], title: str, tries: int = LINKS_PER_POST) -> RawArticle | None:
     """The first linked page with readable article text."""
-    for link in links[:LINKS_PER_POST]:
+    for link in links[:tries]:
         found, _ = store_picks(db, [Pick(url=link, title=title, outlet=_host(link) or "Linked page", category="Business")])
         if found:
             return found[0]
@@ -592,13 +626,17 @@ def linked_source(db: Session, links: list[str], title: str) -> RawArticle | Non
 def sources_for_post_item(db: Session, item: DeskItem) -> list[RawArticle]:
     """A desk item made from a post: its linked article (when readable) and the post. Raises DeskSkip."""
     note = (item.extra or {}).get("post") or {}
-    article = linked_source(db, note.get("links") or [], item.title)
+    # Website news found later for the same story comes first: it's the organization's own account.
+    joined = [w["url"] for w in (item.extra or {}).get("websites") or [] if w.get("url")]
+    links = list(dict.fromkeys(joined + (note.get("links") or [])))
+    article = linked_source(db, links, item.title, tries=LINKS_PER_POST + len(joined))
     long_enough = len(note.get("text") or "") >= MIN_POST_TEXT
     if article is None and not long_enough:
         why = "its link has no readable article" if note.get("links") else "it has no readable link"
         raise daily_desk.DeskSkip(f"Not written: the post is too short to write a story from and {why}.")
     sources = [article] if article else []
-    sources.append(post_source(db, note, item.org_name, item.title))
+    # Items stored before the note kept the photo have it only on the item itself.
+    sources.append(post_source(db, {**note, "image_url": note.get("image_url") or item.image_url}, item.org_name, item.title))
     return sources
 
 

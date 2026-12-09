@@ -7,7 +7,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { DraftJobsPanel } from '../components/DraftJobs'
 import { RefreshNewsButton, RefreshStatus } from '../components/RefreshNews'
 import { SocialPostsButton, SocialStatusCard } from '../components/SocialPosts'
-import { SocialBadge } from '../components/SocialBadge'
+import { SourceBadges } from '../components/SocialBadge'
 import { RunButton } from '../components/RunButton'
 import { Tip } from '../components/Tooltip'
 import { Button, Empty, Input, OriginalityMeter, PageHeader, SafeImg, Skeleton, StatusPill } from '../components/ui'
@@ -380,11 +380,7 @@ function DraftCard({ a, i }: { a: ArticleCard; i: number }) {
             <div className="grid size-full place-items-center text-line"><topic.icon className="size-14" strokeWidth={1.25} /></div>
           )}
           <div className="absolute left-3 top-3"><StatusPill status={a.status} /></div>
-          {a.social_posts.length > 0 && (
-            <div className="absolute right-3 top-3 flex gap-1">
-              {[...new Set(a.social_posts.map((p) => p.platform))].map((p) => <SocialBadge key={p} platform={p} solid />)}
-            </div>
-          )}
+          <SourceBadges websiteUrl={a.website_url} posts={a.social_posts} solid className="absolute right-3 top-3 max-w-[60%]" />
         </div>
         <div className="flex flex-1 flex-col p-5">
           <span className="flex items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-[0.14em] text-accent">

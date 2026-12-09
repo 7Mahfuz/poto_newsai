@@ -13,7 +13,7 @@ import { Button, Card, Chip, Empty, Eyebrow, Input, PageHeader, SafeImg, Skeleto
 import { api } from '../lib/api'
 import { ago, host, plural } from '../lib/format'
 import type { DeskDay, DeskItem, DeskSection } from '../lib/types'
-import { SocialBadge, SocialMark } from '../components/SocialBadge'
+import { SocialMark, SourceBadges, WebsiteMark } from '../components/SocialBadge'
 import { PLATFORM_LABEL } from '../lib/social'
 
 const SECTIONS: { key: DeskSection; label: string; icon: typeof Newspaper; help: string }[] = [
@@ -301,11 +301,7 @@ function DraftCard({ item, onChanged }: { item: DeskItem; onChanged: () => void 
     <Card className="flex flex-col overflow-hidden">
       <Link to={`/review/${a.id}`} className="relative block aspect-[16/9] bg-panel-2">
         <SafeImg src={a.image_url ?? undefined} alt="" className="size-full object-cover" />
-        {item.social_posts.length > 0 && (
-          <div className="absolute right-2 top-2 flex gap-1">
-            {[...new Set(item.social_posts.map((p) => p.platform))].map((p) => <SocialBadge key={p} platform={p} solid />)}
-          </div>
-        )}
+        <SourceBadges websiteUrl={item.website_url} posts={item.social_posts} solid className="absolute right-2 top-2 max-w-[60%]" />
         <div className="absolute left-2 top-2 flex gap-1.5">
           {a.has_source_image && (
             <span className="inline-flex items-center gap-1 rounded-md bg-canvas/85 px-1.5 py-0.5 text-[0.6875rem] text-muted">
@@ -457,12 +453,15 @@ function ItemRow({ item, onChanged }: { item: DeskItem; onChanged: () => void })
   )
 }
 
-/** Marks before a desk row's title when it came from (or was joined by) a LinkedIn/Facebook post. */
+/** Marks before a desk row's title when it came from (or was joined by) a LinkedIn/Facebook post. A story also
+ * found on a website gets the website's globe first, so "both" is visible at a glance. */
 function PostMarks({ item }: { item: DeskItem }) {
   const platforms = [...new Set(item.social_posts.map((p) => p.platform))]
   if (!platforms.length) return null
+  const names = platforms.map((p) => PLATFORM_LABEL[p]).join(' and ')
   return (
-    <span className="flex shrink-0 gap-0.5" title={`From a ${platforms.map((p) => PLATFORM_LABEL[p]).join(' and ')} post`}>
+    <span className="flex shrink-0 gap-0.5" title={item.website_url ? `On the website and ${names}` : `From a ${names} post`}>
+      {item.website_url && <WebsiteMark />}
       {platforms.map((p) => <SocialMark key={p} platform={p} />)}
     </span>
   )

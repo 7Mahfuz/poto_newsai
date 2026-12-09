@@ -224,6 +224,7 @@ class ArticleCard(ORM):
     source_count: int = 0
     # Sources that are LinkedIn/Facebook/Instagram posts: [{"platform": "linkedin", "url": ...}]
     social_posts: list[dict] = []
+    website_url: str | None = None  # a source that is a website page, not a social post (badge "Website")
     created_at: datetime
 
 

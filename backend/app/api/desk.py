@@ -63,6 +63,8 @@ def _item(d: DeskItem, a: GeneratedArticle | None) -> dict:
         "event_start": _iso(d.event_start),
         "found_at": _iso(d.found_at),
         "article": _article(a),
+        # The website page behind this story (badge "Website"), or None when it's known only from social media.
+        "website_url": social_posts.website_url(d, a.sources if a is not None else None),
         # The LinkedIn/Facebook posts behind this item: its own post, and posts merged into it (the same story).
         "social_posts": social_posts.post_links(
             ([d.url] if d.channel in social_posts.PLATFORMS else [])

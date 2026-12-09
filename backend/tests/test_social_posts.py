@@ -199,6 +199,8 @@ def test_post_item_is_written_from_its_linked_article_and_the_post(db, apify, mo
     assert urls == ["https://www.citybiz.co/a/", item.url]
     post = used["sources"][1]
     assert post.text.startswith("TEDCO posted on LinkedIn on ") and "Space Phoenix" in post.text
+    # The post's own photo goes with it: the draft shows the real picture, not only an AI drawing.
+    assert post.image_url == "https://media.licdn.com/img.jpg"
     assert used["note"] is None  # a real article to write from: a normal story
 
 
@@ -215,6 +217,24 @@ def test_post_only_draft_is_a_brief_without_invented_detail(db, apify, monkeypat
     daily_desk.write_item(db, item, cats=[])
     assert [s.url for s in used["sources"]] == [item.url]
     assert used["note"] == social_posts.POST_ONLY_NOTE
+
+
+def test_post_photo_reaches_the_draft_for_items_saved_before_the_note_kept_it(db, apify, monkeypatch):
+    calls, answers, _ = apify
+    answers["harvestapi~linkedin-company-posts"] = [li_post(7533180435569442817, LONG, NOW)]
+    social_posts.begin(db)
+    social_posts.run(db)
+    item = db.query(DeskItem).filter(DeskItem.channel == "linkedin").one()
+    assert item.extra["post"]["image_url"] == "https://media.licdn.com/img.jpg"
+    note = {k: v for k, v in item.extra["post"].items() if k != "image_url"}  # as stored by the old code
+    item.extra = {"post": note}
+    db.commit()
+    used = {}
+    monkeypatch.setattr(daily_desk, "generate_from_sources",
+                        lambda db_, sources, style_note=None: used.update(sources=sources))
+    monkeypatch.setattr(daily_desk, "file_article", lambda *a, **k: None)
+    daily_desk.write_item(db, item, cats=[])
+    assert used["sources"][0].image_url == "https://media.licdn.com/img.jpg"
 
 
 def test_short_post_without_a_readable_link_is_not_written(db, apify):
@@ -264,10 +284,12 @@ def test_drafts_and_desk_items_say_which_posts_they_came_from(api, db):
 
     card = api.get("/api/articles").json()["items"][0]
     assert card["social_posts"] == [{"platform": "linkedin", "url": post.url}]  # the article link isn't a post
+    assert card["website_url"] == "https://www.citybiz.co/a/"  # badges: Website and LinkedIn
 
     day = api.get("/api/desk").json()
     item = next(i for i in day["items"] if i["url"] == "https://www.citybiz.co/a/")
     assert item["social_posts"] == [{"platform": "facebook", "url": "https://www.facebook.com/MDTEDCO/posts/pfbid1"}]
+    assert item["website_url"] == "https://www.citybiz.co/a/"  # badges: Website and Facebook
 
 
 def test_several_tokens_skip_expired_and_used_up_ones(db, apify, monkeypatch):
@@ -313,3 +335,77 @@ def test_settings_shows_each_token_without_revealing_it(api, apify, monkeypatch)
     assert "secret" not in json.dumps([{k: v for k, v in t.items() if k != "username"} for t in body["tokens"]])
     assert (body["summary"]["working"], body["summary"]["refused"], body["summary"]["left_usd"]) == (1, 1, 4.58)
     assert api.get("/api/settings/config").json()["key_counts"]["apify"] == 2
+
+
+# ---- Cross-check: website news found after the post ------------------------------------------------------------
+def _post_item(db, apify, text, extra_links=""):
+    calls, answers, _ = apify
+    answers["harvestapi~linkedin-company-posts"] = [li_post(7533180435569442817, text + extra_links, NOW)]
+    social_posts.begin(db, ["linkedin"])
+    social_posts.run(db)
+    return db.query(DeskItem).filter(DeskItem.channel == "linkedin").one()
+
+
+def _scan(url, title, org_id="tedco"):
+    return {"items": [{"url": url, "title": title, "summary": None, "org_id": org_id, "org_name": "TEDCO",
+                       "channel": "news", "published_at": NOW}]}
+
+
+def test_website_news_found_after_the_post_joins_the_post_as_one_story(db, apify, api):
+    item = _post_item(db, apify, LONG)
+    assert api.get("/api/desk").json()["items"][0]["website_url"] is None  # LinkedIn only, so far
+
+    stats = daily_desk.collect(db, _scan("https://www.tedcomd.com/news/space-phoenix",
+                                         "TEDCO's Venture Funds Invest $500,000 in Space Phoenix Systems"), NOW)
+    assert stats["joined_posts"] == 1 and stats["queued"] == 0  # not a second story
+    db.expire_all()
+    web = db.query(DeskItem).filter(DeskItem.url == "https://www.tedcomd.com/news/space-phoenix").one()
+    assert web.status == "duplicate" and web.extra["merged_into"] == item.id and "LinkedIn post" in web.error
+    item = db.get(DeskItem, item.id)
+    assert item.extra["websites"][0]["url"] == web.url
+
+    shown = next(i for i in api.get("/api/desk").json()["items"] if i["id"] == item.id)
+    assert shown["website_url"] == web.url and shown["social_posts"][0]["platform"] == "linkedin"  # both badges
+
+
+def test_post_item_is_written_from_the_website_news_that_joined_it(db, apify, monkeypatch):
+    item = _post_item(db, apify, LONG, "\nhttps://www.citybiz.co/a/")
+    daily_desk.collect(db, _scan("https://www.tedcomd.com/news/space-phoenix",
+                                 "TEDCO's Venture Funds Invest $500,000 in Space Phoenix Systems"), NOW)
+    tried = []
+
+    def fake_picks(db_, picks):
+        tried.append(picks[0].url)
+        src = social_posts._source_for(db_, picks[0])
+        raw = RawArticle(source_id=src.id, url=picks[0].url, title="TEDCO news", text="Full article. " * 50, status="picked")
+        db_.add(raw)
+        db_.flush()
+        return [raw], []
+
+    used = {}
+    monkeypatch.setattr(social_posts, "store_picks", fake_picks)
+    monkeypatch.setattr(daily_desk, "generate_from_sources", lambda db_, sources, style_note=None: used.update(sources=sources))
+    monkeypatch.setattr(daily_desk, "file_article", lambda *a, **k: None)
+    db.expire_all()
+    daily_desk.write_item(db, db.get(DeskItem, item.id), cats=[])
+    assert tried == ["https://www.tedcomd.com/news/space-phoenix"]  # the organization's own page first
+    assert [s.url for s in used["sources"]] == ["https://www.tedcomd.com/news/space-phoenix", item.url]
+
+
+def test_short_post_waiting_for_an_article_is_queued_when_the_website_story_arrives(db, apify):
+    short = "TEDCO invests $500,000 in Space Phoenix Systems"  # too short to write from on its own
+    item = _post_item(db, apify, short)
+    assert item.status == "older"
+    daily_desk.collect(db, _scan("https://www.tedcomd.com/news/sp", "TEDCO Invests $500,000 in Space Phoenix Systems"), NOW)
+    db.expire_all()
+    item = db.get(DeskItem, item.id)
+    assert item.status == "queued" and item.error is None
+
+
+def test_different_website_news_stays_its_own_story(db, apify):
+    _post_item(db, apify, LONG)
+    stats = daily_desk.collect(db, _scan("https://www.tedcomd.com/news/grants", "TEDCO opens applications for rural business grants"), NOW)
+    assert stats["joined_posts"] == 0 and stats["queued"] == 1
+    # Another organization's headline never joins TEDCO's post, even with the same words.
+    stats = daily_desk.collect(db, _scan("https://other.test/sp", "Venture Funds Invest $500,000 in Space Phoenix Systems", "mdtech"), NOW)
+    assert stats["joined_posts"] == 0

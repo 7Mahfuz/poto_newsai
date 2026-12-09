@@ -98,6 +98,8 @@ export interface ArticleCard {
   source_count: number
   /** Sources that are social media posts (LinkedIn, Facebook, Instagram). */
   social_posts: SocialPostLink[]
+  /** A source that is a website page, not a social post: the "Website" badge. */
+  website_url: string | null
   created_at: string
 }
 
@@ -776,6 +778,8 @@ export interface DeskItem {
   article: DeskArticle | null
   /** The LinkedIn/Facebook posts behind this item (its own, and posts merged into it). */
   social_posts: SocialPostLink[]
+  /** The website page behind this story, or null when it's known only from social media: the "Website" badge. */
+  website_url: string | null
 }
 
 /** "new": only news without a draft; "full": also rewrite the days' drafts still in review. */

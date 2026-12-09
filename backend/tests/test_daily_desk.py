@@ -130,7 +130,7 @@ def test_collect_keeps_each_item_once_and_spots_repeated_headlines(db):
         "events": [scan_item("https://a.test/ev", "Demo day", event_start=NOW + timedelta(days=5), channel="events")],
     }
     stats = daily_desk.collect(db, result, NOW)
-    assert stats == {"found": 4, "new": 4, "queued": 2, "older": 1, "duplicates": 1}
+    assert stats == {"found": 4, "new": 4, "queued": 2, "older": 1, "duplicates": 1, "joined_posts": 0}
     by_url = {d.url: d for d in db.query(DeskItem)}
     assert by_url["https://a.test/1"].section == "funding"
     assert by_url["https://a.test/ev"].section == "events"

@@ -134,12 +134,15 @@ def main_list(db: Session) -> list[dict]:
 
 
 def collect(db: Session, scan_result: dict, now: datetime | None = None) -> dict:
-    """Store every item not seen before. Returns counts."""
+    """Store every item not seen before. Returns counts. Website news that a LinkedIn/Facebook post on the desk
+    already covered joins that post's item (one story, both badges) instead of becoming a second item."""
+    from app.services import social_posts
+
     s = get_settings()
     now = now or _now()
     lookback = timedelta(hours=s.desk_lookback_hours)
     items = list(scan_result.get("items") or []) + list(scan_result.get("events") or [])
-    stats = {"found": len(items), "new": 0, "queued": 0, "older": 0, "duplicates": 0}
+    stats = {"found": len(items), "new": 0, "queued": 0, "older": 0, "duplicates": 0, "joined_posts": 0}
     if not items:
         return stats
     urls = [i["url"][:1500] for i in items]
@@ -155,7 +158,21 @@ def collect(db: Session, scan_result: dict, now: datetime | None = None) -> dict
             continue
         known.add(url)
         key = title_key(item.get("title") or url)
-        if key and key in recent_titles:
+        # A post on the desk with the same story first: its headline is often the post's first line too.
+        post_item = social_posts.match_post_item(db, item, now)
+        extra = {k: v for k, v in (item.get("extra") or {}).items() if v} or None
+        if post_item is not None:
+            # Same story as a post already on the desk: the post's item gets this page as its website source.
+            px = dict(post_item.extra or {})
+            px["websites"] = [*(px.get("websites") or []), {"url": url, "title": (item.get("title") or "")[:300]}]
+            post_item.extra = px
+            if post_item.status == "older" and post_item.article_id is None and is_fresh(item, now, lookback):
+                post_item.status, post_item.error = "queued", None  # now there is an article to write from
+            status = "duplicate"
+            extra = {**(extra or {}), "merged_into": post_item.id}
+            stats["duplicates"] += 1
+            stats["joined_posts"] += 1
+        elif key and key in recent_titles:
             status = "duplicate"
             stats["duplicates"] += 1
         elif is_fresh(item, now, lookback):
@@ -165,7 +182,6 @@ def collect(db: Session, scan_result: dict, now: datetime | None = None) -> dict
             status = "older"
             stats["older"] += 1
         recent_titles.add(key)
-        extra = {k: v for k, v in (item.get("extra") or {}).items() if v} or None
         db.add(
             DeskItem(
                 url=url,
@@ -182,6 +198,8 @@ def collect(db: Session, scan_result: dict, now: datetime | None = None) -> dict
                 image_url=(item.get("image_url") or None) and item["image_url"][:1500],
                 extra=extra,
                 status=status,
+                error=f"Same story as the {social_posts.LABEL.get(post_item.channel, 'social')} post “{post_item.title[:200]}”: "
+                "added to it as its website source." if post_item is not None else None,
                 attempts=0,
                 found_at=now,
             )
