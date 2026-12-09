@@ -314,6 +314,7 @@ class ImageGenerateIn(BaseModel):
     """A new AI picture for the draft from the editor's description."""
 
     description: str = Field(min_length=3, max_length=600)
+    image_text: str | None = Field(None, max_length=60)  # words to letter onto the picture; empty: no text
 
 
 class ImageUploadIn(BaseModel):
@@ -327,6 +328,7 @@ class ImageRemakeIn(BaseModel):
     """Remake one of the draft's photos with AI, following the editor's instruction."""
 
     source_url: str = Field(min_length=1, max_length=1500)  # must be in the draft's image list
+    image_text: str | None = Field(None, max_length=60)  # words to letter onto the picture; empty: no text
     instruction: str = Field(min_length=3, max_length=400)
 
 

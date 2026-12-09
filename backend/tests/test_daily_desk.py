@@ -94,7 +94,7 @@ def stored_page(monkeypatch):
 @pytest.fixture
 def ai_images(monkeypatch):
     monkeypatch.setattr(image_edit, "available", lambda: True)
-    monkeypatch.setattr(image_edit, "generate", lambda description: (b"\x89PNG fake", "image/png"))
+    monkeypatch.setattr(image_edit, "generate", lambda description, text=None: (b"\x89PNG fake", "image/png"))
     sent = []
     monkeypatch.setattr(image_edit, "download", lambda url: sent.append(url) or b"source photo bytes")
     monkeypatch.setattr(image_edit, "recreate", lambda data, description: (b"\x89PNG remade", "image/png"))

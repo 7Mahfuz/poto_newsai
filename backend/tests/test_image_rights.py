@@ -88,7 +88,7 @@ def test_remake_adds_credited_ai_image_and_keeps_caution(api, db, draft, monkeyp
     monkeypatch.setattr(image_edit, "download", lambda url: _png())
     seen = {}
 
-    def fake_remake(data, instruction):
+    def fake_remake(data, instruction, text=None):
         seen["instruction"] = instruction
         return _png(64, 64), "image/png"
 
@@ -118,7 +118,7 @@ def test_remake_error_is_readable(api, draft, monkeypatch):
     monkeypatch.setattr(image_edit, "available", lambda: True)
     monkeypatch.setattr(image_edit, "download", lambda url: _png())
 
-    def boom(data, instruction):
+    def boom(data, instruction, text=None):
         raise image_edit.ImageEditError("The free daily AI image limit is used up.")
 
     monkeypatch.setattr(image_edit, "remake", boom)

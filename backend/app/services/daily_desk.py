@@ -433,9 +433,11 @@ def _compact(data: bytes, ctype: str) -> tuple[bytes, str]:
     return (out, "image/jpeg") if len(out) < len(data) else (data, ctype)
 
 
-def ai_image(db: Session, description: str, base_url: str | None = None) -> dict:
-    """Generate a picture from `description`, store it with the uploads and return it as an image candidate."""
-    data, ctype = _compact(*image_edit.generate(description))
+def ai_image(db: Session, description: str, base_url: str | None = None, text: str | None = None) -> dict:
+    """Generate a picture from `description` (lettered with `text`, if any), store it with the uploads and return
+    it as an image candidate."""
+    text = image_edit.clean_text(text)
+    data, ctype = _compact(*image_edit.generate(description, text=text))
     up = Upload(
         id=uuid.uuid4().hex, filename="ai-image.png" if ctype == "image/png" else "ai-image.jpg",
         content_type=ctype, size=len(data), data=data,
@@ -452,6 +454,7 @@ def ai_image(db: Session, description: str, base_url: str | None = None) -> dict
         "safe": True,
         "ai_generated": True,
         "instruction": description,
+        **({"image_text": text} if text else {}),
         "created_at": _now().isoformat(),
     }
 

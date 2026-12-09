@@ -184,8 +184,8 @@ export const api = {
   magazineCoverAI: (options: MagazineOptions, instruction: string) =>
     request<CoverAIResult>('/api/magazine/cover/ai', { method: 'POST', body: json({ options, instruction }) }),
   /** A new AI cover photo (portrait, up to a minute). Empty description: the AI pictures the issue's theme. */
-  magazineCoverPhotoAI: (options: MagazineOptions, description: string) =>
-    request<{ id: string; url: string; description: string }>('/api/magazine/cover/photo-ai', { method: 'POST', body: json({ options, description }) }),
+  magazineCoverPhotoAI: (options: MagazineOptions, description: string, image_text?: string) =>
+    request<{ id: string; url: string; description: string }>('/api/magazine/cover/photo-ai', { method: 'POST', body: json({ options, description, image_text }) }),
   magazineCleanCover: (html: string) => request<{ html: string }>('/api/magazine/cover/clean', { method: 'POST', body: json({ html }) }),
 
   opportunities: (kind: OpportunityKind) => request<OpportunityList>(`/api/opportunities${qs({ kind })}`),
@@ -239,10 +239,11 @@ export const api = {
     }),
   searchImages: (id: number, query: string) =>
     request<ArticleDetail>(`/api/articles/${id}/images/search`, { method: 'POST', body: json({ query }) }),
-  remakeImage: (id: number, source_url: string, instruction: string) =>
-    request<ArticleDetail>(`/api/articles/${id}/images/remake`, { method: 'POST', body: json({ source_url, instruction }) }),
-  generateImage: (id: number, description: string) =>
-    request<ArticleDetail>(`/api/articles/${id}/images/generate`, { method: 'POST', body: json({ description }) }),
+  /** `image_text`: words to letter onto the picture; leave out for no text. */
+  remakeImage: (id: number, source_url: string, instruction: string, image_text?: string) =>
+    request<ArticleDetail>(`/api/articles/${id}/images/remake`, { method: 'POST', body: json({ source_url, instruction, image_text }) }),
+  generateImage: (id: number, description: string, image_text?: string) =>
+    request<ArticleDetail>(`/api/articles/${id}/images/generate`, { method: 'POST', body: json({ description, image_text }) }),
   useUploadedImage: (id: number, upload_id: string, credit?: string) =>
     request<ArticleDetail>(`/api/articles/${id}/images/upload`, { method: 'POST', body: json({ upload_id, credit: credit || null }) }),
 

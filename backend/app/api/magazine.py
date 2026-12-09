@@ -162,6 +162,7 @@ def clean_cover_html(body: CoverHtmlIn):
 class CoverPhotoIn(BaseModel):
     options: svc.MagazineOptions
     description: str = Field("", max_length=600)
+    image_text: str | None = Field(None, max_length=60)  # words to letter onto the picture; empty: no text
 
 
 @router.post("/cover/photo-ai")
@@ -178,7 +179,7 @@ def cover_photo_ai(body: CoverPhotoIn, request: Request, db: Session = Depends(g
     if not description:
         description = covers.photo_description(_issue(body.options.model_copy(update={"cover_upload_id": None}), request, db))
     try:
-        data, ctype = daily_desk._compact(*image_edit.generate(description, shape="portrait"))
+        data, ctype = daily_desk._compact(*image_edit.generate(description, shape="portrait", text=body.image_text))
     except image_edit.ImageEditError as e:
         raise HTTPException(502, str(e)) from e
     up = Upload(id=uuid.uuid4().hex, filename="ai-cover.jpg" if ctype == "image/jpeg" else "ai-cover.png",

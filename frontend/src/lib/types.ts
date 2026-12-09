@@ -126,6 +126,8 @@ export interface ImageCandidate {
   ai_edited?: boolean
   based_on?: string
   instruction?: string
+  /** Words the AI lettered onto the picture (none: a text-free picture). */
+  image_text?: string
   original_credit?: string
   /** A new picture the AI made from a description (not based on any photo). */
   ai_generated?: boolean

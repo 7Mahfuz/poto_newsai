@@ -134,9 +134,25 @@ def prepare(data: bytes) -> tuple[bytes, int, int]:
 
 
 PROMPT = (
-    "Edit this news photo. {instruction}. Keep everything else as it is: realistic, natural light, no added "
-    "text, captions, logos or watermarks."
+    "Edit this news photo. {instruction}. Keep everything else as it is: realistic, natural light, {text_rule}."
 )
+NO_TEXT_EDIT = "no added text, captions, logos or watermarks"
+
+MAX_TEXT = 60  # longer lettering comes out garbled: image models spell short phrases best
+
+
+def clean_text(text: str | None) -> str:
+    """The editor's words to letter onto a picture: one line, no quotes (they would break the prompt)."""
+    return " ".join((text or "").replace('"', "").replace("\u201c", "").replace("\u201d", "").split())[:MAX_TEXT]
+
+
+def _text_rule(text: str) -> str:
+    """Prompt wording for lettering: the exact words, large and clean, and nothing else written anywhere."""
+    return (
+        f'with the text "{text}" written clearly in large, bold, clean sans-serif letters, spelled exactly as given, '
+        "placed where it is easy to read and does not cover the main subject. No other text, captions, logos or "
+        "watermarks"
+    )
 
 
 RECREATE_PROMPT = (
@@ -147,9 +163,12 @@ RECREATE_PROMPT = (
 )
 
 
-def remake(data: bytes, instruction: str) -> tuple[bytes, str]:
-    """Send the photo and the editor's instruction to the editing model. Returns (image bytes, content type)."""
-    return _edit(data, PROMPT.format(instruction=instruction.strip().rstrip(".")))
+def remake(data: bytes, instruction: str, text: str | None = None) -> tuple[bytes, str]:
+    """Send the photo and the editor's instruction to the editing model. Returns (image bytes, content type).
+    `text`: words to letter onto the picture; empty keeps it free of text."""
+    text = clean_text(text)
+    rule = _text_rule(text) if text else NO_TEXT_EDIT
+    return _edit(data, PROMPT.format(instruction=instruction.strip().rstrip("."), text_rule=rule))
 
 
 def recreate(data: bytes, description: str = "") -> tuple[bytes, str]:
@@ -203,9 +222,9 @@ def _edit(data: bytes, prompt: str) -> tuple[bytes, str]:
 
 GENERATE_PROMPT = (
     "Editorial news photograph for a regional business and innovation news site. {description}. Realistic, "
-    "natural light, documentary style, {shape}. No text, captions, logos, watermarks or "
-    "recognizable real people."
+    "natural light, documentary style, {shape}. {text_rule}."
 )
+NO_TEXT_GEN = "No text, captions, logos, watermarks or recognizable real people"
 SHAPES = {
     "wide": ("wide 16:9 composition", "1024", "576"),
     # A magazine cover: tall, with calm space at the top and bottom where the title and cover lines sit.
@@ -213,10 +232,12 @@ SHAPES = {
 }
 
 
-def generate(description: str, shape: str = "wide") -> tuple[bytes, str]:
+def generate(description: str, shape: str = "wide", text: str | None = None) -> tuple[bytes, str]:
     """A new picture from a text description (no photo to start from). Returns (image bytes, content type).
+    `text`: words to letter onto the picture; empty keeps it free of text.
 
-    Same accounts and rotation as `remake`. FLUX.1 [schnell] takes JSON; FLUX.2 models take a form."""
+    Same accounts and rotation as `remake`. FLUX.1 [schnell] takes JSON; FLUX.2 models take a form. With
+    lettering the FLUX.2 editing model draws it (when that is the edit model): schnell often misspells words."""
     s = get_settings()
     if not available():
         raise ImageEditError(
@@ -227,8 +248,13 @@ def generate(description: str, shape: str = "wide") -> tuple[bytes, str]:
     if not description:
         raise ImageEditError("Describe the picture first.")
     words, width, height = SHAPES.get(shape, SHAPES["wide"])
-    prompt = GENERATE_PROMPT.format(description=description, shape=words)[:2000]
-    model = s.image_gen_model
+    text = clean_text(text)
+    if text:
+        rule = _text_rule(text)[0].upper() + _text_rule(text)[1:] + ". No recognizable real people"
+    else:
+        rule = NO_TEXT_GEN
+    prompt = GENERATE_PROMPT.format(description=description, shape=words, text_rule=rule)[:2000]
+    model = s.image_edit_model if text and "flux-2" in s.image_edit_model else s.image_gen_model
     pool = _pool()
     failures: list[AccountUnusable] = []
 

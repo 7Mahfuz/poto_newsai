@@ -273,7 +273,7 @@ def generate_image(article_id: int, body: ImageGenerateIn, request: Request, db:
     first in the image list and becomes the draft's image, credited as an AI-generated illustration."""
     a = _get(db, article_id)
     try:
-        cand = daily_desk.ai_image(db, body.description.strip(), _public_base(request))
+        cand = daily_desk.ai_image(db, body.description.strip(), _public_base(request), body.image_text)
     except image_edit.ImageEditError as e:
         raise HTTPException(503 if not image_edit.available() else 502, str(e)) from e
     daily_desk.add_candidate(a, cand, select=True)
@@ -321,7 +321,7 @@ def remake_image(article_id: int, body: ImageRemakeIn, request: Request, db: Ses
         )
     try:
         data = daily_desk.photo_bytes(db, body.source_url)
-        out = image_edit.remake(data, body.instruction)
+        out = image_edit.remake(data, body.instruction, body.image_text)
     except image_edit.ImageEditError as e:
         raise HTTPException(404 if "no longer exists" in str(e) else 502, str(e)) from e
     remade = daily_desk.remake_candidate(db, orig, out, body.instruction, _public_base(request))

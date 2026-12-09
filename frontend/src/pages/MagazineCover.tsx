@@ -4,7 +4,7 @@ import { Check, ChevronDown, Code2, Download, HelpCircle, ImagePlus, Sparkles, T
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { toast } from 'sonner'
-import { Button, Card, Eyebrow, Field, Input, Select, Skeleton, Textarea, Toggle } from '../components/ui'
+import { Button, Card, Eyebrow, Field, ImageTextOption, imageTextMissing, imageTextToSend, Input, Select, Skeleton, Textarea, Toggle } from '../components/ui'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
 import { prepareImage, toBase64 } from '../lib/files'
@@ -91,6 +91,7 @@ export function MagazineCover({
   const [uploading, setUploading] = useState(false)
   const [photoPrompt, setPhotoPrompt] = useState('')
   const [photoBusy, setPhotoBusy] = useState(false)
+  const [photoText, setPhotoText] = useState<string | null>(null)
   // Whether the image in the upload slot was made by AI (labels only; the slot holds one image either way).
   const [aiPhotoId, setAiPhotoId] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -222,7 +223,7 @@ export function MagazineCover({
     }
     setPhotoBusy(true)
     try {
-      const res = await api.magazineCoverPhotoAI({ ...body, cover_upload_id: null }, photoPrompt.trim())
+      const res = await api.magazineCoverPhotoAI({ ...body, cover_upload_id: null }, photoPrompt.trim(), imageTextToSend(photoText))
       setAiPhotoId(res.id)
       set({ cover_upload_id: res.id, cover_upload_role: 'photo', ...(style === 'upload' ? { cover_style: 'classic' as const } : {}) })
       if (!photoPrompt.trim()) setPhotoPrompt(res.description)
@@ -368,6 +369,12 @@ export function MagazineCover({
               placeholder="Optional: what the photo should show, e.g. “Baltimore harbour at sunrise with modern offices”. Leave empty and the AI pictures the issue’s theme."
               onChange={(e) => setPhotoPrompt(e.target.value)}
             />
+            <ImageTextOption
+              value={photoText}
+              onChange={setPhotoText}
+              disabled={photoBusy}
+              hint="Your title and cover lines are already printed by the design, so use this only for extra words in the photo."
+            />
             <div className="flex items-center justify-between gap-2">
               <span className="text-[0.6875rem] text-faint">A new portrait picture, used as the cover photo in your design. Takes up to a minute.</span>
               <Button
@@ -375,9 +382,9 @@ export function MagazineCover({
                 variant="primary"
                 icon={<Wand2 className="size-3.5" />}
                 loading={photoBusy}
-                disabled={body.post_ids.length === 0}
-                disabledReason="Pick at least one story first."
-                tip={{ title: 'Make an AI cover photo', description: 'A realistic editorial picture: no text, logos or real people. Your title and cover lines sit on top of it.', effect: 'ai' }}
+                disabled={body.post_ids.length === 0 || Boolean(imageTextMissing(photoText))}
+                disabledReason={body.post_ids.length === 0 ? 'Pick at least one story first.' : imageTextMissing(photoText)}
+                tip={{ title: 'Make an AI cover photo', description: 'A realistic editorial picture with no logos or real people, and no text unless you add some. Your title and cover lines sit on top of it.', effect: 'ai' }}
                 onClick={() => void makeAiPhoto()}
               >
                 {photoBusy ? 'Making…' : settings.cover_upload_id && settings.cover_upload_id === aiPhotoId ? 'Make another' : 'Make with AI'}

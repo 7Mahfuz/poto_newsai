@@ -449,7 +449,7 @@ def test_cover_photo_made_by_ai(api, wp, monkeypatch):
 
     asked = []
     monkeypatch.setattr(image_edit, "available", lambda: True)
-    monkeypatch.setattr(image_edit, "generate", lambda d, shape="wide": asked.append((d, shape)) or (b"\xff\xd8\xffpicture", "image/jpeg"))
+    monkeypatch.setattr(image_edit, "generate", lambda d, shape="wide", text=None: asked.append((d, shape)) or (b"\xff\xd8\xffpicture", "image/jpeg"))
     # Empty description: the AI pictures the issue from its title and lead stories, in portrait for a cover.
     r = api.post("/api/magazine/cover/photo-ai", json={"options": {"post_ids": [1], "title": "Funding Special"}, "description": ""})
     assert r.status_code == 200, r.text

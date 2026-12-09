@@ -201,3 +201,73 @@ export function OriginalityMeter({ score, compact }: { score: number | null; com
     </Tip>
   )
 }
+
+/** Text on an AI picture: "No text" (the default) or "Add text" with the exact words to letter onto it.
+ *  `value` null means no text; a string (possibly empty while typing) means the editor wants lettering. */
+export function ImageTextOption({ value, onChange, disabled, hint }: {
+  value: string | null
+  onChange: (v: string | null) => void
+  disabled?: boolean
+  /** Extra note under the box, e.g. that the cover template already prints the title. */
+  hint?: string
+}) {
+  const on = value !== null
+  const choices = [
+    { id: 'none', label: 'No text', active: !on, pick: () => onChange(null) },
+    { id: 'text', label: 'Add text', active: on, pick: () => onChange(value ?? '') },
+  ]
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-2">
+        <span className="text-xs text-muted">Text on the picture</span>
+        <div role="radiogroup" aria-label="Text on the picture" className="flex gap-1">
+          {choices.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              role="radio"
+              aria-checked={c.active}
+              disabled={disabled}
+              onClick={c.pick}
+              className={clsx(
+                'h-7 rounded-md border px-2.5 text-[0.75rem] transition-colors disabled:opacity-50',
+                c.active ? 'border-accent/50 bg-accent/10 font-medium text-accent' : 'border-line text-muted hover:border-faint hover:text-ink',
+              )}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {on && (
+        <>
+          <Input
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            maxLength={60}
+            disabled={disabled}
+            autoFocus
+            placeholder='e.g. "Maryland Tech Week 2026"'
+            aria-label="Words to write on the picture"
+            className="h-9 text-sm"
+          />
+          <span className="block text-[0.6875rem] text-faint">
+            {value.length}/60. Short words come out best. AI lettering can misspell, so check the picture before you use it.
+            {hint ? ` ${hint}` : ''}
+          </span>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** Why a "make picture" button is disabled when "Add text" is on but nothing is typed (else undefined). */
+export function imageTextMissing(value: string | null): string | undefined {
+  return value !== null && value.trim().length === 0 ? 'Type the words to put on the picture, or choose "No text".' : undefined
+}
+
+/** What to send to the server: the trimmed words, or undefined for no text. */
+export function imageTextToSend(value: string | null): string | undefined {
+  const t = value?.trim()
+  return t ? t : undefined
+}

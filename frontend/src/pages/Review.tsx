@@ -30,7 +30,7 @@ import { SocialPackCard } from '../components/SocialPack'
 import { SocialBadge, SocialMark } from '../components/SocialBadge'
 import { platformOf, PLATFORM_LABEL } from '../lib/social'
 import { Tip } from '../components/Tooltip'
-import { Button, Card, Chip, Eyebrow, Field, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
+import { Button, Card, Chip, Eyebrow, Field, ImageTextOption, imageTextMissing, imageTextToSend, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
 import { api } from '../lib/api'
 import { CATEGORY_NAMES, categoryMeta } from '../lib/categories'
 import { useConfirm } from '../lib/confirm'
@@ -1365,9 +1365,10 @@ function GenerateImage({ article, onUpdated }: { article: ArticleDetail; onUpdat
   const config = useQuery({ queryKey: ['config'], queryFn: api.config, staleTime: 5 * 60_000 })
   const lastAi = (article.image_candidates ?? []).find((c) => c.ai_generated)
   const [description, setDescription] = useState('')
+  const [imageText, setImageText] = useState<string | null>(null)
   const text = description.trim()
   const generate = useMutation({
-    mutationFn: () => api.generateImage(article.id, text),
+    mutationFn: () => api.generateImage(article.id, text, imageTextToSend(imageText)),
     onSuccess: (d) => {
       onUpdated(d)
       toast.success('New AI picture ready', { description: 'It is now the article image. Click another thumbnail to switch back.' })
@@ -1379,14 +1380,14 @@ function GenerateImage({ article, onUpdated }: { article: ArticleDetail; onUpdat
     ? 'AI pictures are not set up. Add a free Cloudflare Workers AI account (CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN, or CLOUDFLARE_ACCOUNTS) on the server.'
     : text.length < 3
       ? 'Describe the picture first, for example "a startup lab bench in Baltimore at dusk".'
-      : undefined
+      : imageTextMissing(imageText)
   return (
     <div className="mt-4 border-t border-line-soft pt-4">
       <p className="flex items-center gap-1.5 text-sm font-medium">
         <Sparkles className="size-4 text-accent" /> New AI picture
       </p>
       <p className="mt-1 text-xs text-muted">
-        Describe a scene: a place, setting or objects. Not real people or logos. Takes 5 to 30 seconds.
+        Describe a scene: a place, setting or objects. Not real people or logos. Takes 5 to 30 seconds (a bit longer with text).
       </p>
       <Textarea
         value={description}
@@ -1407,6 +1408,9 @@ function GenerateImage({ article, onUpdated }: { article: ArticleDetail; onUpdat
           Start from the last description
         </button>
       )}
+      <div className="mt-2">
+        <ImageTextOption value={imageText} onChange={setImageText} disabled={generate.isPending} />
+      </div>
       <Button
         className="mt-2 w-full"
         size="sm"
@@ -1430,10 +1434,11 @@ const REMAKE_IDEAS = ['Turn it into an editorial illustration', 'Remove all text
 function RemakeImage({ article, onUpdated }: { article: ArticleDetail; onUpdated: (d: ArticleDetail) => void }) {
   const config = useQuery({ queryKey: ['config'], queryFn: api.config, staleTime: 5 * 60_000 })
   const [instruction, setInstruction] = useState('')
+  const [imageText, setImageText] = useState<string | null>(null)
   const current = chosenImage(article)
   const text = instruction.trim()
   const remake = useMutation({
-    mutationFn: () => api.remakeImage(article.id, current!.url, text),
+    mutationFn: () => api.remakeImage(article.id, current!.url, text, imageTextToSend(imageText)),
     onSuccess: (d) => {
       onUpdated(d)
       setInstruction('')
@@ -1448,7 +1453,7 @@ function RemakeImage({ article, onUpdated }: { article: ArticleDetail; onUpdated
       ? 'AI remake is not set up. Add a free Cloudflare Workers AI account (CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN, or CLOUDFLARE_ACCOUNTS) on the server.'
       : text.length < 3
         ? 'Describe the change first, for example "make it a dusk scene".'
-        : undefined
+        : imageTextMissing(imageText)
   return (
     <div className="mt-4 border-t border-line-soft pt-4">
       <p className="flex items-center gap-1.5 text-sm font-medium">
@@ -1477,6 +1482,9 @@ function RemakeImage({ article, onUpdated }: { article: ArticleDetail; onUpdated
             {idea}
           </button>
         ))}
+      </div>
+      <div className="mt-2">
+        <ImageTextOption value={imageText} onChange={setImageText} disabled={remake.isPending} />
       </div>
       <Button
         className="mt-3 w-full"
