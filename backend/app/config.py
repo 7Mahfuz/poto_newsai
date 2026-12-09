@@ -157,13 +157,20 @@ class Settings(BaseSettings):
 
     @property
     def cloudflare_pairs(self) -> list[tuple[str, str]]:
-        """(account id, API token) for each Cloudflare account, the single pair first."""
+        """(account id, API token) for each Cloudflare account, the single pair first.
+
+        Id and token may be joined by ":", ".", "|", "/", "=" or a space: some hosts' env-var forms refuse
+        ":". "." is safe because account ids are hex and tokens use only letters, digits, "_" and "-".
+        """
+        import re
+
         single = f"{self.cloudflare_account_id.strip()}:{self.cloudflare_api_token.strip()}"
         pairs = []
         for entry in _split_keys(single if single != ":" else "", self.cloudflare_accounts):
-            account, _, token = entry.partition(":")
-            if account.strip() and token.strip() and (account.strip(), token.strip()) not in pairs:
-                pairs.append((account.strip(), token.strip()))
+            parts = re.split(r"\s*[:.|/=]\s*|\s+", entry.strip(), maxsplit=1)
+            account, token = (parts[0].strip(), parts[1].strip()) if len(parts) == 2 else ("", "")
+            if account and token and (account, token) not in pairs:
+                pairs.append((account, token))
         return pairs
 
 

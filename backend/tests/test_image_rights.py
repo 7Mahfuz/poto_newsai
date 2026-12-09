@@ -205,6 +205,15 @@ def test_accounts_parsed_single_first_without_duplicates(monkeypatch):
     assert s.cloudflare_pairs == [("a2", "t2"), ("a1", "t1"), ("a3", "t3")]  # only the list works too
 
 
+def test_accounts_accept_other_separators(monkeypatch):
+    """Render's env form refuses ':', so '|', '/', '=' and a space work too."""
+    s = image_edit.get_settings()
+    monkeypatch.setattr(s, "cloudflare_account_id", "")
+    monkeypatch.setattr(s, "cloudflare_api_token", "")
+    monkeypatch.setattr(s, "cloudflare_accounts", "a1|t_1-x,a2 / t2,a3=t3,a4 t4,a5.cfut_t5-y")
+    assert s.cloudflare_pairs == [("a1", "t_1-x"), ("a2", "t2"), ("a3", "t3"), ("a4", "t4"), ("a5", "cfut_t5-y")]
+
+
 def test_expired_token_moves_to_next_account_and_rests(cf, monkeypatch):
     respond, calls = cf
     monkeypatch.setattr(image_edit.get_settings(), "cloudflare_accounts", "acct2:tok2")
