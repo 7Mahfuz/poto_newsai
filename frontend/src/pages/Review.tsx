@@ -27,7 +27,7 @@ import Markdown from 'react-markdown'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { SocialPackCard } from '../components/SocialPack'
-import { SocialBadge, SocialMark } from '../components/SocialBadge'
+import { SocialBadge, SocialMark, WebsiteBadge } from '../components/SocialBadge'
 import { platformOf, PLATFORM_LABEL } from '../lib/social'
 import { Tip } from '../components/Tooltip'
 import { Button, Card, Chip, Eyebrow, Field, ImageTextOption, imageTextMissing, imageTextToSend, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
@@ -128,6 +128,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
   const inks = useMemo(() => new Map(article.sources.map((s, i) => [s.id, inkFor(i)])), [article.sources])
   // Sources that are social media posts: shown as "LinkedIn post" chips (linking to the post) in the header.
   const postSources = article.sources.filter((s) => platformOf(s.url))
+  const websiteSource = article.sources.find((s) => s.url && !platformOf(s.url))
   const claimSources = hoverClaim !== null ? article.fact_map?.[hoverClaim]?.source_ids ?? [] : []
 
   const refresh = (data: ArticleDetail) => {
@@ -231,6 +232,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
           </Link>
         </Tip>
         <div className="flex items-center gap-3 font-mono text-[0.6875rem] text-faint">
+          {websiteSource && <WebsiteBadge href={websiteSource.url} />}
           {postSources.map((s) => <SocialBadge key={s.id} platform={platformOf(s.url)!} href={s.url} />)}
           <StatusPill status={article.status} />
           <span>written {ago(article.created_at)}</span>

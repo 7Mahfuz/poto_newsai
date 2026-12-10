@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { Check, History, RotateCcw, X } from 'lucide-react'
+import { History, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { ApifyTokensCard } from '../components/ApifyTokensCard'
 import { AppearanceCard } from '../components/AppearanceCard'
+import { ConnectionsCard } from '../components/ConnectionsCard'
 import { FreeSourcesCard } from '../components/FreeSources'
 import { Tip } from '../components/Tooltip'
 import { Button, Card, Eyebrow, PageHeader, Skeleton, Textarea } from '../components/ui'
@@ -69,64 +69,7 @@ export function Settings() {
         <div className="space-y-4">
           <FreeSourcesCard />
           <AppearanceCard />
-          <Card className="p-5">
-            <Eyebrow>Connections</Eyebrow>
-            <ul className="mt-3 space-y-2.5 text-sm">
-              {config.data &&
-                Object.entries({
-                  gemini_web: `Gemini web API (first choice) · ${config.data.models.gemini_web ?? 'gemini'}`,
-                  gemini: `Gemini · ${keysLabel(config.data.key_counts.gemini)} · ${config.data.models.gemini}`,
-                  groq: `Groq · ${keysLabel(config.data.key_counts.groq)} · ${config.data.models.groq_smart}`,
-                  pexels: 'Pexels images',
-                  unsplash: 'Unsplash images',
-                  ai_image_edit: `AI pictures & remake · ${accountsLabel(config.data.key_counts.cloudflare ?? 0)} (Cloudflare)`,
-                  apify: `LinkedIn & Facebook posts · ${tokensLabel(config.data.key_counts.apify ?? 0)} (Apify)`,
-                  youtube: 'YouTube channels (YOUTUBE_API_KEY)',
-                  newsletter: 'Newsletter inbox (NEWSLETTER_IMAP_*)',
-                  wikimedia: 'Wikimedia Commons (BOT_CONTACT)',
-                  github_actions: 'GitHub Actions "Run now"',
-                }).map(([k, label]) => (
-                  <li key={k} className="flex items-center justify-between gap-3">
-                    <span className="truncate text-muted">{label}</span>
-                    {config.data.keys[k] ? (
-                      <span className="flex items-center gap-1 font-mono text-[0.6875rem] text-success"><Check className="size-3.5" /> connected</span>
-                    ) : (
-                      <span className="flex items-center gap-1 font-mono text-[0.6875rem] text-faint"><X className="size-3.5" /> not set</span>
-                    )}
-                  </li>
-                ))}
-            </ul>
-            <p className="mt-4 text-xs text-faint">
-              Keys are read from the server's <code className="font-mono">.env</code> file and never shown here. Add several,
-              comma-separated, in <code className="font-mono">GEMINI_API_KEYS</code> / <code className="font-mono">GROQ_API_KEYS</code>, and
-              Cloudflare accounts as <code className="font-mono">account_id:token</code> pairs in <code className="font-mono">CLOUDFLARE_ACCOUNTS</code>. The web API
-              uses <code className="font-mono">GEMINI_WEB_URL</code> / <code className="font-mono">GEMINI_WEB_KEY</code>; restart the API after changing its key.
-            </p>
-          </Card>
-          {config.data && <ApifyTokensCard count={config.data.key_counts.apify ?? 0} />}
-          {config.data && Object.values(config.data.key_usage).some((k) => k.length > 0) && (
-            <Card className="p-5">
-              <Eyebrow>Key rotation</Eyebrow>
-              <p className="mt-1 text-xs text-faint">Since the API started. A key that hits a rate limit rests, and the next one takes over.</p>
-              {Object.entries(config.data.key_usage).filter(([, keys]) => keys.length).map(([provider, keys]) => (
-                <div key={provider} className="mt-4">
-                  <p className="text-sm">{PROVIDER_NAME[provider] ?? provider}</p>
-                  <ul className="mt-1.5 space-y-1 font-mono text-[0.6875rem]">
-                    {keys.map((k) => (
-                      <li key={k.key} className="flex items-center gap-3 text-muted">
-                        <span className={clsx('size-1.5 rounded-full', k.cooling_down_s > 0 ? 'bg-accent' : 'bg-success')} />
-                        <span className="w-12 text-ink">{k.key}</span>
-                        <span className="flex-1">{k.calls} calls</span>
-                        <span className={k.rate_limited ? 'text-accent' : 'text-faint'}>
-                          {k.cooling_down_s > 0 ? `resting ${k.cooling_down_s}s` : `${k.rate_limited} limits hit`}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </Card>
-          )}
+          {config.data && <ConnectionsCard config={config.data} />}
           <Card className="p-5">
             <Eyebrow>Pipeline tuning</Eyebrow>
             <dl className="mt-3 space-y-2 text-sm">
@@ -144,20 +87,6 @@ export function Settings() {
       </div>
     </div>
   )
-}
-
-const PROVIDER_NAME: Record<string, string> = { gemini_web: 'Gemini web API', gemini: 'Gemini', groq: 'Groq', cloudflare: 'Cloudflare accounts (AI image remake)' }
-
-function accountsLabel(n: number) {
-  return n === 0 ? 'no accounts' : n === 1 ? '1 account' : `${n} accounts`
-}
-
-function tokensLabel(n: number) {
-  return n === 1 ? '1 token' : `${n} tokens`
-}
-
-function keysLabel(n: number) {
-  return n === 0 ? 'no keys' : n === 1 ? '1 key' : `${n} keys`
 }
 
 function PromptEditor({ promptKey, version, system }: { promptKey: string; version: number; system: string }) {

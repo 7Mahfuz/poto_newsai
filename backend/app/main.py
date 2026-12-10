@@ -42,6 +42,15 @@ async def lifespan(_: FastAPI):
 
         radar_svc.start_auto_check()
         log.info("Scoop Radar: checking SEC filings and federal awards every 3 hours")
+    if get_settings().pipeline_auto_run:
+        from app.services import pipeline as pipeline_svc
+
+        pipeline_svc.start_auto_run()
+        log.info("News: checking for new news every %s minutes while the server is up", get_settings().pipeline_auto_run_minutes)
+    from app.services import keep_awake
+
+    if url := keep_awake.start():
+        log.info("Keep-awake: pinging %s every %s minutes", url, get_settings().keep_awake_minutes)
     yield
 
 

@@ -104,6 +104,18 @@ class Settings(BaseSettings):
     # Scoop Radar checks SEC Form D filings and federal SBIR/STTR awards every 3 hours while the API is awake.
     radar_auto_check: bool = True
 
+    # The hourly news run (Potomac24 list scan + drafts, and the free sources when switched on) also runs inside the
+    # API while it's awake. It skips an hour when another run (GitHub Action, "Run now") already started in it.
+    # Never uses Apify: social posts are only fetched from the UI.
+    pipeline_auto_run: bool = True
+    pipeline_auto_run_minutes: int = 60
+
+    # The server calls its own public /api/health every KEEP_AWAKE_MINUTES so free Render doesn't put it to sleep.
+    # On Render the address comes from RENDER_EXTERNAL_URL; elsewhere it's off unless KEEP_AWAKE_URL is set.
+    keep_awake: bool = True
+    keep_awake_minutes: int = 10
+    keep_awake_url: str = ""
+
     # Magazine setup reads published stories from this WordPress REST API (the one the Potomac24 app uses).
     # Point it at a mirror of the API if the site's firewall ever blocks this server.
     magazine_wp_base: str = "https://potomac24.com/wp-json/wp/v2"

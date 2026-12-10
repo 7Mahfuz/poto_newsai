@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api } from '../lib/api'
+import { useKeepServerAwake } from '../lib/keepAwake'
 import {
   HEALTH_TIMEOUT_MS,
   IGNITED_DURATION_MS,
@@ -14,6 +15,7 @@ import type { WakePhase } from './wakeup/wakeupModel'
 import { WakeupPress } from './wakeup/WakeupPress'
 
 export function ServerWakeGate({ children }: { children: ReactNode }) {
+  useKeepServerAwake()
   const [preview] = useState(() =>
     typeof window !== 'undefined' ? isWakeupPreview(window.location.search) : false,
   )

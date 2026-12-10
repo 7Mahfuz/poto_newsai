@@ -1,13 +1,13 @@
 /**
- * Settings > Apify tokens: asks Apify about each token in APIFY_TOKEN (comma-separated) and shows which work, which
- * were refused (expired or revoked), which have no credit left this month, and how much each has used.
+ * Settings > Connections > Apify: asks Apify about each token in APIFY_TOKEN (comma-separated) and shows which work,
+ * which were refused (expired or revoked), which have no credit left this month, and how much each has used.
  */
 import { useQuery } from '@tanstack/react-query'
 import { clsx } from 'clsx'
 import { RefreshCw } from 'lucide-react'
 import { api } from '../lib/api'
 import type { ApifyToken } from '../lib/types'
-import { Button, Card, Eyebrow, Skeleton } from './ui'
+import { Button, Skeleton } from './ui'
 
 const STATE: Record<ApifyToken['state'], { label: string; dot: string; text: string }> = {
   working: { label: 'working', dot: 'bg-success', text: 'text-success' },
@@ -19,9 +19,13 @@ const STATE: Record<ApifyToken['state'], { label: string; dot: string; text: str
 const money = (n: number | null) => (n === null ? '–' : `$${n.toFixed(2)}`)
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : null)
 
-export function ApifyTokensCard({ count }: { count: number }) {
-  const q = useQuery({ queryKey: ['apify-tokens'], queryFn: api.apifyTokens, enabled: count > 0, staleTime: 60_000 })
-  if (count === 0) return null
+/** The Apify token check, shared by the Connections row (its status) and its open panel (each token). */
+export function useApifyTokens(count: number) {
+  return useQuery({ queryKey: ['apify-tokens'], queryFn: api.apifyTokens, enabled: count > 0, staleTime: 60_000 })
+}
+
+export function ApifyTokensPanel({ count }: { count: number }) {
+  const q = useApifyTokens(count)
   const sm = q.data?.summary
   const counts = sm
     ? [
@@ -32,34 +36,31 @@ export function ApifyTokensCard({ count }: { count: number }) {
       ].filter(Boolean)
     : []
   return (
-    <Card className="p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <Eyebrow>Apify tokens</Eyebrow>
-          <p className="mt-1 text-xs text-faint">For “Get social posts”. Checked with Apify just now.</p>
-        </div>
+    <div>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-faint">Checked with Apify when this page opened.</p>
         <Button
           size="sm"
           variant="ghost"
           aria-label="Check again"
           loading={q.isFetching}
-          icon={<RefreshCw className="size-4" />}
+          icon={<RefreshCw className="size-3.5" />}
           onClick={() => q.refetch()}
           tip={{ title: 'Check again', description: 'Ask Apify about every token now.' }}
         />
       </div>
       {q.isLoading ? (
-        <Skeleton className="mt-4 h-16" />
+        <Skeleton className="mt-2 h-16" />
       ) : q.isError ? (
-        <p className="mt-4 text-sm text-danger">Couldn’t check the tokens: {(q.error as Error).message}</p>
+        <p className="mt-2 text-sm text-danger">Couldn’t check the tokens: {(q.error as Error).message}</p>
       ) : (
         sm && (
           <>
-            <p className="mt-3 text-sm">
+            <p className="mt-1 text-sm">
               {counts.join(' · ')}
               {sm.left_usd !== null && <span className="text-muted"> · {money(sm.left_usd)} left this month</span>}
             </p>
-            <ul className="mt-3 space-y-2 font-mono text-[0.6875rem]">
+            <ul className="mt-2 space-y-2 font-mono text-[0.6875rem]">
               {q.data!.tokens.map((t) => {
                 const st = STATE[t.state]
                 return (
@@ -84,10 +85,10 @@ export function ApifyTokensCard({ count }: { count: number }) {
           </>
         )
       )}
-      <p className="mt-4 text-xs text-faint">
+      <p className="mt-3 text-xs text-faint">
         Add several in <code className="font-mono">APIFY_TOKEN</code>, comma-separated. Each press uses the token with the most credit left and moves
         on when one is refused or runs out. The tokens themselves are never shown.
       </p>
-    </Card>
+    </div>
   )
 }

@@ -64,21 +64,29 @@ export function WebsiteMark({ className }: { className?: string }) {
 }
 
 /** "Website" chip: the story was found on an organization's website (or a news site), not only on social media. */
-export function WebsiteBadge({ alsoOn = [], solid = false, className }: { alsoOn?: Platform[]; solid?: boolean; className?: string }) {
+export function WebsiteBadge({ alsoOn = [], href, solid = false, className }: { alsoOn?: Platform[]; href?: string; solid?: boolean; className?: string }) {
   const chip = clsx(
     'inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[0.6875rem] font-medium',
     solid ? 'bg-canvas/90 text-ink shadow-sm' : 'border border-line-soft bg-panel-2 text-ink',
+    href && 'hover:border-line hover:text-accent',
     className,
   )
   const also = alsoOn.map((p) => PLATFORM_LABEL[p]).join(' and ')
   const tip = also
     ? { title: `On the website and ${also}`, description: `The same story was found on a website and in a ${also} post, and they were checked to be one story. Both are used to write it.` }
     : { title: 'From a website', description: "This story was found on a website (the organization's own news or a news site)." }
+  if (href) tip.description += ' Click to open the website page.'
   return (
     <Tip tip={tip}>
-      <span className={chip}>
-        <WebsiteMark /> Website
-      </span>
+      {href ? (
+        <a href={href} target="_blank" rel="noreferrer" className={chip} onClick={(e) => e.stopPropagation()}>
+          <WebsiteMark /> Website <ExternalLink className="size-3 opacity-60" />
+        </a>
+      ) : (
+        <span className={chip}>
+          <WebsiteMark /> Website
+        </span>
+      )}
     </Tip>
   )
 }

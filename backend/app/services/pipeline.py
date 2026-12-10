@@ -7,6 +7,8 @@ the feeds on the Sources page."""
 from __future__ import annotations
 
 import logging
+import threading
+import time
 import traceback
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
@@ -244,3 +246,39 @@ def run_pipeline(trigger: str = "cron", force_fetch: bool = False) -> PipelineRu
     with SessionLocal() as db:
         run = start_run(db, trigger)
     return execute(run.id, force_fetch=force_fetch)
+
+
+# ---- hourly run inside the API -----------------------------------------------------------------------------
+
+AUTO_POLL_SECONDS = 5 * 60
+
+
+def auto_run_due(db: Session, every: timedelta) -> bool:
+    """Whether it's time for the in-server hourly run: no run of any kind (GitHub Action, "Run now", this loop)
+    started within `every`. So the Action and this loop share the hour instead of both spending AI quota."""
+    last = db.scalar(select(PipelineRun.started_at).order_by(PipelineRun.id.desc()).limit(1))
+    return last is None or _now() - as_utc(last) >= every
+
+
+def start_auto_run() -> None:
+    """Check for new news every PIPELINE_AUTO_RUN_MINUTES while the server is awake (a sleeping free server runs
+    soon after it wakes, if the last run is over an hour old). Only the list scan, drafts and free sources: never
+    Apify, which is started from the UI only."""
+    every = timedelta(minutes=max(10, get_settings().pipeline_auto_run_minutes))
+
+    def loop() -> None:
+        time.sleep(120)  # let the server finish starting
+        while True:
+            try:
+                with SessionLocal() as db:
+                    due = auto_run_due(db, every)
+                if due:
+                    run = run_pipeline(trigger="auto")
+                    log.info("Hourly news run #%s: %s %s", run.id, run.status, run.stats)
+            except AlreadyRunning as e:
+                log.info("Hourly news run skipped: %s", e)
+            except Exception as e:  # noqa: BLE001 - try again next time
+                log.warning("Hourly news run failed: %s", e)
+            time.sleep(AUTO_POLL_SECONDS)
+
+    threading.Thread(target=loop, name="pipeline-auto-run", daemon=True).start()
