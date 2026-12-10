@@ -234,27 +234,27 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
             <ArrowLeft className="size-4" /> Review queue
           </Link>
         </Tip>
-        <div className="flex items-center gap-3 font-mono text-[0.6875rem] text-faint">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 font-mono text-[0.6875rem] text-faint">
           <StoryTypeBadge type={article.story_type} />
           {websiteSource && <WebsiteBadge href={websiteSource.url} />}
           {postSources.map((s) => <SocialBadge key={s.id} platform={platformOf(s.url)!} href={s.url} />)}
           <StatusPill status={article.status} />
-          <span>written {ago(article.created_at)}</span>
+          <span className="whitespace-nowrap">written {ago(article.created_at)}</span>
           {article.model_used && <span className="hidden md:inline">· {article.model_used} · prompt v{article.prompt_version}</span>}
         </div>
       </div>
 
       {/* Wide screens: sources | proof | desk. Narrower: sources become a row above the proof. */}
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[300px_minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[300px_minmax(0,1fr)_340px]">
         {/* LEFT: the draft's image, then the sources, each in its own ink */}
-        <aside className="lg:col-span-2 2xl:sticky 2xl:top-20 2xl:col-span-1 2xl:max-h-[calc(100vh-6rem)] 2xl:overflow-y-auto 2xl:pr-1">
+        <aside className="min-w-0 lg:col-span-2 2xl:sticky 2xl:top-20 2xl:col-span-1 2xl:max-h-[calc(100vh-6rem)] 2xl:overflow-y-auto 2xl:pr-1">
           <div className="mb-6 max-w-xl 2xl:max-w-none">
             <ImagePicker article={article} onPick={(c) => save.mutate({ image_url: c.url, image_credit: creditOf(c) })} onUpdated={refresh} />
           </div>
           <DatesAndLinks article={article} onUpdated={refresh} />
           <div className="mb-3 flex items-baseline justify-between">
             <Eyebrow>Sources · {article.sources.length}</Eyebrow>
-            <span className="text-[0.6875rem] text-faint">hover a source or claim to trace it</span>
+            <span className="hidden text-[0.6875rem] text-faint sm:inline">hover a source or claim to trace it</span>
           </div>
           <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-1">
           {article.sources.map((s) => (
@@ -1715,7 +1715,7 @@ function Feedback({ article, onSave }: { article: ArticleDetail; onSave: (b: Par
 
 function ReviewSkeleton() {
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
       <div className="space-y-3"><Skeleton className="h-36" /><Skeleton className="h-36" /></div>
       <Skeleton className="h-[70vh]" />
       <div className="space-y-3"><Skeleton className="h-28" /><Skeleton className="h-48" /></div>

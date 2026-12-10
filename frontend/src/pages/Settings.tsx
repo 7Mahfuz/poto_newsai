@@ -49,7 +49,7 @@ export function Settings() {
       <PageHeader eyebrow="Settings" title="Prompts & pipeline">
         Every prompt edit is saved as a new version, and each draft records the version that wrote it.
       </PageHeader>
-      <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <Card className="overflow-hidden">
           <div className="flex gap-1 overflow-x-auto border-b border-line-soft p-2">
             {Object.entries(PROMPT_INFO).map(([k, v]) => (

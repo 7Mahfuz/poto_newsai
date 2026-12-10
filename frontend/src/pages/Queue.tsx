@@ -391,7 +391,7 @@ function HiddenOutlets({
           <span
             key={x.name}
             className={clsx(
-              'flex shrink-0 items-center rounded-full border text-[0.8125rem] transition-colors',
+              'flex min-w-0 max-w-full items-center rounded-full border text-[0.8125rem] transition-colors',
               x.on ? 'border-line bg-panel-2 text-muted' : 'border-accent/50 bg-accent/10 text-ink',
             )}
           >
@@ -405,7 +405,7 @@ function HiddenOutlets({
             >
               <button type="button" onClick={() => onToggle(x.name)} aria-pressed={x.on} className="flex items-center gap-1.5 py-1.5 pl-3 pr-1.5">
                 {x.on ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-                <span className={clsx(x.on && 'line-through decoration-faint')}>{x.name}</span>
+                <span className={clsx('max-w-[11rem] truncate sm:max-w-[16rem]', x.on && 'line-through decoration-faint')}>{x.name}</span>
                 {x.on && loaded && <span className="font-mono text-[0.6875rem] text-faint">{n ?? 0}</span>}
               </button>
             </Tip>
@@ -437,7 +437,7 @@ function HiddenOutlets({
           disabled={!loaded || options.length === 0}
           onChange={(e) => e.target.value && onAdd(e.target.value)}
           aria-label="Hide an outlet"
-          className="h-8 rounded-lg border border-line bg-panel px-2 text-[0.8125rem] text-muted hover:text-ink disabled:opacity-55"
+          className="h-8 max-w-full rounded-lg border border-line bg-panel px-2 text-[0.8125rem] text-muted hover:text-ink disabled:opacity-55"
         >
           <option value="">+ Hide an outlet…</option>
           {options.map(([n, c]) => (

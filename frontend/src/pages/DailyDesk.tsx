@@ -143,7 +143,7 @@ export function DailyDesk() {
 
       {/* Sections */}
       <div className="mb-6">
-        <div role="tablist" aria-label="Section" className="inline-flex rounded-xl border border-line bg-panel-2/60 p-1">
+        <div role="tablist" aria-label="Section" className="inline-flex max-w-full overflow-x-auto rounded-xl border border-line bg-panel-2/60 p-1">
           {SECTIONS.map((s) => (
             <button
               key={s.key}
@@ -151,7 +151,7 @@ export function DailyDesk() {
               aria-selected={section === s.key}
               onClick={() => setSection(s.key)}
               className={clsx(
-                'flex h-9 items-center gap-2 rounded-lg px-3.5 text-sm transition-colors',
+                'flex h-9 shrink-0 items-center gap-2 rounded-lg px-2.5 text-sm whitespace-nowrap transition-colors sm:px-3.5',
                 section === s.key ? 'bg-panel font-medium text-ink shadow-sm' : 'text-muted hover:text-ink',
               )}
             >
