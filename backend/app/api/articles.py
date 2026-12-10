@@ -47,6 +47,8 @@ def _card(a: GeneratedArticle) -> ArticleCard:
     card.social_posts = social_posts.post_links(s.url for s in a.sources)
     card.website_url = next((s.url for s in a.sources if s.url and not social_posts.platform_of(s.url)), None)
     card.fact_verdict = (a.fact_check or {}).get("verdict")
+    published = [s.published_at for s in a.sources if s.published_at]
+    card.source_published_at = max(published) if published else None
     return card
 
 

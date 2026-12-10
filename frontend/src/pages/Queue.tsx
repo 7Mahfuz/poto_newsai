@@ -15,7 +15,7 @@ import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
 import { toast } from 'sonner'
 import { CATEGORIES, categoryMeta } from '../lib/categories'
-import { ago } from '../lib/format'
+import { ago, easternDate, isDateOnly } from '../lib/format'
 import { inkForName } from '../lib/ink'
 import type { ArticleCard, ArticleStatus } from '../lib/types'
 
@@ -368,17 +368,21 @@ function DeleteDraft({ a }: { a: ArticleCard }) {
     if (ok) remove.mutate()
   }
   return (
-    <Tip tip={{ title: 'Delete draft', description: 'Remove this draft for good (you are asked first).' }}>
-      <button
-        type="button"
-        onClick={ask}
-        disabled={remove.isPending}
-        aria-label={`Delete "${a.headline}"`}
-        className="absolute right-3 top-3 z-10 grid size-8 place-items-center rounded-lg bg-canvas/85 text-muted shadow-sm backdrop-blur hover:bg-danger hover:text-white disabled:opacity-50"
-      >
-        <Trash2 className="size-4" />
-      </button>
-    </Tip>
+    // Overlay matching the card's 16:9 image so the button sits at the image's
+    // bottom-right corner, clear of the status pill and source badges at the top.
+    <div className="pointer-events-none absolute inset-x-0 top-0 z-10 aspect-[16/9]">
+      <Tip tip={{ title: 'Delete draft', description: 'Remove this draft for good (you are asked first).' }}>
+        <button
+          type="button"
+          onClick={ask}
+          disabled={remove.isPending}
+          aria-label={`Delete "${a.headline}"`}
+          className="pointer-events-auto absolute bottom-3 right-3 grid size-8 place-items-center rounded-lg bg-canvas/85 text-muted shadow-sm backdrop-blur hover:bg-danger hover:text-white disabled:opacity-50"
+        >
+          <Trash2 className="size-4" />
+        </button>
+      </Tip>
+    </div>
   )
 }
 
@@ -425,7 +429,25 @@ function DraftCard({ a, i }: { a: ArticleCard; i: number }) {
               <OriginalityMeter score={a.originality_score} compact />
             </div>
           </div>
-          <p className="mt-2 font-mono text-[0.625rem] text-faint">{ago(a.created_at)}</p>
+          <p className="mt-2 flex flex-wrap gap-x-1.5 font-mono text-[0.625rem] text-faint">
+            {a.source_published_at && (
+              <>
+                {isDateOnly(a.source_published_at) ? (
+                  <Tip tip={{ title: 'Source published', description: `${easternDate(a.source_published_at)} — the source gave the date but no time.` }}>
+                    <span>Source {easternDate(a.source_published_at)}</span>
+                  </Tip>
+                ) : (
+                  <Tip tip={{ title: 'Source published', description: `${new Date(a.source_published_at).toLocaleString()} — when the newest source story went out.` }}>
+                    <span>Source {ago(a.source_published_at)}</span>
+                  </Tip>
+                )}
+                <span aria-hidden>·</span>
+              </>
+            )}
+            <Tip tip={{ title: 'Drafted', description: `${new Date(a.created_at).toLocaleString()} — when NewsAI wrote this draft.` }}>
+              <span>Drafted {ago(a.created_at)}</span>
+            </Tip>
+          </p>
         </div>
       </Link>
       <DeleteDraft a={a} />

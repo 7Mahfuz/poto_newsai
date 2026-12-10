@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import GeneratedArticle, GeneratedArticleSource, RawArticle, StoryCluster
-from app.services import images, originality, p24_categories
+from app.services import images, originality, p24_categories, pubdate
 from app.services.categories import normalize_category
 from app.services.llm.router import LLMError, get_router
 from app.services.prompts_store import get_active
@@ -46,6 +46,15 @@ def slugify(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:120] or "article"
 
 
+# Added to the fact-sheet request when the source's publish time is unknown (feed and page metadata had none).
+PUBLISHED_AT_ASK = (
+    '\n\nALSO: this article\'s publish time is unknown. Add "published_at" to the JSON: when THIS article was '
+    "published or posted, only if the text states it (a dateline, \"Published ...\", \"Posted ...\"), as ISO 8601 "
+    "local time, e.g. 2026-12-09T15:20, or just the date, e.g. 2026-12-09, when no time is given. Not the date of an "
+    "event in the story. Use null when the text does not say."
+)
+
+
 def extract_facts(db: Session, article: RawArticle) -> dict:
     if article.facts:
         return article.facts
@@ -54,7 +63,12 @@ def extract_facts(db: Session, article: RawArticle) -> dict:
         f"OUTLET: {article.source.name}\nTITLE: {article.title}\n"
         f"PUBLISHED: {article.published_at or 'unknown'}\n\nARTICLE TEXT:\n{(article.text or '')[:MAX_SOURCE_CHARS]}"
     )
+    ask_date = not pubdate.has_time(article.published_at)
+    if ask_date:
+        user += PUBLISHED_AT_ASK
     facts, model = get_router().complete_json("facts", prompt.system, user)
+    found = pubdate.parse_ai(facts.pop("published_at", None)) if ask_date else None
+    article.published_at = pubdate.better(article.published_at, found)
     facts["_model"] = model
     article.facts = facts
     db.commit()

@@ -45,3 +45,17 @@ export function friendlyAiError(raw: string): string {
   const first = raw.replace(/^\w+Error:\s*/, '').split(' | ')[0]
   return first.length > 160 ? `${first.slice(0, 160)}…` : first
 }
+
+const easternClock = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const easternDay = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' })
+
+/** True when a source gave only a date: the backend stores those as midnight Eastern. */
+export function isDateOnly(iso: string): boolean {
+  return easternClock.format(new Date(iso)) === '00:00'
+}
+
+/** "Dec 9" (year added when it is not this year), for a date-only value. */
+export function easternDate(iso: string): string {
+  const s = easternDay.format(new Date(iso))
+  return s.endsWith(String(new Date().getFullYear())) ? s.replace(/, \d{4}$/, '') : s
+}

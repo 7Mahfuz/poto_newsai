@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import PipelineRun, RawArticle, Source, StoryCluster, as_utc
-from app.services import daily_desk
+from app.services import daily_desk, pubdate
 from app.services.cluster import cluster_new_articles, mark_ready_clusters
 from app.services.extract import content_hash, fetch_and_extract
 from app.services.fetch.http import Blocked, client, reset_breakers
@@ -141,8 +141,10 @@ def step_extract(db: Session, run_errors: list) -> dict:
             a.text, a.content_hash = text, h
             if ex:
                 a.author = a.author or (ex.author and ex.author[:290])
-                a.published_at = a.published_at or ex.published_at
+                a.published_at = pubdate.better(a.published_at, ex.published_at)
                 a.image_url = a.image_url or ex.image_url
+            else:  # feed summary only: it may still print the date
+                a.published_at = pubdate.better(a.published_at, pubdate.from_text(text))
             a.source.articles_count = (a.source.articles_count or 0) + 1
             db.commit()
     for host, n in blocked_hosts.items():

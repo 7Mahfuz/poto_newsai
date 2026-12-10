@@ -225,6 +225,8 @@ class ArticleCard(ORM):
     # Sources that are LinkedIn/Facebook/Instagram posts: [{"platform": "linkedin", "url": ...}]
     social_posts: list[dict] = []
     website_url: str | None = None  # a source that is a website page, not a social post (badge "Website")
+    # Newest publish time among the sources (None when no source gave one); created_at is when we drafted it.
+    source_published_at: datetime | None = None
     created_at: datetime
 
 

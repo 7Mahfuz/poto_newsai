@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import httpx
 import trafilatura
 
+from app.services import pubdate
 from app.services.fetch.http import polite_get
 
 
@@ -35,14 +36,18 @@ def extract_html(html: str, url: str) -> Extracted | None:
     published = None
     if data.get("date"):
         try:
-            published = datetime.fromisoformat(data["date"])
-            # Date-only or naive values are taken as UTC; real offsets are converted, not overwritten.
-            if published.tzinfo is None:
+            raw = str(data["date"]).strip()
+            published = datetime.fromisoformat(raw)
+            if len(raw) <= 10:  # a date with no time: midnight Eastern, shown as a date
+                published = pubdate.date_only(published.date())
+            elif published.tzinfo is None:  # naive values are taken as UTC; real offsets are converted
                 published = published.replace(tzinfo=timezone.utc)
             else:
                 published = published.astimezone(timezone.utc)
         except ValueError:
             published = None
+    # No date in the page metadata, or no time of day: read the one the page prints in its text.
+    published = pubdate.better(published, pubdate.from_text(text))
     return Extracted(
         text=text,
         title=data.get("title"),

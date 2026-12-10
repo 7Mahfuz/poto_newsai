@@ -100,6 +100,9 @@ export interface ArticleCard {
   social_posts: SocialPostLink[]
   /** A source that is a website page, not a social post: the "Website" badge. */
   website_url: string | null
+  /** Newest publish time among the sources, or null when no source gave one. */
+  source_published_at: string | null
+  /** When we drafted this article. */
   created_at: string
 }
 
