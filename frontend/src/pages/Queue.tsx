@@ -23,6 +23,12 @@ import type { ArticleCard, ArticleStatus } from '../lib/types'
 const easternToday = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 
+/** The day before a YYYY-MM-DD day. */
+const dayBefore = (d: string) => {
+  const [y, m, day] = d.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, day - 1)).toISOString().slice(0, 10)
+}
+
 const dayText = (d: string) => {
   const [y, m, day] = d.split('-').map(Number)
   return new Date(y, m - 1, day).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
@@ -41,19 +47,22 @@ export function Queue() {
   const status = (params.get('status') ?? 'draft') as ArticleStatus | ''
   const category = params.get('category') ?? ''
   const page = Math.max(1, Number(params.get('page') ?? 1) || 1)
-  // Days: today by default. Earlier days load only when the editor presses Fetch news (load=1 in the URL,
-  // so coming back from a draft keeps them).
+  // Days: yesterday and today by default. Other days load only when the editor presses Fetch news (load=1 in
+  // the URL, so coming back from a draft keeps them).
   const [today, setToday] = useState(easternToday)
   useEffect(() => {
     const t = setInterval(() => setToday(easternToday()), 60_000) // the page left open past midnight moves on
     return () => clearInterval(t)
   }, [])
-  let from = params.get('from') ?? today
+  const yesterday = dayBefore(today)
+  let from = params.get('from') ?? yesterday
   let to = params.get('to') ?? today
   if (from > to) [from, to] = [to, from]
   const onlyToday = from === today && to === today
-  const loaded = onlyToday || params.get('load') === '1'
-  const rangeText = from === to ? (from === today ? 'today' : dayText(from)) : `${dayText(from)} – ${dayText(to)}`
+  const isDefault = from === yesterday && to === today
+  const loaded = isDefault || onlyToday || params.get('load') === '1'
+  const one = (d: string) => (d === today ? 'today' : d === yesterday ? 'yesterday' : dayText(d))
+  const rangeText = isDefault ? 'yesterday and today' : from === to ? one(from) : `${one(from)} – ${one(to)}`
   // The URL is the source of truth for the search (shareable, survives back/forward); the input is
   // debounced into it. A new search starts again from page 1.
   const q = params.get('q') ?? ''
@@ -81,9 +90,9 @@ export function Queue() {
     const c = next.category ?? category
     if (c) p.category = c
     if (q) p.q = q
-    if (from !== today) p.from = from
+    if (from !== yesterday) p.from = from
     if (to !== today) p.to = to
-    if (!onlyToday && loaded) p.load = '1'
+    if (!isDefault && !onlyToday && loaded) p.load = '1'
     if (next.page && next.page > 1) p.page = String(next.page)
     setParams(p)
     if (next.page) window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -93,7 +102,7 @@ export function Queue() {
     setParams(
       (prev) => {
         const p = new URLSearchParams(prev)
-        if (nextFrom && nextFrom !== today) p.set('from', nextFrom)
+        if (nextFrom && nextFrom !== yesterday) p.set('from', nextFrom)
         else p.delete('from')
         if (nextTo && nextTo !== today) p.set('to', nextTo)
         else p.delete('to')
@@ -120,7 +129,7 @@ export function Queue() {
 
   return (
     <div>
-      <PageHeader eyebrow="Review queue" title={category ? `${category} drafts` : 'Drafts'} actions={<div className="flex flex-wrap gap-2"><SocialPostsButton /><RefreshNewsButton from={from} to={to} rangeText={rangeText} /></div>}>
+      <PageHeader eyebrow="Review queue" title={category ? `${category} drafts` : 'Drafts'} actions={<div className="flex flex-wrap gap-2"><SocialPostsButton from={from} to={to} /><RefreshNewsButton from={from} to={to} rangeText={rangeText} /></div>}>
         AI-written stories wait here until you approve them. Nothing is published automatically.
       </PageHeader>
 
@@ -173,7 +182,7 @@ export function Queue() {
         </div>
       </div>
 
-      <DayRange today={today} from={from} to={to} onChange={setDays} />
+      <DayRange today={today} yesterday={yesterday} from={from} to={to} onChange={setDays} />
 
       {/* Topic filter: counts follow the selected status tab and search */}
       <div className="-mx-4 mb-6 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Filter by topic">
@@ -204,13 +213,13 @@ export function Queue() {
               >
                 Fetch news
               </Button>
-              <Button variant="ghost" onClick={() => setDays(today, today)} tip={{ title: 'Back to today', description: "Show today's drafts." }}>
-                Back to today
+              <Button variant="ghost" onClick={() => setDays(yesterday, today)} tip={{ title: 'Back to yesterday and today', description: "Show yesterday's and today's drafts." }}>
+                Back to yesterday and today
               </Button>
             </div>
           }
         >
-          The queue opens on today's drafts. Earlier days load when you ask for them.
+          The queue opens on yesterday's and today's drafts. Other days load when you ask for them.
         </Empty>
       ) : list.isLoading ? (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
@@ -219,7 +228,7 @@ export function Queue() {
       ) : list.data && list.data.items.length === 0 ? (
         <Empty
           icon={<Newspaper className="size-6" />}
-          title={q ? 'No drafts match that search' : category ? `No ${category} drafts here` : status === 'draft' ? (onlyToday ? 'No drafts waiting from today' : `No drafts waiting from ${rangeText}`) : `Nothing here from ${rangeText}`}
+          title={q ? 'No drafts match that search' : category ? `No ${category} drafts here` : status === 'draft' ? `No drafts waiting from ${rangeText}` : `Nothing here from ${rangeText}`}
           action={
             category ? (
               <Button tip={{ title: 'Show all topics', description: 'Clear the active topic filter.' }} onClick={() => go({ category: '' })}>
@@ -270,23 +279,31 @@ export function Queue() {
   )
 }
 
-function DayRange({ today, from, to, onChange }: { today: string; from: string; to: string; onChange: (from: string, to: string) => void }) {
-  const onlyToday = from === today && to === today
+function DayRange({ today, yesterday, from, to, onChange }: { today: string; yesterday: string; from: string; to: string; onChange: (from: string, to: string) => void }) {
+  const presets = [
+    { label: 'Yesterday + today', from: yesterday, desc: "Show the drafts written yesterday and today (Eastern time). This is what the queue opens on, and the days Get social posts reads." },
+    { label: 'Today', from: today, desc: 'Show only the drafts written today (Eastern time). Get social posts then reads only today.' },
+  ]
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Dates">
       <span className="flex items-center gap-1.5 text-muted"><CalendarDays className="size-4" /> Written</span>
-      <Tip tip={{ title: 'Today', description: "Show the drafts written today (Eastern time). This is what the queue opens on." }}>
-        <button
-          onClick={() => onChange(today, today)}
-          aria-pressed={onlyToday}
-          className={clsx(
-            'h-9 rounded-lg border px-3 transition-colors',
-            onlyToday ? 'border-accent/50 bg-accent/10 font-medium text-ink' : 'border-line bg-panel text-muted hover:text-ink',
-          )}
-        >
-          Today
-        </button>
-      </Tip>
+      {presets.map((d) => {
+        const on = from === d.from && to === today
+        return (
+          <Tip key={d.label} tip={{ title: d.label, description: d.desc }}>
+            <button
+              onClick={() => onChange(d.from, today)}
+              aria-pressed={on}
+              className={clsx(
+                'h-9 rounded-lg border px-3 transition-colors',
+                on ? 'border-accent/50 bg-accent/10 font-medium text-ink' : 'border-line bg-panel text-muted hover:text-ink',
+              )}
+            >
+              {d.label}
+            </button>
+          </Tip>
+        )
+      })}
       <label className="flex items-center gap-1.5 text-muted">
         from
         <Input type="date" value={from} max={today} onChange={(e) => e.target.value && onChange(e.target.value, to < e.target.value ? e.target.value : to)} className="h-9 w-40" aria-label="From day" />
@@ -295,7 +312,7 @@ function DayRange({ today, from, to, onChange }: { today: string; from: string; 
         to
         <Input type="date" value={to} min={from} max={today} onChange={(e) => e.target.value && onChange(from, e.target.value)} className="h-9 w-40" aria-label="To day" />
       </label>
-      <span className="text-xs text-faint">Eastern time</span>
+      <span className="text-xs text-faint">Eastern time · Refresh news and Get social posts use these dates</span>
     </div>
   )
 }

@@ -807,6 +807,9 @@ export interface SocialRun {
   status: 'running' | 'done' | 'failed'
   step: 'read' | 'write' | null
   platforms?: SocialPlatform[]
+  /** Eastern days read (YYYY-MM-DD); missing on runs from before dates could be chosen (= today) */
+  date_from?: string
+  date_to?: string
   pages: { linkedin?: number; facebook?: number }
   started_at: string
   finished_at: string | null

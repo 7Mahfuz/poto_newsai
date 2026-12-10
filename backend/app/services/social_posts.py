@@ -1,9 +1,9 @@
-"""Social posts: today's LinkedIn and Facebook posts from the Potomac24 list, read through Apify on demand.
+"""Social posts: the chosen days' (today by default) LinkedIn and Facebook posts from the Potomac24 list, read through Apify on demand.
 
 An editor presses "Get social posts" on the Review queue. Then:
 
-1. Apify store actors read the list's LinkedIn and Facebook pages, asking only for posts published today
-   (Eastern time), so only today's posts are paid for. One run per platform; `maxTotalChargeUsd` caps its cost.
+1. Apify store actors read the list's LinkedIn and Facebook pages, asking only for posts published on the
+   chosen days (Eastern time), so only those posts are paid for. One run per platform; `maxTotalChargeUsd` caps its cost.
 2. Each post's links are collected. Links LinkedIn shortened (lnkd.in) are not followed: LinkedIn's robots.txt
    forbids automated access and the app honours robots.txt everywhere. Facebook's actor already returns the real
    addresses.
@@ -20,7 +20,7 @@ import html
 import logging
 import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 import httpx
@@ -45,6 +45,8 @@ RUN_WAIT = 15 * 60  # seconds to wait for one Apify run
 MIN_POST_TEXT = 200  # characters a post needs to be written up on its own (without a readable linked article)
 MATCH_WINDOW = timedelta(days=3)  # an item found this recently can be the same story as a post
 MAX_DRAFTS = 30
+MAX_POSTS_PER_PAGE = 40  # per page and run, when reading back over earlier days
+MAX_SOCIAL_DAYS = 7  # the longest range one press reads (cost)
 LINKS_PER_POST = 2  # linked pages tried per post
 
 # Links that never lead to an article we can read: the social sites themselves and LinkedIn's shortener.
@@ -416,12 +418,17 @@ def from_facebook(item: dict, page_list: list[dict]) -> dict | None:
     }
 
 
-def fetch_today(db: Session, since: datetime, platforms=PLATFORMS, order: list[str] | None = None) -> tuple[list[dict], dict, list[str]]:
-    """Today's posts from the chosen platforms. Returns (posts, pages read per platform, errors).
-    One platform failing doesn't stop the other. `order`: the Apify tokens to try, in turn."""
+def fetch_today(db: Session, since: datetime, platforms=PLATFORMS, order: list[str] | None = None,
+                until: datetime | None = None) -> tuple[list[dict], dict, list[str]]:
+    """Posts published in [since, until) from the chosen platforms (until: now when None). Returns (posts, pages
+    read per platform, errors). One platform failing doesn't stop the other. `order`: the Apify tokens to try."""
     s = get_settings()
     page_map = pages(db)
-    n = max(1, s.apify_max_posts_per_page)
+    now = daily_desk._now()
+    ended = until is not None and as_utc(until) < now
+    # Actors return the newest posts first: reaching back over earlier days needs room for the posts since then.
+    days_back = max(1, (daily_desk.eastern_day(now) - daily_desk.eastern_day(since)).days + 1)
+    n = min(max(1, s.apify_max_posts_per_page) * days_back, MAX_POSTS_PER_PAGE)
     posts: list[dict] = []
     errors: list[str] = []
     counts = {p: len(page_map[p]) for p in platforms}
@@ -443,6 +450,8 @@ def fetch_today(db: Session, since: datetime, platforms=PLATFORMS, order: list[s
                 "startUrls": [{"url": p["url"]} for p in plist], "resultsLimit": n,
                 "onlyPostsNewerThan": as_utc(since).strftime("%Y-%m-%dT%H:%M:%S"), "captionText": False,
             }
+            if ended:
+                payload["onlyPostsOlderThan"] = as_utc(until).strftime("%Y-%m-%dT%H:%M:%S")
         items = None
         for token in list(order):
             try:
@@ -462,8 +471,9 @@ def fetch_today(db: Session, since: datetime, platforms=PLATFORMS, order: list[s
         parse = from_linkedin if platform == "linkedin" else from_facebook
         for item in items:
             post = parse(item, plist)
-            # Only today's posts: an actor may return a pinned or slightly older post anyway.
-            if post and post["published_at"] and as_utc(post["published_at"]) >= as_utc(since):
+            # Only the chosen days' posts: an actor may return a pinned, older or newer post anyway.
+            when = post and post["published_at"] and as_utc(post["published_at"])
+            if when and when >= as_utc(since) and (until is None or when < as_utc(until)):
                 posts.append(post)
     return posts, counts, errors
 
@@ -675,13 +685,23 @@ def _set(db: Session, value: dict) -> dict:
     return value
 
 
-def begin(db: Session, platforms=PLATFORMS) -> dict:
-    """Mark a run as started (one at a time). Raises SocialError when it can't run."""
+def begin(db: Session, platforms=PLATFORMS, date_from=None, date_to=None) -> dict:
+    """Mark a run as started (one at a time) for the Eastern days date_from..date_to (today when not given).
+    Raises SocialError when it can't run."""
     if not configured():
         raise SocialError("Social posts aren't set up. Add APIFY_TOKEN (a free Apify account) on the server.")
     platforms = [p for p in PLATFORMS if p in platforms]
     if not platforms:
         raise SocialError("Pick LinkedIn, Facebook or both.")
+    today = daily_desk.eastern_day(daily_desk._now())
+    date_from, date_to = date_from or date_to or today, date_to or date_from or today
+    if date_from > date_to:
+        date_from, date_to = date_to, date_from
+    if date_from > today:
+        raise SocialError("Those days haven't happened yet: pick today or earlier.")
+    date_to = min(date_to, today)
+    if (date_to - date_from).days >= MAX_SOCIAL_DAYS:
+        raise SocialError(f"Pick at most {MAX_SOCIAL_DAYS} days at a time: reading posts costs Apify credit for every day.")
     page_map = pages(db)
     counts = {p: len(page_map[p]) for p in platforms}
     if not any(counts.values()):
@@ -691,21 +711,26 @@ def begin(db: Session, platforms=PLATFORMS) -> dict:
     if cur and cur.get("status") == "running" and daily_desk._now() - datetime.fromisoformat(cur["started_at"]) < STUCK_AFTER:
         raise SocialBusy("Social posts are already being read. Their drafts appear under Being written.")
     return _set(db, {
-        "status": "running", "step": "read", "platforms": platforms, "pages": counts, "started_at": daily_desk._now().isoformat(),
+        "status": "running", "step": "read", "platforms": platforms, "pages": counts,
+        "date_from": date_from.isoformat(), "date_to": date_to.isoformat(), "started_at": daily_desk._now().isoformat(),
         "finished_at": None, "stats": {}, "errors": [], "error": None, "usage": None,
     })
 
 
 def run(db: Session, base_url: str | None = None) -> dict:
-    """Read today's posts, store them, start their drafts. Progress and results are kept in the state."""
+    """Read the chosen days' posts, store them, start their drafts. Progress and results are kept in the state."""
     from app.services import draft_jobs
 
     cur = state(db) or {}
     try:
         now = daily_desk._now()
-        since = daily_desk.day_bounds(daily_desk.eastern_day(now))[0]
+        today = daily_desk.eastern_day(now)
+        first = date.fromisoformat(cur["date_from"]) if cur.get("date_from") else today
+        last = date.fromisoformat(cur["date_to"]) if cur.get("date_to") else today
+        since = daily_desk.day_bounds(first)[0]
+        until = None if last >= today else daily_desk.day_bounds(last)[1]
         order = usable_order(tokens_status())
-        posts, counts, errors = fetch_today(db, since, cur.get("platforms") or PLATFORMS, order)
+        posts, counts, errors = fetch_today(db, since, cur.get("platforms") or PLATFORMS, order, until)
         if errors and not posts and len(errors) == sum(1 for c in counts.values() if c):
             raise SocialError(" ".join(errors))
         cur = _set(db, {**cur, "step": "write", "pages": counts, "errors": errors})

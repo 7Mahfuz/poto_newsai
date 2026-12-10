@@ -1,5 +1,5 @@
 /**
- * Review queue "Get social posts": reads today's LinkedIn and Facebook posts from the Potomac24 list through
+ * Review queue "Get social posts": reads the chosen days' LinkedIn and Facebook posts from the Potomac24 list through
  * Apify, merges posts about stories the desk already has, and writes drafts for the new ones.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -19,7 +19,30 @@ const useSocialStatus = () =>
     refetchInterval: (q) => (q.state.data?.last?.status === 'running' ? 3000 : false),
   })
 
-export function SocialPostsButton() {
+/** The newsroom's today (Eastern time), as YYYY-MM-DD. */
+const easternDay = (d: Date = new Date()) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
+
+const dayText = (d: string) => {
+  const [y, m, day] = d.split('-').map(Number)
+  return new Date(y, m - 1, day).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+}
+
+/** "today", "Tue, Dec 8" or "Tue, Dec 8 – today". */
+export function socialRangeText(from: string, to: string, today = easternDay()): string {
+  const one = (d: string) => (d === today ? 'today' : d === dayBefore(today) ? 'yesterday' : dayText(d))
+  return from === to ? one(from) : `${one(from)} – ${one(to)}`
+}
+
+const dayBefore = (d: string) => {
+  const [y, m, day] = d.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, day - 1)).toISOString().slice(0, 10)
+}
+
+const MAX_DAYS = 7 // the server reads at most a week per press (Apify cost)
+const daysIn = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1
+
+export function SocialPostsButton({ from, to }: { from: string; to: string }) {
   const [open, setOpen] = useState(false)
   const { data } = useSocialStatus()
   const running = data?.last?.status === 'running'
@@ -32,7 +55,10 @@ export function SocialPostsButton() {
         ? 'No organization on the Potomac24 list has a LinkedIn or Facebook page.'
         : running
           ? 'Social posts are being read. Their drafts appear under Being written.'
-          : undefined
+          : daysIn(from, to) > MAX_DAYS
+            ? `Pick at most ${MAX_DAYS} days in the dates below: reading posts costs Apify credit for every day.`
+            : undefined
+  const rangeText = socialRangeText(from, to)
   return (
     <>
       <Button
@@ -40,12 +66,12 @@ export function SocialPostsButton() {
         icon={running ? <LoaderCircle className="size-4 animate-spin" /> : <Share2 className="size-4" />}
         disabled={!!reason}
         disabledReason={reason}
-        tip={{ title: 'Get social posts', description: "Read today's LinkedIn and Facebook posts from the Potomac24 list and write drafts for the news in them.", effect: 'ai' }}
+        tip={{ title: 'Get social posts', description: `Read the LinkedIn and Facebook posts published ${rangeText === 'today' ? 'today' : `on ${rangeText}`} (the dates below) from the Potomac24 list and write drafts for the news in them.`, effect: 'ai' }}
         onClick={() => setOpen(true)}
       >
         {running ? 'Reading posts…' : 'Get social posts'}
       </Button>
-      {open && data && <SocialDialog pages={data.pages} onClose={() => setOpen(false)} />}
+      {open && data && <SocialDialog pages={data.pages} from={from} to={to} rangeText={rangeText} onClose={() => setOpen(false)} />}
     </>
   )
 }
@@ -57,7 +83,8 @@ const CHOICES: { key: SocialPlatform; label: string; cost: string; note: string 
   { key: 'facebook', label: 'Facebook', cost: 'about 6¢ a press', note: 'Mostly the same posts as LinkedIn, but it gives the real link to the article.' },
 ]
 
-function SocialDialog({ pages, onClose }: { pages: { linkedin: number; facebook: number }; onClose: () => void }) {
+function SocialDialog({ pages, from, to, rangeText, onClose }: { pages: { linkedin: number; facebook: number }; from: string; to: string; rangeText: string; onClose: () => void }) {
+  const days = daysIn(from, to)
   const qc = useQueryClient()
   const ref = useRef<HTMLDialogElement>(null)
   const [chosen, setChosen] = useState<SocialPlatform[]>(pages.linkedin ? ['linkedin'] : ['facebook'])
@@ -67,10 +94,10 @@ function SocialDialog({ pages, onClose }: { pages: { linkedin: number; facebook:
     if (d && !d.open) d.showModal()
   }, [])
   const start = useMutation({
-    mutationFn: () => api.socialPosts(chosen),
+    mutationFn: () => api.socialPosts(chosen, from, to),
     onSuccess: (run) => {
       qc.setQueryData(['desk-social'], (old: unknown) => ({ ...(old as object), last: run }))
-      toast.success('Reading today’s social posts', {
+      toast.success(`Reading social posts from ${rangeText}`, {
         description: 'Apify takes a few minutes. The drafts then appear under Being written. You can keep working.',
       })
       onClose()
@@ -91,14 +118,15 @@ function SocialDialog({ pages, onClose }: { pages: { linkedin: number; facebook:
     >
       <div className="p-6">
         <div className="flex items-start justify-between gap-4">
-          <h2 id="social-title" className="display text-xl font-semibold leading-tight">Get today’s social posts</h2>
+          <h2 id="social-title" className="display text-xl font-semibold leading-tight">Get social posts from {rangeText}</h2>
           <Button size="sm" variant="ghost" aria-label="Close" onClick={close} icon={<X className="size-4" />} tip={{ title: 'Close', description: 'Nothing is read.', shortcut: 'Esc' }} />
         </div>
         <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-muted">
-          <li>Reads posts published <b className="text-ink">today</b> (Eastern time) from the Potomac24 list, through Apify.</li>
+          <li>Reads posts published <b className="text-ink">{rangeText === 'today' ? 'today' : `on ${rangeText}`}</b> (Eastern time) from the Potomac24 list, through Apify. Change the dates on the queue to read other days.</li>
           <li>A post about a story the desk already has is added to that story as a source, so you get one draft, not two.</li>
           <li>New posts get a draft from the post and the article it links to. Short posts with no link wait on the Daily desk.</li>
-          <li>Posts already read are skipped, so pressing it again later today only picks up new ones.</li>
+          <li>Posts already read are skipped, so pressing it again later only picks up new ones.</li>
+          {days > 1 && <li>Reading {days} days costs about {days} times as much as one day.</li>}
         </ul>
         <fieldset className="mt-4 space-y-2">
           <legend className="mb-2 text-sm font-medium">Read from</legend>
@@ -116,7 +144,7 @@ function SocialDialog({ pages, onClose }: { pages: { linkedin: number; facebook:
               </label>
             )
           })}
-          <p className="text-xs text-faint">The free Apify credit is $5 a month: LinkedIn alone covers hundreds of presses.</p>
+          <p className="text-xs text-faint">Costs are for one day. The free Apify credit is $5 a month: LinkedIn alone covers hundreds of presses.</p>
         </fieldset>
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="ghost" onClick={close} disabled={start.isPending} tip={{ title: 'Cancel', description: 'Close without reading posts.' }}>
@@ -140,12 +168,15 @@ function SocialDialog({ pages, onClose }: { pages: { linkedin: number; facebook:
 }
 
 function summary(run: SocialRun): string {
+  const started = easternDay(new Date(run.started_at)) // runs from before dates could be chosen read their own day
+  const range = socialRangeText(run.date_from ?? started, run.date_to ?? run.date_from ?? started)
+  const fromRange = range === 'today' ? 'from today' : `from ${range}`
   if (run.status === 'running')
-    return run.step === 'read' ? 'Reading today’s LinkedIn and Facebook posts through Apify (a few minutes)…' : 'Matching posts with the desk and starting the drafts…'
+    return run.step === 'read' ? `Reading LinkedIn and Facebook posts ${fromRange} through Apify (a few minutes)…` : 'Matching posts with the desk and starting the drafts…'
   if (run.status === 'failed') return `Social posts weren’t read: ${run.error ?? 'unknown error'}`
   const s = run.stats
   const parts = [
-    s.posts ? `${plural(s.posts, 'post')} from today` : 'No new posts today',
+    s.posts ? `${plural(s.posts, 'post')} ${fromRange}` : `No new posts ${fromRange}`,
     s.merged ? `${s.merged} added to stories the desk already had` : null,
     s.writing ? `${plural(s.writing, 'draft')} being written` : null,
     s.short ? `${s.short} short ${s.short === 1 ? 'post waits' : 'posts wait'} on the Daily desk` : null,

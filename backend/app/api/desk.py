@@ -248,14 +248,18 @@ def social_status(db: Session = Depends(get_db)):
 
 class SocialIn(BaseModel):
     platforms: list[Literal["linkedin", "facebook"]] = ["linkedin", "facebook"]
+    date_from: date | None = None  # Eastern days to read; today when not given
+    date_to: date | None = None
 
 
 @router.post("/social", status_code=202)
 def start_social(request: Request, body: SocialIn | None = None, db: Session = Depends(get_db)):
-    """Read today's LinkedIn and Facebook posts from the list (Apify), then write drafts for the new ones.
-    Runs in the background: GET /api/desk/social shows its progress; the drafts show under Being written."""
+    """Read the chosen days' (default today) LinkedIn and Facebook posts from the list (Apify), then write drafts
+    for the new ones. Runs in the background: GET /api/desk/social shows its progress; the drafts show under Being
+    written."""
+    body = body or SocialIn()
     try:
-        state = social_posts.begin(db, (body or SocialIn()).platforms)
+        state = social_posts.begin(db, body.platforms, body.date_from, body.date_to)
     except social_posts.SocialBusy as e:
         raise HTTPException(409, str(e)) from e
     except social_posts.SocialError as e:

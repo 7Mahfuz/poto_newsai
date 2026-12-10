@@ -146,6 +146,40 @@ def test_run_reads_only_today_merges_the_same_story_and_starts_drafts(db, apify)
     assert (again["stats"]["seen"], again["stats"]["new"], again["stats"]["writing"]) == (3, 0, 0)
 
 
+def test_run_reads_the_chosen_past_days_only(db, apify):
+    calls, answers, _ = apify
+    today = daily_desk.eastern_day(NOW)
+    first, last = today - timedelta(days=2), today - timedelta(days=1)
+    start, end = daily_desk.day_bounds(first)[0], daily_desk.day_bounds(last)[1]
+    other = "Join TEDCO this Friday for an informational webinar on the Pava LaPere Innovation Acceleration Grant Program. " * 3
+    answers["harvestapi~linkedin-company-posts"] = [
+        li_post(7533180435569442817, other, start + timedelta(hours=3)),  # in the range
+        li_post(7534271404280578048, LONG, NOW),  # today: after the range
+        li_post(7531356655754727424, "Older report " * 20, start - timedelta(days=1)),  # before the range
+    ]
+    answers["apify~facebook-posts-scraper"] = []
+
+    state = social_posts.begin(db, date_from=first, date_to=last)
+    assert (state["date_from"], state["date_to"]) == (first.isoformat(), last.isoformat())
+    state = social_posts.run(db, "http://api.test")
+
+    assert state["status"] == "done", state
+    li, fb = calls
+    assert li["body"]["postedLimitDate"].startswith(first.isoformat())
+    assert li["body"]["maxPosts"] == get_settings().apify_max_posts_per_page * 3  # room for the posts since then
+    assert fb["body"]["onlyPostsNewerThan"] == start.strftime("%Y-%m-%dT%H:%M:%S")
+    assert fb["body"]["onlyPostsOlderThan"] == end.strftime("%Y-%m-%dT%H:%M:%S")
+    assert (state["stats"]["posts"], state["stats"]["new"]) == (1, 1)
+
+
+def test_begin_refuses_future_and_long_ranges(db, apify):
+    today = daily_desk.eastern_day(NOW)
+    with pytest.raises(social_posts.SocialError, match="haven't happened"):
+        social_posts.begin(db, date_from=today + timedelta(days=1), date_to=today + timedelta(days=2))
+    with pytest.raises(social_posts.SocialError, match="at most"):
+        social_posts.begin(db, date_from=today - timedelta(days=10), date_to=today)
+
+
 def test_linkedin_only_never_calls_facebook(db, apify):
     # Facebook's actor charges for every page, even one with no posts today: it's opt-in on the page.
     calls, answers, _ = apify

@@ -256,7 +256,8 @@ export const api = {
   deskRefresh: (body: { date_from: string; date_to: string; mode: RefreshMode }) =>
     request<DeskRefresh>('/api/desk/refresh', { method: 'POST', body: json(body) }),
   deskRefreshStatus: () => request<DeskRefresh | null>('/api/desk/refresh'),
-  socialPosts: (platforms: SocialPlatform[]) => request<SocialRun>('/api/desk/social', { method: 'POST', body: json({ platforms }) }),
+  socialPosts: (platforms: SocialPlatform[], date_from?: string, date_to?: string) =>
+    request<SocialRun>('/api/desk/social', { method: 'POST', body: json({ platforms, date_from, date_to }) }),
   socialStatus: () => request<SocialStatus>('/api/desk/social'),
   apifyTokens: () => request<{ tokens: ApifyToken[]; summary: ApifySummary }>('/api/settings/apify'),
   deskSettings: () => request<{ free_sources: boolean }>('/api/desk/settings'),
