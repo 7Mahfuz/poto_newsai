@@ -9,6 +9,7 @@ import {
   FileDown,
   FileText,
   ImageOff,
+  Link2,
   Pencil,
   RefreshCw,
   Search,
@@ -28,6 +29,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { SocialPackCard } from '../components/SocialPack'
 import { SocialBadge, SocialMark, WebsiteBadge } from '../components/SocialBadge'
+import { ActionLinkButton, KeyDateChip, StoryTypeBadge } from '../components/StoryType'
+import { STORY_TYPES, storyTypeMeta } from '../lib/storyTypes'
 import { platformOf, PLATFORM_LABEL } from '../lib/social'
 import { Tip } from '../components/Tooltip'
 import { Button, Card, Chip, Eyebrow, Field, ImageTextOption, imageTextMissing, imageTextToSend, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
@@ -35,10 +38,10 @@ import { api } from '../lib/api'
 import { CATEGORY_NAMES, categoryMeta } from '../lib/categories'
 import { useConfirm } from '../lib/confirm'
 import { prepareImage, toBase64 } from '../lib/files'
-import { ago, host, pct } from '../lib/format'
+import { ago, easternDate, host, isDateOnly, pct } from '../lib/format'
 import { alpha, inkFor } from '../lib/ink'
 import { chosenImage, DEFAULT_OVERLAP_THRESHOLD, imageRightsUnconfirmed, reviewRisks } from '../lib/types'
-import type { ArticleDetail, ArticlePatch, HeadlineIdea, ImageCandidate, PolishAction, RawArticleDetail, ReviewAction, ReviewRisk } from '../lib/types'
+import type { ArticleDetail, ArticlePatch, HeadlineIdea, ImageCandidate, PolishAction, RawArticleDetail, ReviewAction, ReviewRisk, SourceLink, StoryType } from '../lib/types'
 
 /** Parts of a transcript pasted on the From transcript page, or Funding / Pitch cards: no web page to link to. */
 const isSubmitted = (s: { url: string }) => s.url.startsWith('internal://')
@@ -232,6 +235,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
           </Link>
         </Tip>
         <div className="flex items-center gap-3 font-mono text-[0.6875rem] text-faint">
+          <StoryTypeBadge type={article.story_type} />
           {websiteSource && <WebsiteBadge href={websiteSource.url} />}
           {postSources.map((s) => <SocialBadge key={s.id} platform={platformOf(s.url)!} href={s.url} />)}
           <StatusPill status={article.status} />
@@ -247,6 +251,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
           <div className="mb-6 max-w-xl 2xl:max-w-none">
             <ImagePicker article={article} onPick={(c) => save.mutate({ image_url: c.url, image_credit: creditOf(c) })} onUpdated={refresh} />
           </div>
+          <DatesAndLinks article={article} onUpdated={refresh} />
           <div className="mb-3 flex items-baseline justify-between">
             <Eyebrow>Sources · {article.sources.length}</Eyebrow>
             <span className="text-[0.6875rem] text-faint">hover a source or claim to trace it</span>
@@ -283,7 +288,10 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
           )}
           <div className="px-6 py-8 sm:px-10">
             <div className="flex items-center justify-between gap-3">
-              <TopicPicker value={article.category} onChange={(category) => save.mutate({ category })} />
+              <div className="flex flex-wrap items-center gap-1">
+                <StoryTypePicker value={article.story_type} onChange={(story_type) => save.mutate({ story_type })} />
+                <TopicPicker value={article.category} onChange={(category) => save.mutate({ category })} />
+              </div>
               {!editing ? (
                 <Button
                   size="sm"
@@ -450,6 +458,156 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
 }
 
 /** The article's topic, shown as an accent label that opens a topic list. */
+function StoryTypePicker({ value, onChange }: { value: StoryType; onChange: (v: StoryType) => void }) {
+  const m = storyTypeMeta(value)
+  return (
+    <Tip tip={{ title: 'Change type', description: `${m.desc} Pick News, Event, Funding or Pitch competition: it sets the badge and the Review queue filter.` }}>
+      <label className={clsx('relative inline-flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5 text-[0.6875rem] font-semibold', m.chip)}>
+        <m.icon className="size-3" strokeWidth={2.25} />
+        {m.label}
+        <ChevronDown className="size-3" />
+        <select aria-label="Type" value={value} onChange={(e) => onChange(e.target.value as StoryType)} className="absolute inset-0 cursor-pointer opacity-0">
+          {STORY_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+        </select>
+      </label>
+    </Tip>
+  )
+}
+
+/** When the source was published: the date (and time, when the source gave one), or when we found it. */
+function SourceDate({ source }: { source: RawArticleDetail }) {
+  const pub = source.published_at
+  const exact = pub
+    ? isDateOnly(pub)
+      ? easternDate(pub)
+      : new Date(pub).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' ET'
+    : null
+  return (
+    <Tip
+      tip={
+        pub
+          ? { title: 'Source published', description: `${new Date(pub).toLocaleString()}${isDateOnly(pub) ? ' (the source gave the date, no time)' : ''} · ${ago(pub)}` }
+          : { title: 'No publish date', description: `The source didn't say when it was published. NewsAI read it ${ago(source.fetched_at)}.` }
+      }
+    >
+      <span className="ml-auto whitespace-nowrap font-mono text-[0.625rem] text-faint">{exact ?? `read ${ago(source.fetched_at)}`}</span>
+    </Tip>
+  )
+}
+
+/**
+ * Dates and links: the deadline and event day, how to apply or register, each source page with its publish date,
+ * and every link found in the source pages.
+ */
+function DatesAndLinks({ article, onUpdated }: { article: ArticleDetail; onUpdated: (d: ArticleDetail) => void }) {
+  const [showAll, setShowAll] = useState(false)
+  const pages = article.sources.filter((s) => s.url.startsWith('http'))
+  const seen = new Set<string>()
+  const actions: SourceLink[] = []
+  const official: SourceLink[] = []
+  for (const s of article.sources)
+    for (const l of s.links ?? []) {
+      if (seen.has(l.url)) continue
+      seen.add(l.url)
+      if (l.kind === 'apply' || l.kind === 'register') actions.push(l)
+      else if (l.kind === 'source') official.push(l)
+    }
+  const other = article.sources
+    .map((s) => ({ s, links: (s.links ?? []).filter((l) => l.kind === 'link') }))
+    .filter((g) => g.links.length > 0)
+  const otherCount = other.reduce((n, g) => n + g.links.length, 0)
+  const unread = pages.some((s) => s.links == null && !platformOf(s.url))
+  const find = useMutation({
+    mutationFn: () => api.findLinks(article.id),
+    onSuccess: (d) => {
+      onUpdated(d)
+      const n = d.sources.reduce((k, s) => k + (s.links?.length ?? 0), 0)
+      toast.success(n ? `Found ${n} link${n === 1 ? '' : 's'}` : 'No links found in the source pages')
+    },
+    onError: (e: Error) => toast.error("Links weren't read", { description: e.message }),
+  })
+  if (!article.key_dates.length && !pages.length && !actions.length && !official.length) return null
+  return (
+    <section className="mb-6 rounded-xl border border-line-soft bg-panel p-4" aria-label="Dates and links">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <Eyebrow>Dates & links</Eyebrow>
+        <StoryTypeBadge type={article.story_type} />
+      </div>
+      {article.key_dates.length > 0 && (
+        <ul className="mb-3 space-y-1 text-xs">
+          {article.key_dates.map((d, i) => (
+            <li key={i}>
+              <KeyDateChip d={d} />
+              {article.key_dates.some((x) => x.what !== d.what) && <span className="ml-1 text-faint">· {d.what}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {(actions.length > 0 || official.length > 0) && (
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {actions.map((l) => <ActionLinkButton key={l.url} link={l} size="md" />)}
+          {official.map((l) => <ActionLinkButton key={l.url} link={l} size="md" />)}
+        </div>
+      )}
+      {pages.length > 0 && (
+        <ul className="space-y-1.5 text-xs">
+          {pages.map((s) => (
+            <li key={s.id} className="flex items-start gap-2">
+              {platformOf(s.url) ? <SocialMark platform={platformOf(s.url)!} className="mt-px" /> : <ExternalLink className="mt-0.5 size-3 shrink-0 text-faint" />}
+              <span className="min-w-0 flex-1">
+                <a href={s.url} target="_blank" rel="noreferrer" className="line-clamp-2 hover:text-accent">{s.title}</a>
+                <span className="mt-0.5 flex gap-2 font-mono text-[0.625rem] text-faint">
+                  <span className="truncate">{s.source.name} · {host(s.url)}</span>
+                  <SourceDate source={s} />
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {otherCount > 0 && (
+        <div className="mt-3 border-t border-line-soft pt-2">
+          <button type="button" onClick={() => setShowAll(!showAll)} className="flex w-full items-center justify-between text-xs text-muted hover:text-ink">
+            <span className="inline-flex items-center gap-1"><Link2 className="size-3.5" /> All links in the sources · {otherCount}</span>
+            <ChevronDown className={clsx('size-3.5 transition-transform', showAll && 'rotate-180')} />
+          </button>
+          {showAll && (
+            <div className="mt-2 space-y-2">
+              {other.map(({ s, links }) => (
+                <div key={s.id}>
+                  {other.length > 1 && <p className="mb-1 font-mono text-[0.625rem] text-faint">{s.source.name}</p>}
+                  <ul className="space-y-1 text-xs">
+                    {links.map((l) => (
+                      <li key={l.url} className="min-w-0">
+                        <a href={l.url} target="_blank" rel="noreferrer" title={l.url} className="block truncate hover:text-accent">
+                          {l.text || host(l.url)} <span className="text-faint">· {host(l.url)}</span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {unread && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="mt-3"
+          icon={<Search className="size-3.5" />}
+          loading={find.isPending}
+          onClick={() => find.mutate()}
+          tip={{ title: 'Find links in the source pages', description: 'This draft was written before links were kept. Read its source pages again to list apply / register links and every link in them. No AI is used.' }}
+        >
+          Find links
+        </Button>
+      )}
+    </section>
+  )
+}
+
 function TopicPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const Icon = categoryMeta(value).icon
   return (
@@ -563,7 +721,7 @@ function SourceCard({
         <div className="flex items-center gap-2">
           {platform ? <SocialMark platform={platform} /> : <span className="size-2.5 rounded-full" style={{ background: ink }} />}
           <span className="text-[0.8125rem] font-semibold" style={{ color: ink }}>{source.source.name}</span>
-          <span className="ml-auto font-mono text-[0.625rem] text-faint">{ago(source.published_at ?? source.fetched_at)}</span>
+          <SourceDate source={source} />
         </div>
         {isSubmitted(source) ? (
           <p className="mt-2 text-sm leading-snug">{source.title}</p>

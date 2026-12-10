@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.models import DeskItem, GeneratedArticle, PipelineRun, as_utc
 from app.schemas import DraftJobOut
-from app.services import daily_desk, draft_jobs, image_edit, p24_categories, social_posts
+from app.services import daily_desk, draft_jobs, image_edit, p24_categories, social_posts, story_type
 
 router = APIRouter(prefix="/api/desk", tags=["desk"], dependencies=[Depends(require_admin)])
 
@@ -55,6 +55,8 @@ def _item(d: DeskItem, a: GeneratedArticle | None) -> dict:
         "org_name": d.org_name,
         "channel": d.channel,
         "section": d.section,
+        # The badge: the draft's type once written, else the section's (or Pitch competition by its words).
+        "story_type": a.story_type if a is not None else story_type.from_section(d.section, d.title, d.summary),
         "status": d.status,
         "error": d.error,
         "attempts": d.attempts,
@@ -106,7 +108,7 @@ def desk(day: date | None = None, db: Session = Depends(get_db)):
         "last_run": None if last is None else {
             "id": last.id, "status": last.status, "current_step": last.current_step,
             "started_at": _iso(last.started_at), "finished_at": _iso(last.finished_at),
-            "stats": {k: last.stats.get(k) for k in ("scan", "write") if (last.stats or {}).get(k)},
+            "stats": {k: last.stats.get(k) for k in ("scan", "write", "cards") if (last.stats or {}).get(k)},
         },
         "auto": {
             "max_per_run": s.desk_max_drafts_per_run,

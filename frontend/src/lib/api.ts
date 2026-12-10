@@ -127,9 +127,12 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 }
 
 export const json = (body: unknown) => JSON.stringify(body)
-const qs = (params: Record<string, string | number | undefined | null>) => {
+const qs = (params: Record<string, string | number | string[] | undefined | null>) => {
   const p = new URLSearchParams()
-  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') p.set(k, String(v))
+  for (const [k, v] of Object.entries(params)) {
+    if (Array.isArray(v)) for (const x of v) p.append(k, x)
+    else if (v !== undefined && v !== null && v !== '') p.set(k, String(v))
+  }
   const s = p.toString()
   return s ? `?${s}` : ''
 }
@@ -221,9 +224,10 @@ export const api = {
     request<Recording>(`/api/recordings/${id}`, { method: 'PATCH', body: json(body) }),
   deleteRecording: (id: number) => request<void>(`/api/recordings/${id}`, { method: 'DELETE' }),
 
-  articles: (params: { status?: string; q?: string; category?: string; date_from?: string; date_to?: string; page?: number; size?: number }) =>
+  articles: (params: { status?: string; q?: string; category?: string; story_type?: string; date_from?: string; date_to?: string; hide?: string[]; page?: number; size?: number }) =>
     request<ArticleList>(`/api/articles${qs(params)}`),
   article: (id: number) => request<ArticleDetail>(`/api/articles/${id}`),
+  findLinks: (id: number) => request<ArticleDetail>(`/api/articles/${id}/links`, { method: 'POST' }),
   updateArticle: (id: number, body: ArticlePatch) =>
     request<ArticleDetail>(`/api/articles/${id}`, { method: 'PATCH', body: json(body) }),
   review: (id: number, action: ReviewAction, opts: { notes?: string; override?: boolean } = {}) =>

@@ -14,6 +14,7 @@ import { api } from '../lib/api'
 import { ago, host, plural } from '../lib/format'
 import type { DeskDay, DeskItem, DeskSection } from '../lib/types'
 import { SocialMark, SourceBadges, WebsiteMark } from '../components/SocialBadge'
+import { StoryTypeBadge } from '../components/StoryType'
 import { PLATFORM_LABEL } from '../lib/social'
 
 const SECTIONS: { key: DeskSection; label: string; icon: typeof Newspaper; help: string }[] = [
@@ -230,7 +231,7 @@ function RunStrip({ d }: { d: DeskDay }) {
   let text: ReactNode
   if (!r) text = <>No check has run yet. The list is checked every hour at {minute}, or press Check now.</>
   else if (r.status === 'running')
-    text = <>Checking the list now ({r.current_step === 'write' ? 'writing drafts' : 'reading the organizations’ feeds'})… started {ago(r.started_at)}.</>
+    text = <>Checking the list now ({r.current_step === 'write' ? 'writing drafts' : r.current_step === 'cards' ? 'writing stories from Funding / Pitch / Events cards' : 'reading the organizations’ feeds'})… started {ago(r.started_at)}.</>
   else {
     const scan = r.stats.scan
     const write = r.stats.write
@@ -239,6 +240,7 @@ function RunStrip({ d }: { d: DeskDay }) {
         Last check {ago(r.finished_at ?? r.started_at)}
         {scan && <> · {plural(scan.new ?? 0, 'new item')}</>}
         {write && <> · {plural(write.written ?? 0, 'draft')} written</>}
+        {!!r.stats.cards?.written && <> · {plural(r.stats.cards.written, 'story', 'stories')} from Funding / Pitch / Events cards</>}
         {!!write?.waiting && <> · {write.waiting} waiting</>}
         {r.status !== 'success' && <> · <Link to="/" className="text-accent hover:underline">some feeds had problems</Link></>}
         {' '}· next check at {minute}
@@ -302,6 +304,7 @@ function DraftCard({ item, onChanged }: { item: DeskItem; onChanged: () => void 
       <Link to={`/review/${a.id}`} className="relative block aspect-[16/9] bg-panel-2">
         <SafeImg src={a.image_url ?? undefined} alt="" className="size-full object-cover" />
         <SourceBadges websiteUrl={item.website_url} posts={item.social_posts} solid className="absolute right-2 top-2 max-w-[60%]" />
+        <StoryTypeBadge type={item.story_type} solid className="absolute bottom-2 left-2" />
         <div className="absolute left-2 top-2 flex gap-1.5">
           {a.has_source_image && (
             <span className="inline-flex items-center gap-1 rounded-md bg-canvas/85 px-1.5 py-0.5 text-[0.6875rem] text-muted">
@@ -357,6 +360,7 @@ function WaitingRow({ item, cronMinute }: { item: DeskItem; cronMinute: number }
       <div className="min-w-0 flex-1">
         <a href={item.url} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-1.5 text-sm font-medium hover:text-accent">
           <PostMarks item={item} />
+          <StoryTypeBadge type={item.story_type} className="shrink-0" />
           <span className="truncate">{item.title}</span>
         </a>
         <p className="truncate text-xs text-faint">
@@ -424,6 +428,7 @@ function ItemRow({ item, onChanged }: { item: DeskItem; onChanged: () => void })
       <div className="min-w-0 flex-1">
         <a href={item.url} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-1.5 text-sm font-medium hover:text-accent">
           <PostMarks item={item} />
+          <StoryTypeBadge type={item.story_type} className="shrink-0" />
           <span className="truncate">{item.title}</span>
         </a>
         <p className="truncate text-xs text-faint">

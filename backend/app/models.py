@@ -91,6 +91,8 @@ class RawArticle(Base):
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMB_DIM))
     embedding_provider: Mapped[str | None] = mapped_column(String(20))  # gemini | local (never mix)
     facts: Mapped[dict | None] = mapped_column(JSON)
+    # Apply / register links and the links in the article: [{"url", "text", "kind"}] (services/links.py)
+    links: Mapped[list | None] = mapped_column(JSON)
     cluster_id: Mapped[int | None] = mapped_column(
         ForeignKey("story_clusters.id", ondelete="SET NULL"), index=True
     )
@@ -133,6 +135,8 @@ class GeneratedArticle(Base):
     # Sections of potomac24.com the story belongs in (category names from the site, e.g. ["Maryland News",
     # "Funding"]); the first is the main one. Set by the daily desk's AI, changed by the editor on Review.
     p24_categories: Mapped[list | None] = mapped_column(JSON)
+    # What the story is about: news | event | funding | pitch (badge on the Review queue; services/story_type.py)
+    story_type: Mapped[str] = mapped_column(String(20), default="news", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

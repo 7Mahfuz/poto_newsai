@@ -427,6 +427,40 @@ Code: `daily_desk.run_refresh`, `api/desk.py`, `tests/test_refresh.py`; `fronten
 Code: `services/social_posts.py`, `daily_desk.write_item`, `api/desk.py`, `tests/test_social_posts.py`;
 `frontend/src/components/SocialPosts.tsx`, `pages/Queue.tsx`.
 
+## 29. Stories from Funding, Pitch competitions and Events; type badges; dates and links on every draft (2026-12-10)
+
+- **Stories from the cards, automatically**: the hourly run has a third step, **Funding · Pitch · Events**. Every
+  approved Funding / Pitch competition / Events card that is still open and has no story yet gets a news draft
+  (up to 3 a run, soonest deadline or event first), with an AI picture like a Daily desk draft. Each card is written
+  **once**: deleting the draft doesn't bring it back next hour (`app_settings` `cards_auto_written`). Cards still
+  waiting for approval are never written. The **Write story** / **Write roundup** buttons on the card pages stay.
+- **Type badges** on every draft: **News**, **Event**, **Funding**, **Pitch competition** (Review queue card, Review
+  page header, Daily desk card and rows). The Review queue has a type filter row with counts. On the Review page the
+  type is a dropdown, so the editor can correct it. Set when the draft is written: Daily desk section (pitch
+  competitions by their words or the "Pitch Competitions" category), the cards' kind, or guessed from the headline.
+- **Dates and links**:
+  - Review queue card: the deadline / event day ("Apply by Dec 31", "Pitch day Jan 14, 6:00 PM", soon = orange,
+    passed = red), **Apply** / **Register** buttons, and the number of links.
+  - Review page, new **Dates & links** panel above the sources: key dates with "in N days", Apply / Register / Official
+    page buttons, every source page with its outlet and exact publish date, and **All links in the sources** (every link
+    in the article text). Each source card shows its exact publish date instead of "2 days ago".
+  - Links are read when a page is stored (apply / register links from the whole page; other links only from the
+    article text, not menus, footers or share buttons). Drafts written before today have none: **Find links** on the
+    Review page reads their source pages again (no AI).
+
+Checked: backend `pytest` 384 passed (11 new in `tests/test_story_type_links.py`), frontend `tsc`, `oxlint`, `vite build`.
+On scratch SQLite copies: migration 0011 ran on a 0010 and a 0006 database; Find links on two real Baltimore Fishbowl
+drafts found the article links and a ticket link (Register); the hourly card step wrote 3 real drafts (funding, pitch,
+event) in 78 s with the right type, dates and links, a second run wrote none; AI picture added with the real Cloudflare
+key. Not yet viewed in a browser.
+
+**Before deploying:** migration `0011_story_type_links` (`raw_articles.links`, `generated_articles.story_type`, existing
+drafts get a type) runs on start. Approved, still-open cards already on the live site will be written up 3 per hour.
+
+Code: `services/links.py`, `story_type.py`, `draft_info.py`, `opportunity_story.step_cards`, `api/articles.py`
+(`story_type` filter, `type_counts`, `POST /{id}/links`); `frontend/src/components/StoryType.tsx`, `lib/storyTypes.ts`,
+`pages/Queue.tsx`, `pages/Review.tsx` (`DatesAndLinks`), `pages/DailyDesk.tsx`.
+
 ## Ideas for later
 - Mark the old published article as "superseded" when its update is published.
 - Quick edits on a selected paragraph only, not just the whole draft.

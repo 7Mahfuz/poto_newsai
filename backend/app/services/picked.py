@@ -88,6 +88,7 @@ def store_picks(db: Session, picks: list[Pick]) -> tuple[list[RawArticle], list[
                 existing.text = doc.text
                 existing.content_hash = content_hash(doc.text)
                 existing.status = "picked"
+                existing.links = doc.links or None
                 ready.append(existing)
                 continue
             src = _source_for(db, pick)
@@ -101,6 +102,7 @@ def store_picks(db: Session, picks: list[Pick]) -> tuple[list[RawArticle], list[
                 text=doc.text,
                 image_url=pick.image_url or doc.image_url,
                 content_hash=content_hash(doc.text),
+                links=doc.links or None,
                 status="picked",
             )
             raw.source = src

@@ -1,0 +1,122 @@
+"""The dates and links an editor needs on a draft (Review queue card and Review page).
+
+- key dates: the application deadline and the event / pitch day of the Funding / Pitch / Events cards behind
+  it, or the event's start for a Daily desk event,
+- action links: how to apply or register, from every source,
+- reading the source pages again for drafts written before links were kept.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import date
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import DeskItem, GeneratedArticle, Opportunity, RawArticle, as_utc
+from app.services import links as link_tools
+from app.services.opportunity_story import opportunity_id_from_url
+
+log = logging.getLogger(__name__)
+
+MAX_ACTION_LINKS = 4
+
+_DEADLINE = {"funding": "Apply by", "pitch": "Apply by", "event": "Register by"}
+_EVENT_DAY = {"funding": "Program event", "pitch": "Pitch day", "event": "Event"}
+
+
+def _iso_day(d: date) -> str:
+    return d.isoformat()
+
+
+def _card_dates(o: Opportunity) -> list[dict]:
+    out = []
+    if o.deadline and not (o.kind == "event" and o.event_date):  # an event's registration date matters only alone
+        out.append({"label": _DEADLINE.get(o.kind, "Deadline"), "at": _iso_day(o.deadline), "date_only": True,
+                    "kind": "deadline", "what": o.title})
+    if o.event_date:
+        out.append({"label": _EVENT_DAY.get(o.kind, "Event"), "at": _iso_day(o.event_date), "date_only": True,
+                    "time": o.event_time, "kind": "event", "what": o.title})
+    return out
+
+
+def key_dates(db: Session, articles: list[GeneratedArticle]) -> dict[int, list[dict]]:
+    """{article id: [{"label", "at", "date_only", "time"?, "kind": deadline | event, "what"}]}, soonest first."""
+    out: dict[int, list[dict]] = {a.id: [] for a in articles}
+    if not articles:
+        return out
+    card_ids: dict[int, list[int]] = {}
+    for a in articles:
+        ids = [i for i in (opportunity_id_from_url(s.url) for s in a.sources) if i is not None]
+        if ids:
+            card_ids[a.id] = ids
+    wanted = {i for ids in card_ids.values() for i in ids}
+    cards = {o.id: o for o in db.scalars(select(Opportunity).where(Opportunity.id.in_(wanted)))} if wanted else {}
+    for aid, ids in card_ids.items():
+        for i in dict.fromkeys(ids):
+            if i in cards:
+                out[aid] += _card_dates(cards[i])
+    rest = [a.id for a in articles if a.id not in card_ids]
+    if rest:
+        for d in db.scalars(select(DeskItem).where(DeskItem.article_id.in_(rest), DeskItem.event_start.is_not(None))):
+            all_day = bool((d.extra or {}).get("event_all_day"))
+            start = as_utc(d.event_start)
+            out[d.article_id].append({"label": "Event", "at": start.date().isoformat() if all_day else start.isoformat(),
+                                      "date_only": all_day, "kind": "event", "what": d.title})
+    for v in out.values():
+        v.sort(key=lambda x: x["at"])
+    return out
+
+
+def action_links(a: GeneratedArticle) -> list[dict]:
+    """How to apply or register, from all the draft's sources; each address once."""
+    seen: set[str] = set()
+    out = []
+    for s in a.sources:
+        for x in link_tools.action_links(s.links):
+            if x["url"] not in seen:
+                seen.add(x["url"])
+                out.append(x)
+    return out[:MAX_ACTION_LINKS]
+
+
+def link_count(a: GeneratedArticle) -> int:
+    """Every link an editor can open: the source pages themselves and the links found in them."""
+    pages = {s.url for s in a.sources if s.url.startswith("http")}
+    found = {x["url"] for s in a.sources for x in s.links or []}
+    return len(pages | found)
+
+
+def readable(s: RawArticle) -> bool:
+    """A source page we can read again for its links (not a card, transcript or social post)."""
+    from app.services import social_posts
+
+    return s.url.startswith("http") and not social_posts.platform_of(s.url)
+
+
+def read_links(db: Session, a: GeneratedArticle) -> dict:
+    """Read the draft's source pages again and keep the links in them. {"read", "failed"}."""
+    from app.services.extract import fetch_and_extract
+    from app.services.fetch.http import client
+
+    stats = {"read": 0, "failed": 0}
+    with client() as http:
+        for s in a.sources:
+            if not readable(s):
+                continue
+            try:
+                doc = fetch_and_extract(s.url, http)
+            except Exception as e:  # noqa: BLE001 - reported as a count; the other pages still get read
+                log.info("Links: couldn't read %s (%s)", s.url, e)
+                stats["failed"] += 1
+                continue
+            s.links = (doc.links if doc else []) or []
+            stats["read"] += 1
+    db.commit()
+    return stats
+
+
+def needs_links(a: GeneratedArticle) -> bool:
+    """A source page whose links were never read (drafts written before links were kept)."""
+    return any(readable(s) and s.links is None for s in a.sources)

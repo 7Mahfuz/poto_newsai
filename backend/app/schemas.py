@@ -206,6 +206,11 @@ class RawArticleDetail(RawArticleOut):
     text: str | None
     feed_summary: str | None
     facts: dict | None
+    # Links found in the page: [{"url", "text", "kind": apply | register | source | link}]; None = never read
+    links: list[dict] | None = None
+
+
+StoryType = Literal["news", "event", "funding", "pitch"]
 
 
 class ArticleCard(ORM):
@@ -227,6 +232,12 @@ class ArticleCard(ORM):
     website_url: str | None = None  # a source that is a website page, not a social post (badge "Website")
     # Newest publish time among the sources (None when no source gave one); created_at is when we drafted it.
     source_published_at: datetime | None = None
+    story_type: str = "news"  # news | event | funding | pitch: the badge
+    # How to apply / register, from the sources: [{"url", "text", "kind"}]
+    apply_links: list[dict] = []
+    link_count: int = 0  # source pages plus the links found in them
+    # Deadline and event day: [{"label", "at", "date_only", "time"?, "kind": deadline | event, "what"}]
+    key_dates: list[dict] = []
     created_at: datetime
 
 
@@ -246,6 +257,8 @@ class ArticleDetail(ORM):
     image_credit: str | None
     image_candidates: list | None
     p24_categories: list | None = None
+    story_type: str = "news"
+    key_dates: list[dict] = []
     status: str
     originality_score: float | None
     originality_detail: dict | None
@@ -269,6 +282,7 @@ class ArticlePatch(BaseModel):
     category: str | None = None
     # potomac24.com categories, main one first (names from GET /api/desk/categories)
     p24_categories: list[str] | None = Field(None, max_length=3)
+    story_type: StoryType | None = None
     tags: list[str] | None = None
     image_url: str | None = None
     image_credit: str | None = None

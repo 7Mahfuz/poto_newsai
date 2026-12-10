@@ -3,13 +3,13 @@ from datetime import date, datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth import require_admin
 from app.db import get_db
 from app.api.transcripts import _public_base
-from app.models import GeneratedArticle, RawArticle, StoryCluster, Upload
+from app.models import GeneratedArticle, GeneratedArticleSource, RawArticle, Source, StoryCluster, Upload
 from app.schemas import (
     ArticleCard,
     ArticleDetail,
@@ -26,7 +26,8 @@ from app.schemas import (
 )
 from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
-from app.services import daily_desk, editorial, image_edit, images, p24_categories, pdf_export, radar, social, social_posts
+from app.services import daily_desk, draft_info, editorial, image_edit, images, p24_categories, pdf_export, radar, social, social_posts
+from app.services import opportunity_story
 from app.services.opportunity_story import is_card_source, regenerate_note, regenerate_prompt
 from app.services.writer import (
     fact_check,
@@ -40,8 +41,11 @@ from app.services.writer import (
 
 router = APIRouter(prefix="/api/articles", tags=["articles"], dependencies=[Depends(require_admin)])
 
-def _card(a: GeneratedArticle) -> ArticleCard:
+def _card(a: GeneratedArticle, dates: list[dict] | None = None) -> ArticleCard:
     card = ArticleCard.model_validate(a)
+    card.apply_links = draft_info.action_links(a)
+    card.link_count = draft_info.link_count(a)
+    card.key_dates = dates or []
     names = sorted({s.source.name for s in a.sources})
     card.source_names, card.source_count = names, len(a.sources)
     card.social_posts = social_posts.post_links(s.url for s in a.sources)
@@ -52,13 +56,32 @@ def _card(a: GeneratedArticle) -> ArticleCard:
     return card
 
 
+def _from_source(word: str):
+    """Drafts with a source from this outlet: its name or a page URL contains the word (case ignored). Drafts written
+    from Funding / Pitch / Events cards count too when the card's text names it (an Eventbrite event card says
+    "Apply at: https://www.eventbrite.com/...")."""
+    like = f"%{word.lower()}%"
+    return exists().where(
+        GeneratedArticleSource.generated_article_id == GeneratedArticle.id,
+        RawArticle.id == GeneratedArticleSource.raw_article_id,
+        Source.id == RawArticle.source_id,
+        or_(
+            func.lower(Source.name).like(like),
+            func.lower(RawArticle.url).like(like),
+            and_(RawArticle.url.like(f"{opportunity_story.INTERNAL_SOURCE_URL}%"), func.lower(RawArticle.text).like(like)),
+        ),
+    )
+
+
 @router.get("", response_model=dict)
 def list_articles(
     status: str | None = None,
     q: str | None = None,
     category: str | None = None,
+    story_type: str | None = Query(None, description="news | event | funding | pitch"),
     date_from: date | None = Query(None, description="First day (Eastern time) the draft was written"),
     date_to: date | None = Query(None, description="Last day (Eastern time), inclusive"),
+    hide: list[str] = Query([], description="Hide drafts from these outlets (e.g. eventbrite): a word in the source name or URL"),
     page: int = Query(1, ge=1),
     size: int = Query(24, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -76,18 +99,42 @@ def list_articles(
         day_filters.append(GeneratedArticle.created_at >= daily_desk.day_bounds(date_from)[0])
     if date_to:
         day_filters.append(GeneratedArticle.created_at < daily_desk.day_bounds(date_to)[1])
+    # How many drafts each hidden outlet keeps out of these days (before hiding), and the outlets in these days,
+    # for the "hide another outlet" menu.
+    words = list(dict.fromkeys(w.strip() for w in hide if w and w.strip()))[:20]
+    hidden_counts = {}
+    for w in words:
+        c = select(func.count(GeneratedArticle.id)).where(_from_source(w))
+        for f in day_filters:
+            c = c.where(f)
+        hidden_counts[w] = db.scalar(c) or 0
+    outlets = (
+        select(Source.name, func.count(func.distinct(GeneratedArticle.id)))
+        .join(RawArticle, RawArticle.source_id == Source.id)
+        .join(GeneratedArticleSource, GeneratedArticleSource.raw_article_id == RawArticle.id)
+        .join(GeneratedArticle, GeneratedArticle.id == GeneratedArticleSource.generated_article_id)
+        .group_by(Source.name)
+    )
+    for f in day_filters:
+        outlets = outlets.where(f)
+    day_filters += [~_from_source(w) for w in words]
     filters.extend(day_filters)
     if status:
         filters.append(GeneratedArticle.status == status)
     if q:
         like = f"%{q}%"
         filters.append(or_(GeneratedArticle.headline.ilike(like), GeneratedArticle.summary.ilike(like)))
-    # Topic counts respect the status/search filters but not the topic filter itself.
+    # Topic counts respect the other filters but not the topic filter itself; type counts (the badges' filter)
+    # likewise ignore the type filter.
+    by_topic = GeneratedArticle.category == category if category else None
+    by_type = GeneratedArticle.story_type == story_type if story_type else None
     cat_stmt = select(GeneratedArticle.category, func.count()).group_by(GeneratedArticle.category)
-    for f in filters:
+    type_stmt = select(GeneratedArticle.story_type, func.count()).group_by(GeneratedArticle.story_type)
+    for f in filters + ([by_type] if by_type is not None else []):
         cat_stmt = cat_stmt.where(f)
-    if category:
-        filters.append(GeneratedArticle.category == category)
+    for f in filters + ([by_topic] if by_topic is not None else []):
+        type_stmt = type_stmt.where(f)
+    filters += [f for f in (by_topic, by_type) if f is not None]
     for f in filters:
         stmt, count_stmt = stmt.where(f), count_stmt.where(f)
     total = db.scalar(count_stmt) or 0
@@ -96,13 +143,17 @@ def list_articles(
     for f in day_filters:
         count_by_status = count_by_status.where(f)
     counts = dict(db.execute(count_by_status).all())
+    dates = draft_info.key_dates(db, list(rows))
     return {
-        "items": [_card(a) for a in rows],
+        "items": [_card(a, dates.get(a.id)) for a in rows],
         "total": total,
         "page": page,
         "size": size,
         "counts": counts,
         "category_counts": dict(db.execute(cat_stmt).all()),
+        "type_counts": dict(db.execute(type_stmt).all()),
+        "hidden_counts": hidden_counts,
+        "source_counts": dict(db.execute(outlets).all()),
     }
 
 
@@ -119,11 +170,25 @@ def _get(db: Session, article_id: int) -> GeneratedArticle:
     )
     if not a:
         raise HTTPException(404, "Article not found")
+    a.key_dates = draft_info.key_dates(db, [a])[a.id]  # not a column: read by ArticleDetail
     return a
 
 
 @router.get("/{article_id}", response_model=ArticleDetail)
 def get_article(article_id: int, db: Session = Depends(get_db)):
+    return _get(db, article_id)
+
+
+@router.post("/{article_id}/links", response_model=ArticleDetail)
+def find_links(article_id: int, db: Session = Depends(get_db)):
+    """Read the draft's source pages again for their links (apply / register and the links in the article).
+    For drafts written before links were kept; newer drafts have them already."""
+    a = _get(db, article_id)
+    if not any(draft_info.readable(s) for s in a.sources):
+        raise HTTPException(409, "This draft has no website source to read links from (it was written from a card, a transcript or a social post).")
+    stats = draft_info.read_links(db, a)
+    if stats["read"] == 0:
+        raise HTTPException(502, "The source pages couldn't be opened just now (the site may be down or blocking us). Try again later.")
     return _get(db, article_id)
 
 

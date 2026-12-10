@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.models import GeneratedArticle, GeneratedArticleSource, Opportunity, RawArticle, Source
 from app.services.opportunities import closes_on, is_closed
+from app.services import story_type
 from app.services.writer import generate_from_sources
 
 INTERNAL_SOURCE_URL = "internal://opportunities"
@@ -189,6 +190,16 @@ def regenerate_prompt(db: Session, sources: list[RawArticle]) -> str:
     return writer_prompt_for(card_kinds(db, sources))
 
 
+def card_links(o: Opportunity) -> list[dict]:
+    """The card's links for the editor: how to apply (or register), then the page it was found on."""
+    out = []
+    if o.apply_url:
+        out.append({"url": o.apply_url, "text": "Register" if o.kind == "event" else "Apply", "kind": "register" if o.kind == "event" else "apply"})
+    if o.source_url and o.source_url != o.apply_url:
+        out.append({"url": o.source_url, "text": "Event page" if o.kind == "event" else "Program page", "kind": "source"})
+    return out
+
+
 def card_image(o: Opportunity) -> dict | None:
     """The card's picture as a candidate. Only one the editor uploaded is treated as cleared for use."""
     if not o.image_url:
@@ -223,6 +234,7 @@ def draft_from_cards(db: Session, ids: list[int], *, style_note: str | None = No
             image_url=o.image_url,
             status="manual",
             facts=fact_sheet(o),
+            links=card_links(o),
         )
         a.source = src
         db.add(a)
@@ -235,6 +247,7 @@ def draft_from_cards(db: Session, ids: list[int], *, style_note: str | None = No
         style_note=roundup_note(len(cards), {o.kind for o in cards}, style_note),
         writer_prompt=writer_prompt_for({o.kind for o in cards}),
         provided_images=images,
+        story_type=story_type.from_cards({o.kind for o in cards}),
     )
 
 
@@ -256,3 +269,89 @@ def stories_by_card(db: Session, ids: list[int]) -> dict[int, list[dict]]:
         if oid in wanted and all(s["id"] != gid for s in out.get(oid, [])):
             out.setdefault(oid, []).append({"id": gid, "headline": headline, "status": status})
     return out
+
+
+# ---- Hourly: a story for each approved card --------------------------------------------------------------
+AUTO_KEY = "cards_auto_written"  # {"done": [card ids], "failed": {card id: tries}}: each card is written once
+CARDS_PER_RUN = 3
+MAX_TRIES = 3
+
+
+def _auto_state(db: Session) -> dict:
+    from app.models import AppSetting
+
+    row = db.get(AppSetting, AUTO_KEY)
+    value = row.value if row is not None and isinstance(row.value, dict) else {}
+    return {"done": list(value.get("done") or []), "failed": dict(value.get("failed") or {})}
+
+
+def _save_auto_state(db: Session, state: dict) -> None:
+    from app.models import AppSetting
+
+    row = db.get(AppSetting, AUTO_KEY)
+    if row is None:
+        db.add(AppSetting(key=AUTO_KEY, value=state))
+    else:
+        row.value = state
+    db.commit()
+
+
+def due_cards(db: Session, today: date | None = None) -> list[Opportunity]:
+    """Approved, still-open cards that have no story yet and weren't written automatically before (a draft the
+    editor deleted doesn't come back). Soonest deadline / event first."""
+    state = _auto_state(db)
+    skip = set(state["done"]) | {int(k) for k, n in state["failed"].items() if n >= MAX_TRIES}
+    cards = [o for o in db.scalars(select(Opportunity).where(Opportunity.status == "approved"))
+             if o.id not in skip and not is_closed(o, today)]
+    written = stories_by_card(db, [o.id for o in cards])
+    cards = [o for o in cards if o.id not in written]
+    cards.sort(key=lambda o: (closes_on(o) or date.max, o.id))
+    return cards
+
+
+def _add_ai_picture(db: Session, gen: GeneratedArticle) -> None:
+    """Like a Daily desk draft: an AI picture next to the card's own photo (a remake of it when there is one)."""
+    from app.services import daily_desk, image_edit
+
+    if not image_edit.available():
+        return
+    try:
+        cand = daily_desk.auto_picture(db, gen, f"{gen.headline}. {gen.dek or ''}"[:600])
+        if cand:
+            daily_desk.add_candidate(gen, cand, select_if_empty=True)
+            db.commit()
+    except Exception:  # noqa: BLE001 - the draft is written; a picture can still be added on the Review page
+        db.rollback()
+
+
+def step_cards(db: Session, run_errors: list, limit: int = CARDS_PER_RUN) -> dict:
+    """The hourly run's last step: a news draft for each new approved Funding / Pitch competition / Events card."""
+    from app.services.daily_desk import friendly_error
+    from app.services.llm.router import get_router
+
+    stats = {"written": 0, "failed": 0, "waiting": 0}
+    due = due_cards(db)
+    if not due:
+        return stats
+    if not any(p.available() for p in get_router().providers.values()):
+        stats["waiting"] = len(due)
+        return stats
+    for o in due[:limit]:
+        card_id, title = o.id, o.title
+        state = _auto_state(db)
+        try:
+            gen = draft_from_cards(db, [card_id])
+        except Exception as e:  # noqa: BLE001 - one card must never stop the run
+            db.rollback()
+            state["failed"][str(card_id)] = state["failed"].get(str(card_id), 0) + 1
+            _save_auto_state(db, state)
+            stats["failed"] += 1
+            run_errors.append({"step": "cards", "source": title[:120], "error": friendly_error(e)})
+            continue
+        state["done"].append(card_id)
+        state["failed"].pop(str(card_id), None)
+        _save_auto_state(db, state)
+        stats["written"] += 1
+        _add_ai_picture(db, gen)
+    stats["waiting"] = max(0, len(due) - stats["written"] - stats["failed"])
+    return stats

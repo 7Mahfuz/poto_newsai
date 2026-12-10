@@ -81,6 +81,30 @@ export interface RawArticleDetail extends RawArticle {
   text: string | null
   feed_summary: string | null
   facts: Facts | null
+  /** Links found in the page (apply / register first); null = the page was read before links were kept. */
+  links?: SourceLink[] | null
+}
+
+/** What a draft is about: its badge on the Review queue, Review page and Daily desk. */
+export type StoryType = 'news' | 'event' | 'funding' | 'pitch'
+
+/** A link in a source: how to apply or register, the program's / event's own page, or a link in the article. */
+export interface SourceLink {
+  url: string
+  text: string
+  kind: 'apply' | 'register' | 'source' | 'link'
+}
+
+/** An application deadline or an event / pitch day, from the cards or the Daily desk event behind a draft. */
+export interface KeyDate {
+  label: string
+  /** YYYY-MM-DD when date_only, else a full timestamp. */
+  at: string
+  date_only: boolean
+  time?: string | null
+  kind: 'deadline' | 'event'
+  /** The program or event it belongs to (roundups have several). */
+  what: string
 }
 
 export interface ArticleCard {
@@ -102,6 +126,12 @@ export interface ArticleCard {
   website_url: string | null
   /** Newest publish time among the sources, or null when no source gave one. */
   source_published_at: string | null
+  story_type: StoryType
+  /** How to apply / register, from the sources. */
+  apply_links: SourceLink[]
+  /** Source pages plus the links found in them. */
+  link_count: number
+  key_dates: KeyDate[]
   /** When we drafted this article. */
   created_at: string
 }
@@ -213,6 +243,8 @@ export interface ArticleDetail {
   image_candidates: ImageCandidate[] | null
   /** potomac24.com categories, main one first. */
   p24_categories: string[] | null
+  story_type: StoryType
+  key_dates: KeyDate[]
   status: ArticleStatus
   originality_score: number | null
   originality_detail: Originality | null
@@ -234,6 +266,11 @@ export interface ArticleList {
   size: number
   counts: Partial<Record<ArticleStatus, number>>
   category_counts: Record<string, number>
+  type_counts: Partial<Record<StoryType, number>>
+  /** For each hidden outlet word, how many drafts in these days it keeps out of view */
+  hidden_counts: Record<string, number>
+  /** Outlets (source names) with drafts in these days, before hiding: for the "Hide an outlet" menu */
+  source_counts: Record<string, number>
 }
 
 export type Tone = 'neutral' | 'explanatory' | 'brief' | 'detailed'
@@ -773,6 +810,8 @@ export interface DeskItem {
   org_name: string
   channel: string | null
   section: DeskSection
+  /** The badge: the draft's type once written, else the section's. */
+  story_type: StoryType
   status: DeskStatus
   error: string | null
   attempts: number
@@ -862,7 +901,7 @@ export interface DeskDay {
     current_step: string | null
     started_at: string
     finished_at: string | null
-    stats: { scan?: Record<string, number>; write?: Record<string, number> }
+    stats: { scan?: Record<string, number>; write?: Record<string, number>; cards?: Record<string, number> }
   } | null
   auto: { max_per_run: number; lookback_hours: number; cron_minute: number; ai_images: boolean; orgs: number }
 }

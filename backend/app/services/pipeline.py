@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import PipelineRun, RawArticle, Source, StoryCluster, as_utc
-from app.services import daily_desk, pubdate
+from app.services import daily_desk, opportunity_story, pubdate
 from app.services.cluster import cluster_new_articles, mark_ready_clusters
 from app.services.extract import content_hash, fetch_and_extract
 from app.services.fetch.http import Blocked, client, reset_breakers
@@ -29,7 +29,7 @@ from app.services.llm.router import get_router
 from app.services.writer import generate_for_cluster
 
 log = logging.getLogger(__name__)
-DESK_STEPS = ["scan", "write"]
+DESK_STEPS = ["scan", "write", "cards"]  # cards: stories from approved Funding / Pitch / Events cards
 FREE_SOURCE_STEPS = ["fetch", "extract", "cluster", "generate"]
 STEPS = DESK_STEPS + FREE_SOURCE_STEPS
 MAX_EXTRACT_PER_RUN = 80
@@ -145,6 +145,7 @@ def step_extract(db: Session, run_errors: list) -> dict:
                 a.author = a.author or (ex.author and ex.author[:290])
                 a.published_at = pubdate.better(a.published_at, ex.published_at)
                 a.image_url = a.image_url or ex.image_url
+                a.links = ex.links or None
             else:  # feed summary only: it may still print the date
                 a.published_at = pubdate.better(a.published_at, pubdate.from_text(text))
             a.source.articles_count = (a.source.articles_count or 0) + 1
@@ -217,6 +218,8 @@ def execute(run_id: int, *, force_fetch: bool = False) -> PipelineRun:
                 stats["scan"] = daily_desk.step_scan(db, errors)
             elif step == "write":
                 stats["write"] = daily_desk.step_write(db, errors, s.desk_max_drafts_per_run)
+            elif step == "cards":
+                stats["cards"] = opportunity_story.step_cards(db, errors)
             elif step == "fetch":
                 stats["fetch"] = step_fetch(db, errors, force=force_fetch)
             elif step == "extract":

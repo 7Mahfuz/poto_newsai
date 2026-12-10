@@ -6,6 +6,7 @@ import type { Run } from '../lib/types'
 const DESK_STEPS = [
   { key: 'scan', label: 'Read Potomac24 list', stat: (s: Stats) => s.scan?.new, unit: 'new items', detail: (s: Stats) => s.scan && `${s.scan.orgs ?? 0} organizations · ${s.scan.queued ?? 0} to write · ${s.scan.older ?? 0} older` },
   { key: 'write', label: 'Write drafts', stat: (s: Stats) => s.write?.written, unit: 'drafts', detail: (s: Stats) => s.write && `${s.write.waiting ?? 0} waiting · ${s.write.skipped ?? 0} skipped · ${s.write.failed ?? 0} failed` },
+  { key: 'cards', label: 'Funding · Pitch · Events', stat: (s: Stats) => s.cards?.written, unit: 'stories', detail: (s: Stats) => s.cards && `from approved cards · ${s.cards.waiting ?? 0} waiting · ${s.cards.failed ?? 0} failed` },
 ] as const
 
 const FREE_STEPS = [
@@ -26,7 +27,7 @@ export function PipelineStepper({ run }: { run: Run | undefined }) {
   const currentIdx = running ? STEPS.findIndex((s) => s.key === run?.current_step) : STEPS.length
 
   return (
-    <ol className={clsx("grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line-soft bg-line-soft md:grid-cols-2", free && 'xl:grid-cols-6')}>
+    <ol className={clsx("grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line-soft bg-line-soft md:grid-cols-3", free && 'xl:grid-cols-7')}>
       {STEPS.map((step, i) => {
         const done = !running ? Boolean(run) : i < currentIdx
         const active = running && i === currentIdx

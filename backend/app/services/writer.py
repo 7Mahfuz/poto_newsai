@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models import GeneratedArticle, GeneratedArticleSource, RawArticle, StoryCluster
 from app.services import images, originality, p24_categories, pubdate
+from app.services import story_type as story_types
 from app.services.categories import normalize_category
 from app.services.llm.router import LLMError, get_router
 from app.services.prompts_store import get_active
@@ -293,8 +294,12 @@ def generate_from_sources(
     writer_prompt: str = "writer",
     provided_images: list[dict] | None = None,
     previous: GeneratedArticle | None = None,
+    story_type: str | None = None,
 ) -> GeneratedArticle:
     """Write a draft from exactly these source articles.
+
+    `story_type` (news / event / funding / pitch) is the badge; without it a new draft's is guessed from its
+    words and a rewritten draft keeps its own.
 
     With `cluster`, the draft belongs to that story and the story is marked generated. Without one (an
     editor combined hand-picked articles, possibly from several stories), the draft stands alone and is
@@ -355,6 +360,9 @@ def generate_from_sources(
         model_used=model,
         prompt_version=prompt_version,
         status="draft",
+        story_type=story_type
+        or (existing.story_type if existing is not None and existing.story_type else None)
+        or story_types.guess(article["headline"], article["summary"], site_categories),
     )
     if existing is not None:
         gen = existing

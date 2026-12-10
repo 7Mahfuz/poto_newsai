@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 import httpx
@@ -21,6 +21,8 @@ class Extracted:
     author: str | None
     published_at: datetime | None
     image_url: str | None
+    # Apply / register links and the article's own links: [{"url", "text", "kind"}] (services/links.py)
+    links: list[dict] = field(default_factory=list)
 
 
 def extract_html(html: str, url: str) -> Extracted | None:
@@ -54,7 +56,17 @@ def extract_html(html: str, url: str) -> Extracted | None:
         author=data.get("author"),
         published_at=published,
         image_url=data.get("image"),
+        links=_links(html, url),
     )
+
+
+def _links(html: str, url: str) -> list[dict]:
+    from app.services.links import page_links
+
+    try:
+        return page_links(html, url)
+    except Exception:  # noqa: BLE001 - the links are extra: never lose the article over them
+        return []
 
 
 def fetch_and_extract(url: str, http: httpx.Client) -> Extracted | None:

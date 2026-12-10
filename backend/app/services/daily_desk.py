@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import AppSetting, DeskItem, GeneratedArticle, RawArticle, Upload, as_utc
-from app.services import image_edit, p24_categories
+from app.services import image_edit, p24_categories, story_type
 from app.services import potomac24_list as p24
 from app.services.extract import content_hash
 from app.services.llm.router import LLMError, get_router
@@ -243,16 +243,23 @@ def _event_source(db: Session, item: DeskItem) -> RawArticle | None:
     existing = db.scalar(select(RawArticle).where(RawArticle.url == item.url))
     if existing is not None:
         existing.text, existing.content_hash, existing.status = text, content_hash(text), "picked"
+        existing.links = existing.links or _event_links(item)
         return existing
     src = _source_for(db, _pick(item))
     raw = RawArticle(
         source_id=src.id, url=item.url, title=item.title[:800], published_at=item.published_at,
         feed_summary=item.summary, text=text, image_url=item.image_url, content_hash=content_hash(text), status="picked",
+        links=_event_links(item),
     )
     raw.source = src
     db.add(raw)
     db.flush()
     return raw
+
+
+def _event_links(item: DeskItem) -> list[dict]:
+    """An event written from its listing: the event page is where readers register."""
+    return [{"url": item.url, "text": "Event page and registration", "kind": "register"}]
 
 
 def _event_text(item: DeskItem) -> str:
@@ -335,6 +342,7 @@ def file_article(db: Session, gen: GeneratedArticle, item: DeskItem, cats: list[
         categories = [default, *categories][: p24_categories.MAX_PER_ARTICLE]
     gen.p24_categories = categories
     item.section = section
+    gen.story_type = story_type.from_section(section, item.title, gen.headline, categories=categories)
     db.commit()
 
     if image_edit.available():
