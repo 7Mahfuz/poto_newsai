@@ -228,6 +228,8 @@ export const api = {
     request<ArticleList>(`/api/articles${qs(params)}`),
   article: (id: number) => request<ArticleDetail>(`/api/articles/${id}`),
   findLinks: (id: number) => request<ArticleDetail>(`/api/articles/${id}/links`, { method: 'POST' }),
+  /** Add or refresh the "How to get involved" box (apply / register / donate / volunteer / take-part links) at the end of the story. */
+  putActionBox: (id: number) => request<ArticleDetail>(`/api/articles/${id}/action-box`, { method: 'POST' }),
   updateArticle: (id: number, body: ArticlePatch) =>
     request<ArticleDetail>(`/api/articles/${id}`, { method: 'PATCH', body: json(body) }),
   review: (id: number, action: ReviewAction, opts: { notes?: string; override?: boolean } = {}) =>

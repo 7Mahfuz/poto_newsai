@@ -53,6 +53,15 @@ export function daysUntil(d: KeyDate): number {
 export const LINK_KIND_LABEL: Record<SourceLink['kind'], string> = {
   apply: 'Apply',
   register: 'Register',
+  donate: 'Donate',
+  volunteer: 'Volunteer',
+  participate: 'Take part',
   source: 'Official page',
   link: 'Link',
 }
+
+/** The link kinds a reader acts on: listed in the story's "How to get involved" box. */
+export const ACTION_LINK_KINDS: SourceLink['kind'][] = ['apply', 'register', 'donate', 'volunteer', 'participate']
+
+/** The box the backend puts at the end of a story (services/links.py BOX_TITLE). */
+export const ACTION_BOX_TITLE = 'How to get involved'

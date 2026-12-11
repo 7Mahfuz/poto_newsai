@@ -28,6 +28,7 @@ from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
 from app.services import daily_desk, draft_info, editorial, image_edit, images, p24_categories, pdf_export, radar, social, social_posts
 from app.services import opportunity_story
+from app.services import links as link_tools
 from app.services.opportunity_story import is_card_source, regenerate_note, regenerate_prompt
 from app.services.writer import (
     fact_check,
@@ -189,6 +190,29 @@ def find_links(article_id: int, db: Session = Depends(get_db)):
     stats = draft_info.read_links(db, a)
     if stats["read"] == 0:
         raise HTTPException(502, "The source pages couldn't be opened just now (the site may be down or blocking us). Try again later.")
+    return _get(db, article_id)
+
+
+@router.post("/{article_id}/action-box", response_model=ArticleDetail)
+def put_action_box(article_id: int, db: Session = Depends(get_db)):
+    """Add (or refresh) the "How to get involved" box at the end of the story: the apply / register / donate /
+    volunteer / take-part links of its sources. Source pages whose links were never read are read first (no AI).
+    New drafts get the box when written; this is for older ones and after Find links."""
+    a = _get(db, article_id)
+    if a.status == "published":
+        raise HTTPException(409, "This story is published. Move it back to review before changing its text.")
+    if draft_info.needs_links(a):
+        draft_info.read_links(db, a)
+    draft_info.post_links_from_text(a)
+    found = link_tools.story_action_links(a.sources)
+    if not found:
+        raise HTTPException(
+            409,
+            "No apply, register, donate, volunteer or survey links were found in this story's sources. "
+            "You can still add a link by editing the text.",
+        )
+    a.body_md = link_tools.with_action_box(a.body_md, found)
+    db.commit()
     return _get(db, article_id)
 
 

@@ -3,7 +3,7 @@
  * to check it: deadlines, event days, how to apply or register.
  */
 import { clsx } from 'clsx'
-import { CalendarClock, CalendarDays, ExternalLink, Ticket } from 'lucide-react'
+import { CalendarClock, CalendarDays, ExternalLink, HandHeart, Send, Ticket, Users, Vote } from 'lucide-react'
 import { daysUntil, keyDateText, LINK_KIND_LABEL, storyTypeMeta } from '../lib/storyTypes'
 import type { KeyDate, SourceLink, StoryType } from '../lib/types'
 import { Tip } from './Tooltip'
@@ -47,13 +47,15 @@ export function KeyDateChip({ d, compact = false }: { d: KeyDate; compact?: bool
   )
 }
 
+const LINK_ICON = { apply: Send, register: Ticket, donate: HandHeart, volunteer: Users, participate: Vote } as const
+
 /**
- * An apply / register button. It opens in a new tab without following the card it sits in (a button, not a
+ * An apply / register / donate / volunteer / take-part button. It opens in a new tab without following the card it sits in (a button, not a
  * nested link, so it works inside a clickable card).
  */
 export function ActionLinkButton({ link, size = 'sm', className }: { link: SourceLink; size?: 'sm' | 'md'; className?: string }) {
-  const Icon = link.kind === 'register' ? Ticket : ExternalLink
-  const label = link.kind === 'register' ? 'Register' : link.kind === 'apply' ? 'Apply' : LINK_KIND_LABEL[link.kind]
+  const Icon = LINK_ICON[link.kind as keyof typeof LINK_ICON] ?? ExternalLink
+  const label = LINK_KIND_LABEL[link.kind]
   return (
     <Tip tip={{ title: `${label} link`, description: `${link.text ? `“${link.text}” · ` : ''}${link.url}` }}>
       <button

@@ -88,11 +88,16 @@ export interface RawArticleDetail extends RawArticle {
 /** What a draft is about: its badge on the Review queue, Review page and Daily desk. */
 export type StoryType = 'news' | 'event' | 'funding' | 'pitch'
 
-/** A link in a source: how to apply or register, the program's / event's own page, or a link in the article. */
+/** What a reader can do with a link: apply, register, donate, volunteer, or take part (survey, vote, petition). */
+export type ActionLinkKind = 'apply' | 'register' | 'donate' | 'volunteer' | 'participate'
+
+/** A link in a source: a way to take part, the program's / event's own page, or a link in the article. */
 export interface SourceLink {
   url: string
   text: string
-  kind: 'apply' | 'register' | 'source' | 'link'
+  kind: ActionLinkKind | 'source' | 'link'
+  /** "page" when found on the page outside the article text. */
+  in?: 'page'
 }
 
 /** An application deadline or an event / pitch day, from the cards or the Daily desk event behind a draft. */

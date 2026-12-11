@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models import GeneratedArticle, GeneratedArticleSource, RawArticle, StoryCluster
 from app.services import images, originality, p24_categories, pubdate
+from app.services import links as link_tools
 from app.services import story_type as story_types
 from app.services.categories import normalize_category
 from app.services.llm.router import LLMError, get_router
@@ -149,6 +150,19 @@ def file_on_site(article: dict, cats: list[dict]) -> list[str]:
     return p24_categories.normalize([fallback], cats) or p24_categories.normalize(["Community News"], cats)
 
 
+def _action_instruction(links: list[dict]) -> str:
+    """Tell the writer what readers can do: the links themselves go in a box added under the story."""
+    if not links:
+        return ""
+    lines = "\n".join(f"- {link_tools.ACTION_LABEL[x['kind']]}: {link_tools.box_text(x)}" for x in links)
+    return (
+        "\n\nREADER ACTIONS (links found in the sources):\n" + lines + "\n"
+        "Say in the story, where it fits (usually near the end), that readers can do this, with any deadline or "
+        "date the fact sheets give. Do not write the web addresses: a \"" + link_tools.BOX_TITLE + "\" box with "
+        "these links is added under the story."
+    )
+
+
 def write_article(
     db: Session,
     sources: list[RawArticle],
@@ -160,9 +174,12 @@ def write_article(
     prompt = get_active(db, prompt_key)
     user = "FACT SHEETS:\n\n" + _fact_sheets(sources)
     if previous is not None:
-        user = f"PUBLISHED VERSION:\nHEADLINE: {previous.headline}\nDEK: {previous.dek or ''}\n\n{previous.body_md}\n\n" + user
+        # Without its link box: a fresh one is added after writing.
+        old_body = link_tools.strip_action_box(previous.body_md)
+        user = f"PUBLISHED VERSION:\nHEADLINE: {previous.headline}\nDEK: {previous.dek or ''}\n\n{old_body}\n\n" + user
     if style_note:
         user += f"\n\nEDITOR NOTE: {style_note}"
+    user += _action_instruction(link_tools.story_action_links(sources))
     # The saved list (refreshed whenever the site is read), so writing a draft never waits on potomac24.com.
     cats, _ = p24_categories.load(db, live=False)
     user += _p24_instruction(cats)
@@ -217,10 +234,12 @@ def headline_options(db: Session, article: GeneratedArticle) -> list[dict]:
 def polish_body(db: Session, body_md: str, action: str, note: str | None = None) -> dict:
     prompt = get_active(db, "polish")
     instruction = POLISH_INSTRUCTIONS[action] + (f" Also: {note}" if note else "")
+    body_md, box = link_tools.split_action_box(body_md)  # the link box is kept word for word, not polished
     data, model = get_router().complete_json("polish", prompt.system, f"INSTRUCTION: {instruction}\n\nARTICLE BODY:\n{body_md}")
     text = str(data.get("body_md") or "").strip()
     if not text:
         raise LLMError("The AI returned an empty text")
+    text = f"{link_tools.strip_action_box(text)}\n\n{box}" if box else text
     return {"body_md": text, "summary_of_changes": data.get("summary_of_changes"), "model": model}
 
 
@@ -335,6 +354,9 @@ def generate_from_sources(
     detail["threshold"] = s.originality_max_overlap  # what this draft was judged against (UI colours use it)
 
     checks = fact_check(db, article["body_md"], sources)
+    # Apply / register / donate / volunteer / take-part links, highlighted at the end (after the checks, so
+    # the box's link texts never count as copied wording or as claims).
+    article["body_md"] = link_tools.with_action_box(article["body_md"], link_tools.story_action_links(sources))
     candidates = image_candidates(db, article, sources, provided_images)
     chosen = default_image(candidates)
 

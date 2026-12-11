@@ -514,6 +514,41 @@ AI: `conftest._no_live_story_checks`); frontend `tsc`, `oxlint`. On 28 real Link
 live Bing): the finder found the original story for 4 posts and no wrong one (it skipped a Dec 2025 JHU "holiday
 gift drive" for the gift-guide post); all 4 were on technical.ly, which blocks the app.
 
+## 31. Apply / register / donate / volunteer / take-part links in the story itself (2026-12-11)
+
+Links were found (#29) but only shown as buttons on the Review page: the writer gets fact sheets, never links,
+so stories never told readers where to apply, register or give. Donate, volunteer and survey links weren't
+recognised at all, and LinkedIn / Facebook post sources kept no links.
+
+- **"How to get involved" box** at the end of every new draft: a highlighted block quote with one line per link
+  (**Apply**, **Register**, **Donate**, **Volunteer**, **Take part**), up to 6. Added after the originality and fact
+  checks, so its link texts never count as copied wording or claims. Regenerate rebuilds it; Polish keeps it
+  word for word; the editor can edit or delete it in the text. The writer is told what readers can do and asked
+  to say so in the story, without writing addresses (the box has them).
+- **New link kinds**: donate (donate, give now, sponsor; GoFundMe, Givebutter, Donorbox, Classy, Zeffy…),
+  volunteer (SignUpGenius, VolunteerMatch…), participate (take the survey, sign the petition, vote for, submit
+  comments; SurveyMonkey, Qualtrics, change.org…). A story's slug is not an action (`/survey-finds-…`).
+- **Fewer wrong links**: links in a site's menus, page header and footer are never action links; donate /
+  volunteer / take-part links in sidebars neither (that is where an outlet asks support for itself); login,
+  newsletter and "support our journalism" links are skipped. A platform's own links aren't tickets (every link
+  on eventbrite.com contains "eventbrite."). A button found outside the article goes in the box only when the
+  source's text speaks of that action, and not when the page has more than 2 of that kind (a listing page:
+  CONNECTpreneur's home page lists 7 events' Register buttons).
+- **Social posts**: each address's kind comes from the words around it in the post ("Donate here 👉 https://…");
+  LinkedIn's lnkd.in short links are included (readers can open them; the app still doesn't follow them).
+- **Older drafts**: Review page → Dates & links → **Add links to story** (or **Update link box**). Reads source pages
+  never read for links and the links in older post sources' text first; no AI.
+
+Checked: backend `pytest` 417 passed (12 new in `tests/test_action_links.py`), frontend `tsc -b`, `oxlint`. Live
+read-only check (no database): Baltimore Fishbowl's own Donate / Support buttons are not picked up; MD Tech
+Council's "Learn More" → `/Events/Register/…` is Register; eventbrite.com's own menus give nothing. No real
+draft was written; not yet viewed in a browser. No migration.
+
+Code: `services/links.py` (`action_kind`, `page_action_links`, `text_links`, `story_action_links`, `with_action_box`),
+`writer.py` (`_action_instruction`, box in `generate_from_sources`, `polish_body`), `social_posts.post_link_list`,
+`draft_info.post_links_from_text`, `api/articles.py` (`POST /{id}/action-box`); `frontend/src/pages/Review.tsx`
+(`DatesAndLinks`), `components/StoryType.tsx`, `lib/storyTypes.ts`, `lib/types.ts`, `lib/api.ts`.
+
 ## Ideas for later
 - Mark the old published article as "superseded" when its update is published.
 - Quick edits on a selected paragraph only, not just the whole draft.

@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FileDown,
   FileText,
+  HandHeart,
   ImageOff,
   Link2,
   Pencil,
@@ -30,7 +31,7 @@ import { toast } from 'sonner'
 import { SocialPackCard } from '../components/SocialPack'
 import { SocialBadge, SocialMark, WebsiteBadge } from '../components/SocialBadge'
 import { ActionLinkButton, KeyDateChip, StoryTypeBadge } from '../components/StoryType'
-import { STORY_TYPES, storyTypeMeta } from '../lib/storyTypes'
+import { ACTION_BOX_TITLE, ACTION_LINK_KINDS, STORY_TYPES, storyTypeMeta } from '../lib/storyTypes'
 import { platformOf, PLATFORM_LABEL } from '../lib/social'
 import { Tip } from '../components/Tooltip'
 import { Button, Card, Chip, Eyebrow, Field, ImageTextOption, imageTextMissing, imageTextToSend, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
@@ -509,7 +510,7 @@ function DatesAndLinks({ article, onUpdated }: { article: ArticleDetail; onUpdat
     for (const l of s.links ?? []) {
       if (seen.has(l.url)) continue
       seen.add(l.url)
-      if (l.kind === 'apply' || l.kind === 'register') actions.push(l)
+      if (ACTION_LINK_KINDS.includes(l.kind)) actions.push(l)
       else if (l.kind === 'source') official.push(l)
     }
   const other = article.sources
@@ -526,6 +527,20 @@ function DatesAndLinks({ article, onUpdated }: { article: ArticleDetail; onUpdat
     },
     onError: (e: Error) => toast.error("Links weren't read", { description: e.message }),
   })
+  const hasBox = article.body_md.includes(`> **${ACTION_BOX_TITLE}**`)
+  const published = article.status === 'published'
+  const box = useMutation({
+    mutationFn: () => api.putActionBox(article.id),
+    onSuccess: (d) => {
+      onUpdated(d)
+      toast.success(hasBox ? 'Link box updated' : 'Links added to the story', {
+        description: `“${ACTION_BOX_TITLE}” is at the end of the story. Edit the text to change or remove it.`,
+      })
+    },
+    onError: (e: Error) => toast.error("The links weren't added", { description: e.message }),
+  })
+  // Links of older social post sources are read from the post's text when the box is made.
+  const canBox = actions.length > 0 || unread || article.sources.some((s) => s.links == null && platformOf(s.url))
   if (!article.key_dates.length && !pages.length && !actions.length && !official.length) return null
   return (
     <section className="mb-6 rounded-xl border border-line-soft bg-panel p-4" aria-label="Dates and links">
@@ -547,6 +562,26 @@ function DatesAndLinks({ article, onUpdated }: { article: ArticleDetail; onUpdat
         <div className="mb-3 flex flex-wrap gap-1.5">
           {actions.map((l) => <ActionLinkButton key={l.url} link={l} size="md" />)}
           {official.map((l) => <ActionLinkButton key={l.url} link={l} size="md" />)}
+        </div>
+      )}
+      {canBox && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant={hasBox ? 'ghost' : 'primary'}
+            icon={<HandHeart className="size-3.5" />}
+            loading={box.isPending}
+            disabled={published}
+            disabledReason={published ? 'This story is published. Move it back to review to change its text.' : undefined}
+            onClick={() => box.mutate()}
+            tip={{
+              title: hasBox ? 'Update the link box' : 'Add these links to the story',
+              description: `Puts a highlighted “${ACTION_BOX_TITLE}” box at the end of the story with the apply, register, donate, volunteer and survey links from the sources. ${hasBox ? 'The box is rebuilt from the latest links.' : ''} No AI is used.`,
+            }}
+          >
+            {hasBox ? 'Update link box' : 'Add links to story'}
+          </Button>
+          {hasBox && <span className="inline-flex items-center gap-1 text-xs text-success"><Check className="size-3.5" /> In the story</span>}
         </div>
       )}
       {pages.length > 0 && (

@@ -641,21 +641,32 @@ def _post_text(note: dict, org_name: str) -> str:
     return "\n".join(lines)
 
 
+def post_link_list(note: dict) -> list[dict]:
+    """The post's links (its readable ones and LinkedIn's short ones, which readers can still open), each
+    marked apply / register / donate / ... by the words around it in the post."""
+    from app.services.links import text_links
+
+    return text_links(note.get("text") or "", [*(note.get("links") or []), *(note.get("short_links") or [])])
+
+
 def post_source(db: Session, note: dict, org_name: str, title: str) -> RawArticle:
     """The post itself as a source article (credited to the organization's page). The post's own photo goes
     with it, so the draft shows the real picture (and the AI picture is remade from it) instead of a drawing."""
     text = _post_text(note, org_name)
     image = note.get("image_url") or None
+    links = post_link_list(note)
     existing = db.scalar(select(RawArticle).where(RawArticle.url == note["url"]))
     if existing is not None:
         existing.text, existing.content_hash, existing.status = text, content_hash(text), "picked"
         existing.image_url = existing.image_url or image
+        existing.links = links or existing.links
         return existing
     outlet = f"{org_name} on {LABEL.get(note.get('platform'), 'social media')}"
     src = _source_for(db, Pick(url=note["url"], title=title, outlet=outlet, category="Business"))
     raw = RawArticle(
         source_id=src.id, url=note["url"], title=title[:800], published_at=_when(note.get("published_at")),
         feed_summary=note["text"][:1000], text=text, image_url=image, content_hash=content_hash(text), status="picked",
+        links=links or None,
     )
     raw.source = src
     db.add(raw)

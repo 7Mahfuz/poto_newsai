@@ -2,7 +2,7 @@
 
 - key dates: the application deadline and the event / pitch day of the Funding / Pitch / Events cards behind
   it, or the event's start for a Daily desk event,
-- action links: how to apply or register, from every source,
+- action links: how to apply, register, donate, volunteer or take part, from every source,
 - reading the source pages again for drafts written before links were kept.
 """
 
@@ -20,7 +20,7 @@ from app.services.opportunity_story import opportunity_id_from_url
 
 log = logging.getLogger(__name__)
 
-MAX_ACTION_LINKS = 4
+MAX_ACTION_LINKS = 5
 
 _DEADLINE = {"funding": "Apply by", "pitch": "Apply by", "event": "Register by"}
 _EVENT_DAY = {"funding": "Program event", "pitch": "Pitch day", "event": "Event"}
@@ -70,7 +70,7 @@ def key_dates(db: Session, articles: list[GeneratedArticle]) -> dict[int, list[d
 
 
 def action_links(a: GeneratedArticle) -> list[dict]:
-    """How to apply or register, from all the draft's sources; each address once."""
+    """How to apply, register, donate, volunteer or take part, from all the draft's sources; each address once."""
     seen: set[str] = set()
     out = []
     for s in a.sources:
@@ -115,6 +115,20 @@ def read_links(db: Session, a: GeneratedArticle) -> dict:
             stats["read"] += 1
     db.commit()
     return stats
+
+
+def post_links_from_text(a: GeneratedArticle) -> int:
+    """Social media post sources stored before their links were kept: read the links from the post's text
+    (its addresses are in it). The number of sources given links."""
+    from app.services import social_posts
+
+    n = 0
+    for s in a.sources:
+        if s.links is None and social_posts.platform_of(s.url):
+            urls = [u.rstrip(".,;:!?…") for u in link_tools._POST_URL.findall(s.text or "")]
+            s.links = link_tools.text_links(s.text or "", [u for u in urls if not social_posts.platform_of(u)])
+            n += 1
+    return n
 
 
 def needs_links(a: GeneratedArticle) -> bool:
