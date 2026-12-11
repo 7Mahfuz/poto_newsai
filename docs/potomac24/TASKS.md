@@ -481,6 +481,19 @@ entrepreneurship, so the draft led with five-month-old news and the LinkedIn sou
 - A refused page (or post) is left out of the draft. The Review page's Checks card has a **Source check** box
   listing what was left out and why (`fact_check.source_check`, kept when checks are re-run).
 
+**A match is merged; nothing is lost silently:**
+- A post that matches a story is merged into it, also when that story's draft is already written: the post is
+  added to the draft's sources (Rewrite draft uses it) and the Review page's Source check says "New source after
+  this draft was written" (`add_to_draft`, `fact_check.source_check.added_later`). The text isn't rewritten on its
+  own, since the editor may have edited it. Website news found after a post's draft was written is read, checked
+  and added to that draft the same way (`join_page_to_written_post`); if it fails, it stays its own story.
+- Before merging a post into a story whose page is stored (always so once written), the double checks run
+  against that page; a post failing them stays its own story.
+- A merged post or joined website page that the checks refuse when the draft is written is released: it is taken
+  off the story and queued as its own story for the next hourly run (`release`; "Kept on the Daily desk as its own
+  story" on the Review page). Before, it stayed a "duplicate" nobody wrote.
+- A post from an author who isn't on the list is merged only by an exact link, never by headline.
+
 **Own Gemini web API last** (owner's choice): every AI task, and Let's chat's "auto", now tries Groq / Gemini first
 and the Gemini web API only when they fail. It had been first and often took 45 s or more (timeout 180 s) per call.
 

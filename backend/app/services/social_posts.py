@@ -522,17 +522,25 @@ def find_match(db: Session, post: dict, now: datetime) -> DeskItem | None:
         hit = db.scalar(select(DeskItem).where(DeskItem.url.in_(post["links"]), DeskItem.status != "duplicate"))
         if hit is not None:
             return hit
+    if not post["org_id"]:
+        return None  # an author who isn't on the list: only a link can tie the post to a story
     q = select(DeskItem).where(
         DeskItem.found_at >= now - MATCH_WINDOW, DeskItem.status != "duplicate",
-        DeskItem.channel.notin_(PLATFORMS),
+        DeskItem.channel.notin_(PLATFORMS), DeskItem.org_id == post["org_id"],
     )
-    if post["org_id"]:
-        q = q.where(DeskItem.org_id == post["org_id"])
     for cand in db.scalars(q):
-        if same_story(cand.title, post["text"], post.get("org_name") or cand.org_name) and close_in_time(
-            cand.published_at, post["published_at"]
-        ):
-            return cand
+        if not (same_story(cand.title, post["text"], post.get("org_name") or cand.org_name)
+                and close_in_time(cand.published_at, post["published_at"])):
+            continue
+        # Double check against the story's page when it is stored (always so once it's written): a post merged
+        # into a story that already has a draft isn't checked again when it's written.
+        page = db.scalar(select(RawArticle).where(RawArticle.url == cand.url))
+        if page is not None and page.text:
+            ok, why = check_page(page, post["text"], post["published_at"], post.get("org_name") or cand.org_name)
+            if not ok:
+                log.info("Post %s is not the story of %s: %s", post["url"], cand.url, why)
+                continue
+        return cand
     return None
 
 
@@ -603,6 +611,8 @@ def store(db: Session, posts: list[dict], now: datetime) -> tuple[dict, list[int
             db.add(DeskItem(**base, section=match.section, extra={"merged_into": match.id, **note}, status="duplicate",
                             error=f"Same story as “{match.title[:200]}”: added to it as a source."))
             stats["merged"] += 1
+            if match.article_id:
+                add_to_draft(db, match.article_id, post_source(db, note, base["org_name"], base["title"]), note["platform"])
             if match.status in daily_desk.WRITABLE and match.article_id is None:
                 to_write.append(match.id)
             continue
@@ -715,6 +725,64 @@ def _left(page: RawArticle, why: str) -> dict:
     return {"url": page.url, "title": (page.title or "")[:300], "why": why}
 
 
+def add_to_draft(db: Session, article_id: int, raw: RawArticle, kind: str) -> bool:
+    """A source of the same story that arrived after its draft was written (a post, or the organization's website
+    page) joins that draft: it is listed with the draft's sources, Rewrite uses it, and the Review page says so.
+    The draft's text isn't rewritten on its own: the editor may have edited it."""
+    gen = db.get(GeneratedArticle, article_id)
+    if gen is None:
+        return False
+    if raw not in gen.sources:
+        gen.sources.append(raw)
+    fc = dict(gen.fact_check or {})
+    sc = dict(fc.get("source_check") or {"left_out": [], "found_on_web": None})
+    later = [a for a in sc.get("added_later") or [] if a.get("url") != raw.url]
+    sc["added_later"] = [*later, {"url": raw.url, "title": (raw.title or "")[:300], "kind": kind}]
+    fc["source_check"] = sc
+    gen.fact_check = fc
+    return True
+
+
+def join_page_to_written_post(db: Session, post_item: DeskItem, url: str, title: str) -> bool:
+    """Website news found after its post's draft was written: read the page, double check it is the post's
+    story, and add it to that draft. False (not joined: it stays its own story) when it can't be read or fails."""
+    note = (post_item.extra or {}).get("post") or {}
+    found, _ = store_picks(db, [Pick(url=url, title=title, outlet=_host(url), category="Business")])
+    if not found:
+        return False
+    ok, why = check_page(found[0], note.get("text") or post_item.summary or "", _when(note.get("published_at")) or post_item.published_at,
+                         post_item.org_name)
+    if not ok:
+        log.info("Website page %s is not the story of post %s: %s", url, post_item.url, why)
+        return False
+    return add_to_draft(db, post_item.article_id, found[0], "website")
+
+
+def release(db: Session, url: str, item: DeskItem) -> bool:
+    """A post or website page that was merged into `item`, but that the double checks refused, becomes its own
+    story again (queued, so the hourly run writes it) instead of staying a "duplicate" nobody writes. True when
+    it was released."""
+    d = db.scalar(select(DeskItem).where(DeskItem.url == url[:1500], DeskItem.status == "duplicate"))
+    if d is None or (d.extra or {}).get("merged_into") != item.id:
+        return False
+    rest = {k: v for k, v in (d.extra or {}).items() if k != "merged_into"}
+    extra = dict(item.extra or {})
+    if d.channel in PLATFORMS:
+        d.extra = {"post": rest, "released_from": item.id}
+        writable = bool(rest.get("links")) or len(rest.get("text") or "") >= MIN_POST_TEXT
+        extra["social_posts"] = [n for n in extra.get("social_posts") or [] if n.get("url") != d.url]
+    else:
+        d.extra = {**rest, "released_from": item.id}
+        lookback = timedelta(hours=get_settings().desk_lookback_hours)
+        writable = daily_desk.is_fresh({"published_at": d.published_at, "event_start": d.event_start}, daily_desk._now(), lookback)
+        extra["websites"] = [w for w in extra.get("websites") or [] if w.get("url") != d.url]
+    item.extra = extra
+    d.status = "queued" if writable else "older"
+    d.error = f"Not the same story as “{item.title[:200]}”: kept as its own story."
+    db.commit()  # kept even when this item then turns out to have nothing to write from (DeskSkip rolls back)
+    return True
+
+
 def search_query(post_text: str) -> str:
     """The post's headline as a news search: its first meaningful line, at most 12 words."""
     words = re.findall(r"[\w$][\w$'’.&-]*", _title(post_text).rstrip("…"))
@@ -762,7 +830,7 @@ def sources_for_post_item(db: Session, item: DeskItem) -> tuple[list[RawArticle]
         if ok:
             article = found[0]
             break
-        check["left_out"].append(_left(found[0], why))
+        check["left_out"].append({**_left(found[0], why), "own_story": url in joined and release(db, url, item)})
     if article is None and get_settings().desk_web_search:
         for cand in web_candidates(text, post_time, item.org_name)[:WEB_TRIES]:
             found, _ = store_picks(db, [Pick(url=cand.url, title=cand.title, outlet=_host(cand.url), category="Business",
@@ -807,14 +875,14 @@ def attached_sources(db: Session, item: DeskItem, pages: list[RawArticle] | None
     page, posts left out with why). Without a readable page there is nothing to check against."""
     kept, left = [], []
     page = (pages or [None])[0]
-    for n in (item.extra or {}).get("social_posts") or []:
+    for n in list((item.extra or {}).get("social_posts") or []):
         if not n.get("text"):
             continue
         if page is not None:
             linked = page.url in (n.get("links") or [])
             ok, why = check_page(page, n["text"], _when(n.get("published_at")), item.org_name, linked=linked)
             if not ok:
-                left.append({"url": n["url"], "title": _title(n["text"])[:300], "why": why})
+                left.append({"url": n["url"], "title": _title(n["text"])[:300], "why": why, "own_story": release(db, n["url"], item)})
                 continue
         kept.append(post_source(db, n, item.org_name, _title(n["text"])))  # the post's own headline, not the page's
     return kept, left

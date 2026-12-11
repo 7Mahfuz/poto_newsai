@@ -1283,6 +1283,24 @@ function SourceCheck({ check }: { check: NonNullable<FactCheck['source_check']> 
           </a>
         </p>
       )}
+      {check.added_later && check.added_later.length > 0 && (
+        <div className="mt-2 rounded-lg border border-accent/30 bg-accent/10 p-2.5">
+          <p className="text-ink">New source after this draft was written</p>
+          <p className="mt-0.5 text-muted">
+            The same story also came in from the {check.added_later.length === 1 ? 'source' : 'sources'} below. It's
+            now listed with this draft's sources: use Rewrite draft (Rewrite with AI) to work it in.
+          </p>
+          <ul className="mt-1.5 space-y-1">
+            {check.added_later.map((a) => (
+              <li key={a.url}>
+                <a href={a.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                  {a.kind === 'website' ? 'Website' : a.kind === 'facebook' ? 'Facebook post' : 'LinkedIn post'}: {a.title || a.url}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {check.left_out.length > 0 && (
         <>
           <p className="mt-2 text-muted">
@@ -1295,6 +1313,7 @@ function SourceCheck({ check }: { check: NonNullable<FactCheck['source_check']> 
                   {l.title || l.url}
                 </a>
                 <p className="mt-1 text-faint">{l.why}</p>
+                {l.own_story && <p className="mt-1 text-muted">Kept on the Daily desk as its own story; the next hourly run writes it.</p>}
               </li>
             ))}
           </ul>

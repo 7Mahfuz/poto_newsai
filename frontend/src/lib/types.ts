@@ -177,7 +177,10 @@ export interface FactCheck {
   /** Daily desk drafts from social posts: pages (or posts) the same-story double checks kept out of the draft,
    *  and a page found on the web for a post that had no readable link. */
   source_check?: {
-    left_out: { url: string; title: string; why: string }[]
+    /** own_story: it had been merged into this story; now it's a story of its own on the Daily desk. */
+    left_out: { url: string; title: string; why: string; own_story?: boolean }[]
+    /** Same-story sources that arrived after the draft was written (kind: linkedin / facebook / website). */
+    added_later?: { url: string; title: string; kind: string }[]
     /** readable false: the site blocks the app, so the draft is the post's brief; the link is for the editor. */
     found_on_web: { url: string; title: string; readable?: boolean } | null
   }

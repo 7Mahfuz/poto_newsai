@@ -161,6 +161,10 @@ def collect(db: Session, scan_result: dict, now: datetime | None = None) -> dict
         key = title_key(item.get("title") or url)
         # A post on the desk with the same story first: its headline is often the post's first line too.
         post_item = social_posts.match_post_item(db, item, now)
+        if post_item is not None and post_item.article_id and not social_posts.join_page_to_written_post(
+            db, post_item, url, (item.get("title") or "")[:300]
+        ):
+            post_item = None  # its draft is written and this page isn't checked to be its story: a story of its own
         extra = {k: v for k, v in (item.get("extra") or {}).items() if v} or None
         if post_item is not None:
             # Same story as a post already on the desk: the post's item gets this page as its website source.

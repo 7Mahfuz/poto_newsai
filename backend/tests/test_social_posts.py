@@ -9,6 +9,7 @@ import pytest
 
 from app.config import get_settings
 from app.models import DeskItem, DraftJob, RawArticle
+from app.services.picked import Pick
 from app.services import daily_desk, draft_jobs, social_posts
 
 NOW = datetime.now(timezone.utc)
@@ -641,3 +642,130 @@ def test_story_found_on_a_site_that_blocks_the_app_is_still_linked_for_the_edito
     assert used["gen"].fact_check["source_check"]["found_on_web"] == {
         "url": "https://technical.ly/taffytape", "title": "A former Lululemon and Under Armour engineer is reinventing lacrosse tape",
         "readable": False}
+
+
+# ---- A match is merged, even into a story already written; a refused source becomes its own story ----------------
+def _written_story(db, url, title, text, org_id="tedco", org_name="TEDCO", when=NOW):
+    """A website story the desk has already drafted, with its stored page."""
+    from app.models import GeneratedArticle
+
+    page = RawArticle(source_id=social_posts._source_for(db, Pick(url=url, title=title, outlet="tedcomd.com")).id,
+                      url=url, title=title, text=text, published_at=when, status="picked")
+    gen = GeneratedArticle(headline=title, slug="s", body_md="Body", status="draft")
+    gen.sources.append(page)
+    db.add_all([page, gen])
+    db.flush()
+    item = DeskItem(url=url, title=title, title_key="k", org_id=org_id, org_name=org_name, channel="news", section="funding",
+                    status="drafted", attempts=0, published_at=when, found_at=NOW, article_id=gen.id)
+    db.add(item)
+    db.commit()
+    return item, gen
+
+
+def _run_posts(db, apify, *posts):
+    _, answers, _ = apify
+    answers["harvestapi~linkedin-company-posts"] = list(posts)
+    answers["apify~facebook-posts-scraper"] = []
+    social_posts.begin(db)
+    return social_posts.run(db, "http://api.test")
+
+
+def test_post_matching_a_story_already_written_is_merged_into_its_draft(db, apify):
+    item, gen = _written_story(db, "https://www.tedcomd.com/news/sp", "TEDCO Venture Funds Invest $500,000 in Space Phoenix Systems",
+                               LONG + " More detail from TEDCO." * 5)
+    state = _run_posts(db, apify, li_post(7534271404280578048, LONG, NOW))
+    assert (state["stats"]["merged"], state["stats"]["new"], state["stats"]["writing"]) == (1, 0, 0)  # not written twice
+    db.expire_all()
+    gen = db.get(type(gen), gen.id)
+    post_url = li_post(7534271404280578048, LONG, NOW)["linkedinUrl"]
+    assert post_url in [s.url for s in gen.sources]  # Rewrite draft now uses the post too
+    assert gen.fact_check["source_check"]["added_later"] == [
+        {"url": post_url, "title": "TEDCO's Venture Funds Invest $500,000 in Space Phoenix Systems", "kind": "linkedin"}]
+
+
+def test_post_failing_the_check_against_a_written_story_stays_its_own_story(db, apify, monkeypatch):
+    item, gen = _written_story(db, "https://www.tedcomd.com/news/sp", "TEDCO Venture Funds Invest $500,000 in Space Phoenix Systems",
+                               LONG)
+    monkeypatch.setattr(social_posts, "ai_same_story", lambda *a: (False, "Different round."))
+    state = _run_posts(db, apify, li_post(7534271404280578048, LONG, NOW))
+    assert (state["stats"]["merged"], state["stats"]["new"]) == (0, 1)
+    db.expire_all()
+    assert not db.get(type(gen), gen.id).fact_check
+
+
+def test_post_from_an_author_not_on_the_list_is_only_merged_by_link(db, apify):
+    known = DeskItem(url="https://www.citybiz.co/space-phoenix", title="TEDCO Venture Funds Invest $500,000 in Space Phoenix Systems",
+                     title_key="k", org_id="tedco", org_name="TEDCO", channel="mentions", section="funding", status="older",
+                     attempts=0, published_at=NOW, found_at=NOW)
+    db.add(known)
+    db.commit()
+    stranger = li_post(7534271404280578048, LONG, NOW, slug="someone-else")
+    stranger["author"]["name"] = "Someone Else"
+    linked = li_post(7534271404280578049, "Read about it: https://www.citybiz.co/space-phoenix " * 5, NOW, slug="someone-else")
+    linked["author"]["name"] = "Someone Else"
+    state = _run_posts(db, apify, stranger, linked)
+    assert (state["stats"]["merged"], state["stats"]["new"]) == (1, 1)  # the link merges; the same headline alone doesn't
+    db.expire_all()
+    assert [n["url"] for n in db.get(DeskItem, known.id).extra["social_posts"]] == [linked["linkedinUrl"]]
+
+
+def test_merged_post_refused_when_written_becomes_its_own_story(db, apify, monkeypatch):
+    item = DeskItem(url="https://www.tedcomd.com/news/sp", title="TEDCO Venture Funds Invest $500,000 in Space Phoenix Systems",
+                    title_key="k", org_id="tedco", org_name="TEDCO", channel="news", section="funding", status="older",
+                    attempts=0, published_at=NOW, found_at=NOW)
+    db.add(item)
+    db.commit()
+    post = li_post(7534271404280578048, LONG, NOW)
+    _run_posts(db, apify, post)  # merged by headline: the page isn't stored yet, so it's checked when written
+    db.expire_all()
+    item = db.get(DeskItem, item.id)
+    _fake_pages(monkeypatch, {item.url: (WBAL, NOW)})  # the page turns out to be another story
+    monkeypatch.setattr(daily_desk, "store_picks", social_posts.store_picks)
+    used = _write(db, monkeypatch, item)
+    assert [s.url for s in used["sources"]] == [item.url]
+    left = used["gen"].fact_check["source_check"]["left_out"][0]
+    assert left["url"] == post["linkedinUrl"] and left["own_story"] is True
+    db.expire_all()
+    own = db.query(DeskItem).filter(DeskItem.url == post["linkedinUrl"]).one()
+    assert own.status == "queued" and own.extra["post"]["text"] == LONG and "kept as its own story" in own.error
+    assert not db.get(DeskItem, item.id).extra.get("social_posts")
+
+
+def test_joined_website_page_refused_when_written_becomes_its_own_story(db, apify, monkeypatch):
+    item = _post_item(db, apify, LONG)
+    daily_desk.collect(db, _scan("https://www.tedcomd.com/news/sp", "TEDCO's Venture Funds Invest $500,000 in Space Phoenix Systems"), NOW)
+    db.expire_all()
+    item = db.get(DeskItem, item.id)
+    _fake_pages(monkeypatch, {"https://www.tedcomd.com/news/sp": (WBAL, NOW)})
+    used = _write(db, monkeypatch, item)
+    assert used["gen"].fact_check["source_check"]["left_out"][0]["own_story"] is True
+    db.expire_all()
+    web = db.query(DeskItem).filter(DeskItem.url == "https://www.tedcomd.com/news/sp").one()
+    assert web.status == "queued" and "merged_into" not in web.extra
+    assert not db.get(DeskItem, item.id).extra.get("websites")
+
+
+def test_website_news_for_a_post_already_written_joins_its_draft_after_the_check(db, apify, monkeypatch):
+    from app.models import GeneratedArticle
+
+    item = _post_item(db, apify, LONG)
+    gen = GeneratedArticle(headline="H", slug="h", body_md="b", status="draft")
+    db.add(gen)
+    db.flush()
+    item.article_id, item.status = gen.id, "drafted"
+    db.commit()
+    _fake_pages(monkeypatch, {"https://www.tedcomd.com/news/sp": (LONG + " Full article." * 20, NOW),
+                              "https://www.tedcomd.com/news/other": (WBAL, NOW)})
+    stats = daily_desk.collect(db, {"items": [
+        {"url": "https://www.tedcomd.com/news/sp", "title": "TEDCO's Venture Funds Invest $500,000 in Space Phoenix Systems",
+         "summary": None, "org_id": "tedco", "org_name": "TEDCO", "channel": "news", "published_at": NOW},
+        {"url": "https://www.tedcomd.com/news/other", "title": "TEDCO Venture Funds Invest $500,000 in Space Phoenix Systems again",
+         "summary": None, "org_id": "tedco", "org_name": "TEDCO", "channel": "news", "published_at": NOW},
+    ]}, NOW)
+    assert stats["joined_posts"] == 1
+    db.expire_all()
+    gen = db.get(GeneratedArticle, gen.id)
+    assert [s.url for s in gen.sources] == ["https://www.tedcomd.com/news/sp"]
+    assert gen.fact_check["source_check"]["added_later"][0]["kind"] == "website"
+    other = db.query(DeskItem).filter(DeskItem.url == "https://www.tedcomd.com/news/other").one()
+    assert other.status != "duplicate"  # failed the check: its own story

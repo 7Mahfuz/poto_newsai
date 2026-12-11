@@ -16,8 +16,8 @@ import { Tip } from './Tooltip'
 
 const NAV: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true, desc: 'Editorial overview, pipeline status, and 24-hour intake.' },
-  { to: '/desk', label: 'Daily desk', icon: Sunrise, desc: 'Every hour: new stories from the Potomac24 list, written by the AI with pictures and categories, by section (News, Events, Funding) and day.' },
   { to: '/queue', label: 'Review queue', icon: Newspaper, badge: 'draft' as const, desc: 'AI-written drafts waiting for your review and sign-off.' },
+  { to: '/desk', label: 'Daily desk', icon: Sunrise, desc: 'Every hour: new stories from the Potomac24 list, written by the AI with pictures and categories, by section (News, Events, Funding) and day.' },
   { to: '/stories', label: 'Stories', icon: Layers, desc: 'Multi-outlet story clusters and cross-source composition.' },
   { to: '/write', label: 'From transcript', icon: ScrollText, desc: 'Turn meeting transcripts and photos into a ready-to-review draft.' },
   { to: '/record', label: 'Record & transcribe', icon: Mic, live: true, desc: 'Record or upload audio, get a clean transcript, polish it with AI and save it.' },
