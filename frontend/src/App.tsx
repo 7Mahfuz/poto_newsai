@@ -23,6 +23,7 @@ const Opportunities = lazy(() => import('./pages/Opportunities').then((m) => ({ 
 const Radar = lazy(() => import('./pages/Radar').then((m) => ({ default: m.Radar })))
 const Ecosystem = lazy(() => import('./pages/Ecosystem').then((m) => ({ default: m.Ecosystem })))
 const LiveDesk = lazy(() => import('./pages/LiveDesk').then((m) => ({ default: m.LiveDesk })))
+const LetsChat = lazy(() => import('./pages/LetsChat').then((m) => ({ default: m.LetsChat })))
 
 export default function App() {
   const qc = useQueryClient()
@@ -67,6 +68,8 @@ export default function App() {
             <Route path="events" element={<Opportunities key="event" kind="event" />} />
             <Route path="magazine" element={<Magazine />} />
             <Route path="settings" element={<Settings />} />
+            {/* AI key test chat: reachable by URL only, not in the menu. */}
+            <Route path="letschat" element={<LetsChat />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
