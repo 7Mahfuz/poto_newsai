@@ -1,5 +1,5 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { ArrowUp, CircleAlert, Copy, LoaderCircle, MessageCircle, RotateCcw, Settings2, Trash2 } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowUp, CircleAlert, Copy, LoaderCircle, MessageCircle, RefreshCw, RotateCcw, Settings2, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import ReactMarkdown from 'react-markdown'
@@ -16,8 +16,16 @@ type ProviderOption = {
   models: string[]
   keys: { index: number; label: string; calls: number | null; resting_s: number }[]
 }
+type ModelGroup = 'chat' | 'unlisted' | 'paid' | 'special'
+type ModelList = { models: { id: string; label: string; group: ModelGroup; keys: number[] }[]; error: string | null }
+const GROUPS: { id: ModelGroup; label: string; note?: string }[] = [
+  { id: 'chat', label: 'Chat models' },
+  { id: 'unlisted', label: 'Not in the provider’s list, but still answer', note: 'The provider no longer lists this model, but it answered when tested. It may be retired soon.' },
+  { id: 'paid', label: 'Paid plan only', note: 'This model needs a paid Cloudflare plan: on a free account it answers with an error.' },
+  { id: 'special', label: 'Special-purpose (speech, pictures, music, filters…)', note: 'This model is made for something other than text chat (speech, pictures, music, safety checks…). It may refuse or answer oddly here.' },
+]
 type Attempt = { provider: string; key: string | null; error: string }
-type Reply = { reply: string; provider: string; provider_label: string; key: string; model: string; ms: number; attempts: Attempt[] }
+type Reply = { reply: string; provider: string; provider_label: string; key: string; model: string; requested_model: string; ms: number; attempts: Attempt[] }
 type Msg =
   | { role: 'user'; content: string }
   | { role: 'assistant'; content: string; meta: Reply }
@@ -25,6 +33,7 @@ type Msg =
 
 const chatApi = {
   options: () => request<ProviderOption[]>('/api/letschat/options'),
+  models: (provider: string, refresh = false) => request<ModelList>(`/api/letschat/models?provider=${provider}${refresh ? '&refresh=true' : ''}`),
   send: (body: { messages: { role: 'user' | 'assistant'; content: string }[]; provider: ProviderId; key_index: number | null; model: string | null; system: string | null; temperature: number }) =>
     request<Reply>('/api/letschat', { method: 'POST', body: json(body) }),
 }
@@ -34,6 +43,7 @@ export function LetsChat() {
   const [provider, setProvider] = useState<ProviderId>('auto')
   const [keyIndex, setKeyIndex] = useState<string>('any')
   const [model, setModel] = useState('')
+  const [customModel, setCustomModel] = useState(false)
   const [system, setSystem] = useState('')
   const [temperature, setTemperature] = useState(0.5)
   const [showSettings, setShowSettings] = useState(false)
@@ -43,6 +53,29 @@ export function LetsChat() {
 
   const current = useMemo(() => opts.data?.find((p) => p.id === provider), [opts.data, provider])
   const configuredCount = opts.data?.filter((p) => p.configured).length ?? 0
+  // One model list per provider: switching provider loads (or reuses) that provider's own list.
+  const qc = useQueryClient()
+  const models = useQuery({
+    queryKey: ['letschat-models', provider],
+    queryFn: () => chatApi.models(provider),
+    enabled: provider !== 'auto' && Boolean(current?.configured),
+    staleTime: 10 * 60_000,
+  })
+  const reloadModels = useMutation({
+    mutationFn: () => chatApi.models(provider, true),
+    onSuccess: (data) => {
+      qc.setQueryData(['letschat-models', provider], data)
+      toast.success(`${current?.label ?? 'Provider'}: ${data.models.length} models`)
+    },
+    onError: (e: Error) => toast.error("Couldn't reload the models", { description: e.message }),
+  })
+  // With one key picked, only the models that key can use (accounts can differ).
+  const modelList = useMemo(() => {
+    const all = provider === 'auto' ? [] : (models.data?.models ?? [])
+    if (keyIndex === 'any') return all
+    return all.filter((m) => m.keys.length === 0 || m.keys.includes(Number(keyIndex)))
+  }, [models.data, provider, keyIndex])
+  const modelsLoading = models.isLoading || reloadModels.isPending
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' })
@@ -91,10 +124,13 @@ export function LetsChat() {
     }
   }
 
+  const picked = modelList.find((m) => m.id === model)
+
   const pickProvider = (id: ProviderId) => {
     setProvider(id)
     setKeyIndex('any')
     setModel('')
+    setCustomModel(false)
   }
 
   const target = provider === 'auto' ? 'every provider in turn' : `${current?.label ?? provider}${keyIndex !== 'any' ? ` · key #${Number(keyIndex) + 1}` : ''}`
@@ -123,7 +159,7 @@ export function LetsChat() {
           <p className="text-sm text-danger">Couldn't load the AI providers: {(opts.error as Error).message}</p>
         ) : (
           <>
-            <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.3fr_auto] lg:items-end">
               <Field label="Provider">
                 <Select value={provider} onChange={(e) => pickProvider(e.target.value as ProviderId)}>
                   <option value="auto">Auto — first one that answers ({configuredCount} set up)</option>
@@ -137,7 +173,12 @@ export function LetsChat() {
               <Field label="Key">
                 <Select
                   value={keyIndex}
-                  onChange={(e) => setKeyIndex(e.target.value)}
+                  onChange={(e) => {
+                    const k = e.target.value
+                    setKeyIndex(k)
+                    const m = models.data?.models.find((x) => x.id === model)
+                    if (k !== 'any' && m && m.keys.length > 0 && !m.keys.includes(Number(k))) setModel('')
+                  }}
                   disabled={provider === 'auto'}
                   tip={provider === 'auto' ? { title: 'Pick a provider first', description: 'Auto tries every key of every provider until one answers.' } : undefined}
                 >
@@ -150,26 +191,67 @@ export function LetsChat() {
                   ))}
                 </Select>
               </Field>
+              <Field label={provider === 'auto' ? 'Model' : modelsLoading ? `Model · loading ${current?.label ?? ''}…` : `Model · ${modelList.length} for ${current?.label ?? provider}${keyIndex !== 'any' ? ` key #${Number(keyIndex) + 1}` : ''}`}>
+                <div className="flex gap-1.5">
+                  <Select
+                    value={customModel ? '__custom' : model}
+                    onChange={(e) => {
+                      if (e.target.value === '__custom') {
+                        setCustomModel(true)
+                        setModel('')
+                      } else {
+                        setCustomModel(false)
+                        setModel(e.target.value)
+                      }
+                    }}
+                    disabled={provider === 'auto' || modelsLoading}
+                    tip={provider === 'auto' ? { title: 'Pick a provider first', description: 'Auto uses each provider’s default model.' } : undefined}
+                  >
+                    <option value="">{provider === 'auto' ? 'Each provider’s default' : modelsLoading ? 'Loading models…' : `Default (${current?.default_model})`}</option>
+                    {provider !== 'auto' &&
+                      GROUPS.map((g) => {
+                        const list = modelList.filter((m) => m.group === g.id)
+                        return list.length === 0 ? null : (
+                          <optgroup key={g.id} label={`${g.label} (${list.length})`}>
+                            {list.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )
+                      })}
+                    {provider !== 'auto' && <option value="__custom">Other — type a model name…</option>}
+                  </Select>
+                  <Button
+                    variant="ghost"
+                    className="shrink-0 px-2.5"
+                    icon={<RefreshCw className={modelsLoading ? 'size-4 animate-spin' : 'size-4'} />}
+                    onClick={() => reloadModels.mutate()}
+                    disabled={provider === 'auto' || modelsLoading}
+                    disabledReason={provider === 'auto' ? 'Pick a provider first.' : undefined}
+                    tip={`Ask ${current?.label ?? 'the provider'} for its model list again.`}
+                    aria-label="Reload models"
+                  />
+                </div>
+              </Field>
               <Button variant={showSettings ? 'primary' : 'outline'} icon={<Settings2 className="size-4" />} onClick={() => setShowSettings((v) => !v)}>
                 More
               </Button>
             </div>
+            {provider !== 'auto' && models.data?.error && (
+              <p className="mt-2 text-xs text-danger">Couldn't get the live model list, showing the usual ones instead: {models.data.error}</p>
+            )}
+            {customModel && (
+              <div className="mt-3">
+                <Field label="Model name" hint="Exactly as the provider spells it.">
+                  <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder={current?.default_model} autoFocus />
+                </Field>
+              </div>
+            )}
+            {picked && GROUPS.find((g) => g.id === picked.group)?.note && <p className="mt-2 text-xs text-muted">{GROUPS.find((g) => g.id === picked.group)?.note}</p>}
             {showSettings && (
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <Field label="Model" hint={provider === 'auto' ? 'Auto uses each provider’s default model.' : `Empty = ${current?.default_model}. Pick one or type any model name.`}>
-                  <Input
-                    list="letschat-models"
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                    placeholder={provider === 'auto' ? 'Default for each provider' : current?.default_model}
-                    disabled={provider === 'auto'}
-                  />
-                  <datalist id="letschat-models">
-                    {current?.models.map((m) => (
-                      <option key={m} value={m} />
-                    ))}
-                  </datalist>
-                </Field>
                 <Field label={`Temperature: ${temperature.toFixed(1)}`} hint="Low = focused and repeatable, high = more varied. The Gemini web API ignores it.">
                   <input type="range" min={0} max={1.5} step={0.1} value={temperature} onChange={(e) => setTemperature(Number(e.target.value))} className="h-10 w-full accent-[var(--c-accent)]" />
                 </Field>
@@ -245,6 +327,11 @@ function MessageView({ m, onRetry }: { m: Msg; onRetry?: () => void }) {
         <span>{m.meta.provider_label}</span>
         <span>{m.meta.key}</span>
         <span>{m.meta.model}</span>
+        {m.meta.requested_model && m.meta.requested_model !== 'gemini' && m.meta.model !== m.meta.requested_model && (
+          <span className="text-danger" title="The provider answered with a different model than the one picked.">
+            (asked for {m.meta.requested_model})
+          </span>
+        )}
         <span>{(m.meta.ms / 1000).toFixed(1)} s</span>
         <button
           type="button"

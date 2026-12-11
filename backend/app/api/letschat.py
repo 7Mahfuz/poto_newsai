@@ -30,6 +30,12 @@ def chat_options():
     return letschat.options()
 
 
+@router.get("/models")
+def chat_models(provider: Literal["gemini_web", "gemini", "groq", "cloudflare"], refresh: bool = False):
+    """Live model list from the provider. On failure: the built-in suggestions plus the error."""
+    return letschat.list_models(provider, refresh)
+
+
 @router.post("")
 def chat(body: ChatIn):
     if body.messages[-1].role != "user":

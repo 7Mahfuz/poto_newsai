@@ -64,3 +64,23 @@ def test_options_hide_keys(api, monkeypatch):
 def test_last_message_must_be_user(api):
     r = api.post("/api/letschat", json={"messages": [{"role": "assistant", "content": "hi"}]})
     assert r.status_code == 422
+
+
+def test_models_merged_over_keys_and_grouped(api, monkeypatch):
+    _fake_keys(monkeypatch, {"groq": 2})
+    letschat._MODEL_CACHE.clear()
+
+    def groq_list(key):
+        if key.index == 0:
+            return [{"id": "whisper-large-v3", "label": "w", "group": letschat._group("whisper-large-v3")}]
+        return [{"id": "openai/gpt-oss-120b", "label": "g", "group": "chat"}, {"id": "whisper-large-v3", "label": "w", "group": "special"}]
+
+    monkeypatch.setitem(letschat.LISTS, "groq", groq_list)
+    r = api.get("/api/letschat/models", params={"provider": "groq"})
+    assert r.status_code == 200
+    models = r.json()["models"]
+    assert [(m["id"], m["group"], m["keys"]) for m in models] == [
+        ("openai/gpt-oss-120b", "chat", [1]),
+        ("whisper-large-v3", "special", [0, 1]),
+    ]
+    letschat._MODEL_CACHE.clear()

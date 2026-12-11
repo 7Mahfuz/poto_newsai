@@ -32,6 +32,128 @@ CF_RUN_URL = "https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{mo
 DEFAULT_SYSTEM = "You are a helpful assistant. Answer clearly; use markdown when it helps."
 
 
+# --- live model lists ------------------------------------------------------------------------------
+
+_MODEL_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_MODEL_TTL = 600  # seconds
+# Models in a provider's list that are not for text chat (speech, pictures, music, safety filters...).
+# They are still shown, in their own group, so anything can be tried.
+_SPECIAL = (
+    "whisper", "orpheus", "prompt-guard", "llama-guard", "safeguard", "-lora", "phonellm",
+    "image", "banana", "tts", "lyria", "transcribe", "embedding", "aqa", "robotics", "computer-use",
+    "deep-research", "customtools", "native-audio",
+)  # fmt: skip
+# Cloudflare models its catalogue no longer lists but that still answer (checked 2026-12-11).
+# Deprecated ones answer HTTP 410 and are left out.
+CF_UNLISTED = [
+    "@cf/meta/llama-3.1-8b-instruct",
+    "@cf/meta/llama-3.1-8b-instruct-fast",
+    "@cf/meta/llama-3.1-70b-instruct",
+    "@cf/meta/llama-3.2-3b-instruct",
+    "@cf/mistral/mistral-7b-instruct-v0.1",
+    "@hf/mistral/mistral-7b-instruct-v0.2",
+]
+GROUP_ORDER = {"chat": 0, "unlisted": 1, "paid": 2, "special": 3}
+
+
+def _group(model_id: str) -> str:
+    return "special" if any(x in model_id for x in _SPECIAL) else "chat"
+
+
+def _list_gemini_web(key: Key) -> list[dict]:
+    s = get_settings()
+    r = httpx.get(
+        s.gemini_web_url.strip().rstrip("/") + "/models",
+        headers={"Authorization": f"Bearer {key.secret}"},
+        timeout=httpx.Timeout(60, connect=15),
+    )
+    if r.status_code != 200:
+        raise RuntimeError(_err(r))
+    out = []
+    for m in r.json().get("data", []):
+        label = " · ".join(x for x in (m.get("name"), m.get("use")) if x)
+        if m.get("resting"):
+            label += " (resting)"
+        out.append({"id": m["id"], "label": f"{m['id']} — {label}" if label else m["id"], "group": "chat"})
+    return out
+
+
+def _list_gemini(key: Key) -> list[dict]:
+    provider = get_router().providers["gemini"]
+    client = provider._client(provider.pool.slots[key.index])  # v1beta: lists more than v1
+    out = []
+    for m in client.models.list():
+        name = (m.name or "").removeprefix("models/")
+        if "generateContent" not in (m.supported_actions or []):
+            continue  # embeddings only
+        label = name if not m.display_name or m.display_name.lower() == name else f"{name} — {m.display_name}"
+        out.append({"id": name, "label": label, "group": _group(name)})
+    return out
+
+
+def _list_groq(key: Key) -> list[dict]:
+    r = httpx.get("https://api.groq.com/openai/v1/models", headers={"Authorization": f"Bearer {key.secret}"}, timeout=30)
+    if r.status_code != 200:
+        raise RuntimeError(_err(r))
+    out = []
+    for m in r.json().get("data", []):
+        if m.get("active") is False:
+            continue
+        ctx = m.get("context_window")
+        label = f"{m['id']} — {ctx // 1024}k context" if ctx and ctx >= 1024 else m["id"]
+        out.append({"id": m["id"], "label": label, "group": _group(m["id"])})
+    return out
+
+
+def _list_cloudflare(key: Key) -> list[dict]:
+    account, token = key.secret.split(":", 1)
+    r = httpx.get(
+        f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/models/search",
+        params={"task": "Text Generation", "per_page": 200},
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=30,
+    )
+    if r.status_code != 200:
+        raise RuntimeError(_err(r))
+    out = []
+    for m in r.json().get("result", []):
+        props = {p.get("property_id"): p.get("value") for p in m.get("properties") or []}
+        paid = str(props.get("require_workers_paid")).lower() == "true"
+        group = "paid" if paid else _group(m["name"])
+        out.append({"id": m["name"], "label": m["name"], "group": group})
+    listed = {m["id"] for m in out}
+    out += [{"id": m, "label": m, "group": "unlisted"} for m in CF_UNLISTED if m not in listed]
+    return out
+
+
+LISTS = {"gemini_web": _list_gemini_web, "gemini": _list_gemini, "groq": _list_groq, "cloudflare": _list_cloudflare}
+
+
+def list_models(provider: str, refresh: bool = False) -> dict:
+    """Every model the provider lists, asked from the provider itself and merged over all its keys
+    (accounts can differ), grouped chat / unlisted / paid / special. Cached 10 minutes."""
+    cached = _MODEL_CACHE.get(provider)
+    if cached and not refresh and time.monotonic() - cached[0] < _MODEL_TTL:
+        return {"models": cached[1], "error": None}
+    errors: list[str] = []
+    merged: dict[str, dict] = {}
+    for k in _keys(provider):
+        try:
+            models = LISTS[provider](k)
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"Key #{k.index + 1}: {type(e).__name__}: {str(e)[:200]}")
+            continue
+        for m in models:
+            m = merged.setdefault(m["id"], {**m, "keys": []})
+            m["keys"].append(k.index)
+    if not merged:
+        fallback = [{"id": m, "label": m, "group": "chat", "keys": []} for m in _models(provider)[1]]
+        return {"models": fallback, "error": " | ".join(errors) or "not configured"}
+    models = sorted(merged.values(), key=lambda m: (GROUP_ORDER[m["group"]], m["id"]))
+    _MODEL_CACHE[provider] = (time.monotonic(), models)
+    return {"models": models, "error": None}
+
+
 class ChatFailed(Exception):
     def __init__(self, message: str, attempts: list[dict]):
         super().__init__(message)
@@ -125,7 +247,13 @@ def _call_gemini_web(key: Key, model: str, system: str, messages: list[dict], te
     url = s.gemini_web_url.strip().rstrip("/") + "/chat/completions"
     r = httpx.post(
         url,
-        json={"model": model, "messages": _openai_messages(system, messages), "temperature": temperature},
+        # fallback false: a model picked on purpose must answer itself, not hand over to another one.
+        json={
+            "model": model,
+            "messages": _openai_messages(system, messages),
+            "temperature": temperature,
+            "fallback": model == s.gemini_web_model,
+        },
         headers={"Authorization": f"Bearer {key.secret}"},
         timeout=httpx.Timeout(s.gemini_web_timeout, connect=15),
     )
@@ -228,6 +356,7 @@ def chat(
                 "provider_label": LABELS[name],
                 "key": label,
                 "model": used_model,
+                "requested_model": use_model,  # differs from "model" when the provider switched models
                 "ms": round((time.monotonic() - start) * 1000),
                 "attempts": attempts,
             }
