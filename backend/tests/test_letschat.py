@@ -35,7 +35,7 @@ def test_auto_skips_failing_keys_and_reports_them(api, monkeypatch):
     assert [s[:2] for s in seen] == [("gemini", 0), ("gemini", 1), ("groq", 0)]
     assert seen[-1][2] == ["user", "assistant", "user"]  # whole conversation is sent
     errors = [a["provider"] for a in body["attempts"]]
-    assert errors == ["gemini_web", "gemini", "gemini"]  # gemini_web: not configured
+    assert errors == ["gemini", "gemini"]  # groq answered before the Gemini web API (last) was needed
 
 
 def test_one_key_failure_is_readable(api, monkeypatch):

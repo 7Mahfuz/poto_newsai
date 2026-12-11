@@ -461,6 +461,46 @@ Code: `services/links.py`, `story_type.py`, `draft_info.py`, `opportunity_story.
 (`story_type` filter, `type_counts`, `POST /{id}/links`); `frontend/src/components/StoryType.tsx`, `lib/storyTypes.ts`,
 `pages/Queue.tsx`, `pages/Review.tsx` (`DatesAndLinks`), `pages/DailyDesk.tsx`.
 
+## 30. Social posts: double checks before merging, and finding the post's story on the web (2026-12-11)
+
+Draft 126 joined the Pava Center's Dec 10 LinkedIn gift-guide post to a July 3 WBAL article about student
+entrepreneurship, so the draft led with five-month-old news and the LinkedIn source showed WBAL's headline.
+
+**Guards when a post is matched to website news** (`social_posts.same_story`, `find_match`, `match_post_item`):
+- The organization's own name no longer counts as matching words ("Johns Hopkins' Pava Marie LaPere Center" in
+  a headline matched 7 of 11 words of any Pava Center post).
+- Post and page must be published within 3 days of each other (`close_in_time`, `SAME_STORY_DAYS`); undated
+  ones are still matched by headline. A post linking the exact page still merges.
+
+**Double checks before a draft is written from a post and a page** (`check_page`):
+- A page matched by headline (website news joined to a post, a post merged into website news, a web find) must
+  be from the same days and contain at least 45% of the post's opening words, not counting the organization's
+  name (`relates`; unrelated pages score ~0.25, the same story ~0.7).
+- Then an AI reader (`ai_same_story`, router task `same_story`, fast tier) says whether they report the same
+  news; "no" refuses even a page the post links to. When no AI answers, the word checks decide.
+- A refused page (or post) is left out of the draft. The Review page's Checks card has a **Source check** box
+  listing what was left out and why (`fact_check.source_check`, kept when checks are re-run).
+
+**Own Gemini web API last** (owner's choice): every AI task, and Let's chat's "auto", now tries Groq / Gemini first
+and the Gemini web API only when they fail. It had been first and often took 45 s or more (timeout 180 s) per call.
+
+**Links:**
+- Bare home pages are not article links (`is_article_link`): LinkedIn turns words like "Technical.ly" and
+  "Mo.Na. Gems" into links (`http://Technical.ly`, `http://Mo.Na`).
+- LinkedIn short links (lnkd.in) are still not followed (LinkedIn's robots.txt). Apify returns only the short
+  link, never the real address.
+- **Finding the post's story on the web**: a post with no readable link is looked up on Bing News by its headline
+  (`search_query`, `web_candidates`, `desk_web_search` setting, on). A result counts only when it is published
+  within 3 days of the post, isn't a social site, and its headline words are in the post; it then goes through
+  the double checks. A site that blocks the app (technical.ly, pavacenter.jhu.edu) can't be used as a source,
+  but its link is shown on the Review page.
+- News mentions are credited to the outlet that published them (wbaltv.com), not the organization they mention.
+
+Checked: backend `pytest` all passed (9 new tests in `tests/test_social_posts.py`; tests never reach Bing or an
+AI: `conftest._no_live_story_checks`); frontend `tsc`, `oxlint`. On 28 real LinkedIn posts (Dec 9–11 Apify runs,
+live Bing): the finder found the original story for 4 posts and no wrong one (it skipped a Dec 2025 JHU "holiday
+gift drive" for the gift-guide post); all 4 were on technical.ly, which blocks the app.
+
 ## Ideas for later
 - Mark the old published article as "superseded" when its update is published.
 - Quick edits on a selected paragraph only, not just the whole draft.

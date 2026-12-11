@@ -49,3 +49,14 @@ def api(sqlite_session_factory):
     app.dependency_overrides[require_admin] = lambda: "admin@test"
     yield TestClient(app)
     app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_live_story_checks(monkeypatch):
+    """The social posts' same-story AI check and Bing News lookup never reach the network in tests; tests of
+    them switch them back on with fakes."""
+    from app.config import get_settings
+    from app.services import social_posts
+
+    monkeypatch.setattr(social_posts, "ai_same_story", lambda *a, **k: (None, ""))
+    monkeypatch.setattr(get_settings(), "desk_web_search", False)

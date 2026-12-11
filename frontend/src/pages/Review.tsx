@@ -41,7 +41,7 @@ import { prepareImage, toBase64 } from '../lib/files'
 import { ago, easternDate, host, isDateOnly, pct } from '../lib/format'
 import { alpha, inkFor } from '../lib/ink'
 import { chosenImage, DEFAULT_OVERLAP_THRESHOLD, imageRightsUnconfirmed, reviewRisks } from '../lib/types'
-import type { ArticleDetail, ArticlePatch, HeadlineIdea, ImageCandidate, PolishAction, RawArticleDetail, ReviewAction, ReviewRisk, SourceLink, StoryType } from '../lib/types'
+import type { ArticleDetail, ArticlePatch, FactCheck, HeadlineIdea, ImageCandidate, PolishAction, RawArticleDetail, ReviewAction, ReviewRisk, SourceLink, StoryType } from '../lib/types'
 
 /** Parts of a transcript pasted on the From transcript page, or Funding / Pitch cards: no web page to link to. */
 const isSubmitted = (s: { url: string }) => s.url.startsWith('internal://')
@@ -1261,8 +1261,46 @@ function Checks({
           )}
           {fc?.notes && <p className="mt-2 text-xs text-faint">{fc.notes}</p>}
         </div>
+        {fc?.source_check && <SourceCheck check={fc.source_check} />}
       </div>
     </Card>
+  )
+}
+
+/** What the same-story double checks did with this draft's sources: a page found on the web for a post with no
+ *  readable link, and pages or posts kept out because they told a different story. */
+function SourceCheck({ check }: { check: NonNullable<FactCheck['source_check']> }) {
+  return (
+    <div className="border-t border-line-soft pt-4 text-xs">
+      <p className="text-sm text-ink">Source check</p>
+      {check.found_on_web && (
+        <p className="mt-2 text-muted">
+          {check.found_on_web.readable === false
+            ? "The post's story was found on the web, but that site blocks the app, so the draft uses the post only. Read the original:"
+            : 'The post had no readable link, so its story was found on the web and used as a source:'}{' '}
+          <a href={check.found_on_web.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+            {check.found_on_web.title || check.found_on_web.url}
+          </a>
+        </p>
+      )}
+      {check.left_out.length > 0 && (
+        <>
+          <p className="mt-2 text-muted">
+            Left out of the draft: {check.left_out.length === 1 ? 'this source tells' : 'these sources tell'} a different story.
+          </p>
+          <ul className="mt-2 space-y-2">
+            {check.left_out.map((l) => (
+              <li key={l.url} className="rounded-lg bg-panel-2 p-2.5">
+                <a href={l.url} target="_blank" rel="noreferrer" className="text-ink hover:underline">
+                  {l.title || l.url}
+                </a>
+                <p className="mt-1 text-faint">{l.why}</p>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
   )
 }
 

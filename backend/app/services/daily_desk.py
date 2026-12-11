@@ -19,6 +19,7 @@ import logging
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import or_, select
@@ -229,8 +230,13 @@ def step_scan(db: Session, run_errors: list) -> dict:
 
 # ---- Step 2: write drafts ---------------------------------------------------------------------------------
 def _pick(item: DeskItem) -> Pick:
+    # News mentions are other outlets' articles about the organization: credit the outlet (wbaltv.com), not the
+    # organization, so the source card and photo credit name who really published it.
+    outlet = item.org_name
+    if item.channel == "mentions":
+        outlet = (urlparse(item.url).hostname or "").removeprefix("www.") or item.org_name
     return Pick(
-        url=item.url, title=item.title, outlet=item.org_name, feed_url=item.feed_url, category="Business",
+        url=item.url, title=item.title, outlet=outlet, feed_url=item.feed_url, category="Business",
         summary=item.summary, published_at=item.published_at, image_url=item.image_url,
     )
 
@@ -289,7 +295,7 @@ def write_item(db: Session, item: DeskItem, cats: list[dict] | None = None, base
 
     if (item.extra or {}).get("post"):
         try:
-            sources = social_posts.sources_for_post_item(db, item)
+            sources, source_check = social_posts.sources_for_post_item(db, item)
         except DeskSkip:
             db.rollback()
             raise
@@ -298,7 +304,8 @@ def write_item(db: Session, item: DeskItem, cats: list[dict] | None = None, base
         if not sources and item.section == "events":
             ev = _event_source(db, item)
             sources = [ev] if ev else []
-        posts = social_posts.attached_sources(db, item)
+        posts, left_out = social_posts.attached_sources(db, item, sources)
+        source_check = {"left_out": left_out, "found_on_web": None}
         if not sources and not any(len(p.text or "") >= social_posts.MIN_POST_TEXT for p in posts):
             db.rollback()
             reason = skipped[0].reason if skipped else "no readable text"
@@ -306,6 +313,10 @@ def write_item(db: Session, item: DeskItem, cats: list[dict] | None = None, base
         sources += posts
     db.commit()  # keep the stored page even if the AI fails, so a retry doesn't download it again
     gen = generate_from_sources(db, sources, style_note=social_posts.style_note(sources))
+    if source_check["left_out"] or source_check["found_on_web"]:
+        # Shown on the Review page: what the double checks left out, and a page found on the web.
+        gen.fact_check = {**(gen.fact_check or {}), "source_check": source_check}
+        db.commit()
     if cats is None:
         cats, _ = p24_categories.load(db)
     file_article(db, gen, item, cats, base_url=base_url)

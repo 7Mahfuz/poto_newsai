@@ -411,7 +411,7 @@ def test_post_item_is_written_from_the_website_news_that_joined_it(db, apify, mo
     def fake_picks(db_, picks):
         tried.append(picks[0].url)
         src = social_posts._source_for(db_, picks[0])
-        raw = RawArticle(source_id=src.id, url=picks[0].url, title="TEDCO news", text="Full article. " * 50, status="picked")
+        raw = RawArticle(source_id=src.id, url=picks[0].url, title="TEDCO news", text=LONG + " Full article." * 50, status="picked")
         db_.add(raw)
         db_.flush()
         return [raw], []
@@ -443,3 +443,201 @@ def test_different_website_news_stays_its_own_story(db, apify):
     # Another organization's headline never joins TEDCO's post, even with the same words.
     stats = daily_desk.collect(db, _scan("https://other.test/sp", "Venture Funds Invest $500,000 in Space Phoenix Systems", "mdtech"), NOW)
     assert stats["joined_posts"] == 0
+
+
+GIFT_GUIDE = (
+    "MADE BY JOHNS HOPKINS: A HOLIDAY GIFT GUIDE\n\n"
+    "This holiday season, shop with founders whose businesses were built with support from the Johns Hopkins "
+    "University Pava Marie LaPere Center for Entrepreneurship.\n\n"
+    "Every purchase supports an entrepreneur in the Johns Hopkins community and helps keep Baltimore's startup scene growing."
+)
+PAVA = "Pava Marie LaPere Center for Entrepreneurship"
+
+
+def test_post_naming_its_own_organization_is_not_merged_into_another_story(db, apify):
+    """Draft 126: the Pava Center's Dec gift-guide post was merged into a July WBAL article because both name
+    "Johns Hopkins ... Pava Marie LaPere Center". The organization's name is not a match."""
+    _, answers, _ = apify
+    old = DeskItem(url="https://www.wbaltv.com/article/pava", title="Student, alumni interest in entrepreneurship surges at "
+                   "Johns Hopkins' Pava Marie LaPere Center", title_key="k", org_id="pava-center", org_name=PAVA, channel="news",
+                   section="news", status="older", attempts=0, published_at=NOW, found_at=NOW)
+    db.add(old)
+    db.commit()
+    post = li_post(7536806289369182210, GIFT_GUIDE, NOW, slug="pava-center")
+    post["author"]["name"] = PAVA
+    answers["harvestapi~linkedin-company-posts"] = [post]
+    answers["apify~facebook-posts-scraper"] = []
+    social_posts.begin(db)
+    state = social_posts.run(db, "http://api.test")
+    assert (state["stats"]["new"], state["stats"]["merged"]) == (1, 0), state["stats"]
+    db.expire_all()
+    assert not (db.get(DeskItem, old.id).extra or {}).get("social_posts")
+
+
+def test_same_headline_months_apart_is_not_the_same_story(db, apify):
+    _, answers, _ = apify
+    old = DeskItem(url="https://www.citybiz.co/space-phoenix", title="TEDCO Venture Funds Invest $500,000 in Space Phoenix Systems",
+                   title_key="k", org_id="tedco", org_name="TEDCO", channel="news", section="funding", status="older",
+                   attempts=0, published_at=NOW - timedelta(days=160), found_at=NOW)
+    db.add(old)
+    db.commit()
+    answers["harvestapi~linkedin-company-posts"] = [li_post(7534271404280578048, LONG, NOW)]
+    answers["apify~facebook-posts-scraper"] = []
+    social_posts.begin(db)
+    state = social_posts.run(db, "http://api.test")
+    assert (state["stats"]["new"], state["stats"]["merged"]) == (1, 0), state["stats"]
+    assert social_posts.same_story("TEDCO Venture Funds Invest $500,000 in Space Phoenix Systems", LONG, "TEDCO")
+    assert social_posts.close_in_time(NOW, NOW - timedelta(days=2))
+    assert not social_posts.close_in_time(NOW, NOW - timedelta(days=160))
+    assert social_posts.close_in_time(None, NOW)  # undated: the headline decides
+
+
+# ---- Double checks before a post and a page become one draft ------------------------------------------------------
+WBAL = (
+    "Student, alumni interest in entrepreneurship surges at Johns Hopkins' Pava Marie LaPere Center\n"
+    "Student interest in entrepreneurship at Johns Hopkins University has surged. The Pava Marie LaPere Center for "
+    "Entrepreneurship has become a focal point for students and alumni exploring business opportunities. According to "
+    "a survey conducted by the school, it has seen a 37% increase during the 2025-26 school year. The accelerator "
+    "program received 50 applicants six years ago and more than 1,000 this fiscal year. The center also offers a "
+    "Social Innovation Lab for community members with social enterprises."
+)
+
+
+def _fake_pages(monkeypatch, pages: dict[str, tuple[str, datetime | None]], tried: list | None = None):
+    """store_picks reads `pages` ({url: (text, published_at)}) instead of the web."""
+    def fake(db_, picks):
+        if tried is not None:
+            tried.append(picks[0].url)
+        if picks[0].url not in pages:
+            return [], []
+        text, when = pages[picks[0].url]
+        src = social_posts._source_for(db_, picks[0])
+        raw = RawArticle(source_id=src.id, url=picks[0].url, title=picks[0].title or "Page", text=text,
+                         published_at=when, status="picked")
+        db_.add(raw)
+        db_.flush()
+        return [raw], []
+    monkeypatch.setattr(social_posts, "store_picks", fake)
+
+
+def _write(db, monkeypatch, item):
+    used = {}
+
+    class Gen:
+        fact_check = {"verdict": "pass"}
+
+    def gen(db_, sources, style_note=None):
+        used.update(sources=sources, note=style_note)
+        used["gen"] = Gen()
+        return used["gen"]
+
+    monkeypatch.setattr(daily_desk, "generate_from_sources", gen)
+    monkeypatch.setattr(daily_desk, "file_article", lambda *a, **k: None)
+    daily_desk.write_item(db, item, cats=[])
+    return used
+
+
+def test_bogus_auto_links_and_home_pages_are_not_article_links():
+    readable, short = social_posts._links(
+        "Named at the 2026 Technical.ly Awards. Mo.Na. Gems. Apply: http://bit.ly/alum2027 https://lnkd.in/eevMgfEx",
+        ["http://Technical.ly", "http://Mo.Na", "https://pavacenter.jhu.edu/", "https://www.citybiz.co/a/"])
+    assert readable == ["https://www.citybiz.co/a/", "http://bit.ly/alum2027"]
+    assert short == ["https://lnkd.in/eevMgfEx"]
+
+
+def test_joined_website_page_about_another_story_is_left_out(db, apify, monkeypatch):
+    item = _post_item(db, apify, GIFT_GUIDE + " " + "Shop Brevitē backpacks and Mo.Na. Gems jewelry. " * 3)
+    item.extra = {**item.extra, "websites": [{"url": "https://www.wbaltv.com/article/pava", "title": "x"}]}
+    db.commit()
+    _fake_pages(monkeypatch, {"https://www.wbaltv.com/article/pava": (WBAL, NOW)})
+    used = _write(db, monkeypatch, item)
+    assert [s.url for s in used["sources"]] == [item.url]  # the post alone: a brief
+    assert used["note"] == social_posts.POST_ONLY_NOTE
+    left = used["gen"].fact_check["source_check"]["left_out"]
+    assert left[0]["url"] == "https://www.wbaltv.com/article/pava" and "opening words" in left[0]["why"]
+
+
+def test_joined_page_published_months_before_the_post_is_left_out(db, apify, monkeypatch):
+    item = _post_item(db, apify, LONG)
+    item.extra = {**item.extra, "websites": [{"url": "https://www.tedcomd.com/news/sp", "title": "x"}]}
+    db.commit()
+    _fake_pages(monkeypatch, {"https://www.tedcomd.com/news/sp": (LONG, NOW - timedelta(days=150))})
+    used = _write(db, monkeypatch, item)
+    assert [s.url for s in used["sources"]] == [item.url]
+    assert "not within 3 days" in used["gen"].fact_check["source_check"]["left_out"][0]["why"]
+
+
+def test_ai_check_can_refuse_even_a_page_the_post_links_to(db, apify, monkeypatch):
+    item = _post_item(db, apify, LONG, "\nhttps://www.citybiz.co/a/")
+    _fake_pages(monkeypatch, {"https://www.citybiz.co/a/": (WBAL, NOW)})
+    monkeypatch.setattr(social_posts, "ai_same_story", lambda *a: (False, "The page is about student entrepreneurship."))
+    used = _write(db, monkeypatch, item)
+    assert [s.url for s in used["sources"]] == [item.url]
+    assert used["gen"].fact_check["source_check"]["left_out"][0]["why"].startswith("AI check: The page is about")
+
+
+def test_post_without_a_readable_link_is_found_on_the_web(db, apify, monkeypatch):
+    from app.services import sources as sources_mod
+    from app.services.fetch.rss import FeedItem
+
+    awards = ("We're proud to share that the Johns Hopkins Alumni Accelerator has been named PROGRAMMING OF THE YEAR "
+              "at the 2026 Technical.ly Awards. Our 12-week accelerator helps alumni founders grow their startups. "
+              "https://lnkd.in/eevMgfEx")
+    item = _post_item(db, apify, awards)
+    assert item.extra["post"]["links"] == []  # only a LinkedIn short link
+    asked = []
+
+    def fake_search(*, type, url, limit, **k):
+        asked.append(url)
+        return sources_mod.FetchResult(items=[
+            FeedItem(url="https://hub.jhu.edu/2025/12/19/holiday-drive/", title="Johns Hopkins Alumni Accelerator 2026 Technical.ly Awards",
+                     published_at=NOW - timedelta(days=360)),  # right words, a year off
+            FeedItem(url="https://www.linkedin.com/posts/x", title="Johns Hopkins Alumni Accelerator Technical.ly Awards", published_at=NOW),
+            FeedItem(url="https://example.com/cooking", title="Ten soups for winter", published_at=NOW),
+            FeedItem(url="https://www.bizjournals.com/technically-awards", title="Meet the winners of the 2026 Technical.ly Awards",
+                     published_at=NOW - timedelta(days=2)),
+        ], method="rss")
+
+    monkeypatch.setattr(sources_mod, "fetch_source", fake_search)
+    monkeypatch.setattr(get_settings(), "desk_web_search", True)
+    tried = []
+    page = "The 2026 Technical.ly Awards named the Johns Hopkins Alumni Accelerator programming of the year. " * 4
+    _fake_pages(monkeypatch, {"https://www.bizjournals.com/technically-awards": (page, NOW - timedelta(days=2))}, tried)
+    used = _write(db, monkeypatch, item)
+    assert "Johns+Hopkins+Alumni+Accelerator" in asked[0]
+    assert tried == ["https://www.bizjournals.com/technically-awards"]  # the year-old, social and unrelated results are skipped
+    assert [s.url for s in used["sources"]] == ["https://www.bizjournals.com/technically-awards", item.url]
+    assert used["gen"].fact_check["source_check"]["found_on_web"]["url"] == "https://www.bizjournals.com/technically-awards"
+
+
+def test_post_merged_into_website_news_is_left_out_when_the_page_is_another_story(db, monkeypatch):
+    note = {"platform": "linkedin", "url": "https://www.linkedin.com/posts/pava-center_gift", "author": PAVA,
+            "text": GIFT_GUIDE, "published_at": NOW.isoformat(), "links": [], "short_links": []}
+    item = DeskItem(url="https://www.wbaltv.com/article/pava", title="Student, alumni interest in entrepreneurship surges",
+                    title_key="k", org_id="pava-center", org_name=PAVA, channel="mentions", section="news", status="queued",
+                    attempts=0, published_at=NOW, found_at=NOW, extra={"social_posts": [note]})
+    db.add(item)
+    db.commit()
+    _fake_pages(monkeypatch, {item.url: (WBAL, NOW)})
+    monkeypatch.setattr(daily_desk, "store_picks", social_posts.store_picks)
+    used = _write(db, monkeypatch, item)
+    assert [s.url for s in used["sources"]] == [item.url]
+    assert used["sources"][0].source.name == "wbaltv.com"  # the outlet that published it, not the organization
+    assert used["gen"].fact_check["source_check"]["left_out"][0]["url"] == note["url"]
+
+
+def test_story_found_on_a_site_that_blocks_the_app_is_still_linked_for_the_editor(db, apify, monkeypatch):
+    from app.services import sources as sources_mod
+    from app.services.fetch.rss import FeedItem
+
+    item = _post_item(db, apify, "A former Lululemon and Under Armour engineer is reinventing lacrosse tape. " * 4)
+    monkeypatch.setattr(sources_mod, "fetch_source", lambda **k: sources_mod.FetchResult(items=[
+        FeedItem(url="https://technical.ly/taffytape", title="A former Lululemon and Under Armour engineer is reinventing lacrosse tape",
+                 published_at=NOW)], method="rss"))
+    monkeypatch.setattr(get_settings(), "desk_web_search", True)
+    _fake_pages(monkeypatch, {})  # technical.ly answers 403
+    used = _write(db, monkeypatch, item)
+    assert [s.url for s in used["sources"]] == [item.url]
+    assert used["gen"].fact_check["source_check"]["found_on_web"] == {
+        "url": "https://technical.ly/taffytape", "title": "A former Lululemon and Under Armour engineer is reinventing lacrosse tape",
+        "readable": False}

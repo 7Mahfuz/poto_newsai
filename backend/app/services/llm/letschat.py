@@ -15,7 +15,7 @@ import httpx
 from app.config import get_settings
 from app.services.llm.router import get_router
 
-ORDER = ("gemini_web", "gemini", "groq", "cloudflare")
+ORDER = ("gemini", "groq", "cloudflare", "gemini_web")  # own Gemini web API last: often slow
 LABELS = {
     "gemini_web": "Gemini web API (own server)",
     "gemini": "Google Gemini",

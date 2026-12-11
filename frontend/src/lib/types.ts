@@ -174,6 +174,13 @@ export interface FactCheck {
   /** The text was edited after this check ran. */
   stale?: boolean
   overrides?: { action: string; risks: ReviewRisk[]; by: string; at: string }[]
+  /** Daily desk drafts from social posts: pages (or posts) the same-story double checks kept out of the draft,
+   *  and a page found on the web for a post that had no readable link. */
+  source_check?: {
+    left_out: { url: string; title: string; why: string }[]
+    /** readable false: the site blocks the app, so the draft is the post's brief; the link is for the editor. */
+    found_on_web: { url: string; title: string; readable?: boolean } | null
+  }
 }
 
 export type ReviewAction = 'approve' | 'reject' | 'publish' | 'reopen'

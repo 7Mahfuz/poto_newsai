@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     # Shared secret for an external cron (e.g. cron-job.org) calling /api/pipeline/trigger
     pipeline_trigger_token: str = ""
 
-    # Our own OpenAI-style Gemini web API, tried first for every task (no billing). Base URL ends in /v1.
+    # Our own OpenAI-style Gemini web API, the last resort for every task (often slow). Base URL ends in /v1.
     gemini_web_url: str = ""
     gemini_web_key: str = ""
     gemini_web_model: str = "gemini"
@@ -148,6 +148,7 @@ class Settings(BaseSettings):
     # (by its publish date) to be written automatically. Older or undated items wait for an editor.
     desk_max_drafts_per_run: int = 6
     desk_lookback_hours: int = 36
+    desk_web_search: bool = True  # a post with no readable link: look its headline up on Bing News
 
     @property
     def is_production(self) -> bool:

@@ -86,34 +86,36 @@ class Route:
     temperature: float = 0.3
 
 
-# Our own Gemini web API (GEMINI_WEB_URL) goes first: no billing. If it is not configured, down, or its
-# key expired, the official APIs take over. Among those, Groq is very fast for per-article extraction and
-# Gemini's long context suits multi-source writing.
+# The official APIs go first: Groq is very fast for per-article extraction and Gemini's long context suits
+# multi-source writing. Our own Gemini web API (GEMINI_WEB_URL) is the last resort (owner's choice, 2026-12-11):
+# it is often slow (a call can wait up to GEMINI_WEB_TIMEOUT, 180 s), which held up every task while it was first.
 ROUTES: dict[str, Route] = {
-    "facts": Route(["gemini_web", "groq", "gemini"], "fast", 0.1),
-    "writer": Route(["gemini_web", "gemini", "groq"], "smart", 0.6),
-    "rewrite": Route(["gemini_web", "gemini", "groq"], "smart", 0.8),
-    "factcheck": Route(["gemini_web", "groq", "gemini"], "smart", 0.0),
-    "image_keywords": Route(["gemini_web", "groq", "gemini"], "fast", 0.5),
-    "headlines": Route(["gemini_web", "groq", "gemini"], "smart", 0.8),
-    "polish": Route(["gemini_web", "gemini", "groq"], "smart", 0.4),
-    "transcript_polish": Route(["gemini_web", "gemini", "groq"], "smart", 0.2),
-    "transcript_revise": Route(["gemini_web", "gemini", "groq"], "smart", 0.4),
-    "opportunity_extract": Route(["gemini_web", "groq", "gemini"], "fast", 0.1),
-    "event_extract": Route(["gemini_web", "groq", "gemini"], "fast", 0.1),
-    "event_filter": Route(["gemini_web", "groq", "gemini"], "fast", 0.0),
-    "cover_design": Route(["gemini_web", "gemini", "groq"], "smart", 0.5),
+    "facts": Route(["groq", "gemini", "gemini_web"], "fast", 0.1),
+    "writer": Route(["gemini", "groq", "gemini_web"], "smart", 0.6),
+    "rewrite": Route(["gemini", "groq", "gemini_web"], "smart", 0.8),
+    "factcheck": Route(["groq", "gemini", "gemini_web"], "smart", 0.0),
+    "image_keywords": Route(["groq", "gemini", "gemini_web"], "fast", 0.5),
+    "headlines": Route(["groq", "gemini", "gemini_web"], "smart", 0.8),
+    "polish": Route(["gemini", "groq", "gemini_web"], "smart", 0.4),
+    "transcript_polish": Route(["gemini", "groq", "gemini_web"], "smart", 0.2),
+    "transcript_revise": Route(["gemini", "groq", "gemini_web"], "smart", 0.4),
+    "opportunity_extract": Route(["groq", "gemini", "gemini_web"], "fast", 0.1),
+    "event_extract": Route(["groq", "gemini", "gemini_web"], "fast", 0.1),
+    "event_filter": Route(["groq", "gemini", "gemini_web"], "fast", 0.0),
+    "cover_design": Route(["gemini", "groq", "gemini_web"], "smart", 0.5),
     # Editorial workspace: long material, so Gemini's long context goes before Groq.
-    "workspace_chat": Route(["gemini_web", "gemini", "groq"], "smart", 0.4),
-    "workspace_extract": Route(["gemini_web", "gemini", "groq"], "smart", 0.1),
+    "workspace_chat": Route(["gemini", "groq", "gemini_web"], "smart", 0.4),
+    "workspace_extract": Route(["gemini", "groq", "gemini_web"], "smart", 0.1),
     # Social pack, Scoop Radar answers, Ecosystem Map and the Live Event Desk.
-    "social_pack": Route(["gemini_web", "gemini", "groq"], "smart", 0.6),
-    "graph_extract": Route(["gemini_web", "groq", "gemini"], "fast", 0.0),
-    "ecosystem_ask": Route(["gemini_web", "gemini", "groq"], "smart", 0.2),
+    "social_pack": Route(["gemini", "groq", "gemini_web"], "smart", 0.6),
+    "graph_extract": Route(["groq", "gemini", "gemini_web"], "fast", 0.0),
+    "ecosystem_ask": Route(["gemini", "groq", "gemini_web"], "smart", 0.2),
     # Live moments must come back fast while the event is still going: Groq first.
-    "live_moments": Route(["gemini_web", "groq", "gemini"], "fast", 0.1),
+    "live_moments": Route(["groq", "gemini", "gemini_web"], "fast", 0.1),
     # Daily desk: file each automatic draft under potomac24.com categories and describe its AI picture.
-    "desk_tags": Route(["gemini_web", "groq", "gemini"], "fast", 0.2),
+    "desk_tags": Route(["groq", "gemini", "gemini_web"], "fast", 0.2),
+    # Social posts: is this page the same story as the post? (a double check before both become one draft)
+    "same_story": Route(["groq", "gemini", "gemini_web"], "fast", 0.0),
 }
 
 

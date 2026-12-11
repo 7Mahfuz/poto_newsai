@@ -106,14 +106,24 @@ def test_router_uses_web_api_first_then_falls_back_without_waiting(monkeypatch):
     assert calls["n"] == 1 and fallback.calls == 2
 
 
-def test_router_prefers_web_api_when_it_works(monkeypatch):
+class _Down(_Fallback):
+    def complete(self, *a, **kw):
+        raise RuntimeError("503 unavailable")
+
+
+def test_router_tries_the_web_api_last(monkeypatch):
     web = _provider(monkeypatch, lambda r: _reply('{"from": "web"}'))
-    router = LLMRouter({"gemini_web": web, "groq": _Fallback()}, limiters={})
+    fast = _Fallback()
+    router = LLMRouter({"gemini_web": web, "groq": fast}, limiters={})
+    _, used = router.complete_json("writer", "s", "u")
+    assert used == "groq:fallback-model"  # the official API answered: the web API isn't asked
+    router = LLMRouter({"gemini_web": web, "groq": _Down()}, limiters={})
     data, used = router.complete_json("writer", "s", "u")
-    assert data == {"from": "web"} and used == "gemini_web:gemini"
+    assert data == {"from": "web"} and used == "gemini_web:gemini"  # the others failed: the web API is the last resort
 
 
-def test_routes_put_web_api_first():
+def test_routes_put_web_api_last():
+    """The own Gemini web API is the last resort: it is often slow, and was holding up every task."""
     from app.services.llm.router import ROUTES
 
-    assert all(r.providers[0] == "gemini_web" for r in ROUTES.values())
+    assert all(r.providers[-1] == "gemini_web" for r in ROUTES.values())

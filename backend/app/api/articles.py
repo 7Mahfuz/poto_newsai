@@ -288,7 +288,10 @@ def recheck_article(article_id: int, db: Session = Depends(get_db)):
     """Re-run the wording check and the AI fact check on the current text (e.g. after manual edits)."""
     a = _get(db, article_id)
     editorial.recheck_originality(a)
-    a.fact_check = {**fact_check(db, a.body_md, list(a.sources)), "overrides": (a.fact_check or {}).get("overrides") or []}
+    old = a.fact_check or {}
+    a.fact_check = {**fact_check(db, a.body_md, list(a.sources)), "overrides": old.get("overrides") or []}
+    if old.get("source_check"):
+        a.fact_check["source_check"] = old["source_check"]  # what the sources' double checks left out stays known
     db.commit()
     return _get(db, article_id)
 

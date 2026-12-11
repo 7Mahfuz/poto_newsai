@@ -11,7 +11,10 @@ An editor presses "Get social posts" on the Review queue. Then:
    news mentions) is merged into that item, so one story is written from both. Otherwise it becomes a new
    desk item.
 4. Drafts are started for today's new items, like "Refresh news": the linked article (when readable) and the
-   post itself are the sources.
+   post itself are the sources. A post with no readable link is looked up on Bing News by its headline.
+5. Double checks before one draft is written from a post and a page: the page came out within a few days of
+   the post, it contains most of the post's opening words (not counting the organization's own name), and an
+   AI reader agrees they are the same story. A page failing a check is left out and the Review page says why.
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ import logging
 import re
 import time
 from datetime import date, datetime, timedelta, timezone
-from urllib.parse import urlparse
+from urllib.parse import quote_plus, urlparse
 
 import httpx
 from sqlalchemy import select
@@ -44,10 +47,14 @@ STUCK_AFTER = timedelta(minutes=30)  # a run "running" this long was lost (the A
 RUN_WAIT = 15 * 60  # seconds to wait for one Apify run
 MIN_POST_TEXT = 200  # characters a post needs to be written up on its own (without a readable linked article)
 MATCH_WINDOW = timedelta(days=3)  # an item found this recently can be the same story as a post
+SAME_STORY_DAYS = timedelta(days=3)  # a post and a page published further apart than this are different stories
 MAX_DRAFTS = 30
 MAX_POSTS_PER_PAGE = 40  # per page and run, when reading back over earlier days
 MAX_SOCIAL_DAYS = 7  # the longest range one press reads (cost)
 LINKS_PER_POST = 2  # linked pages tried per post
+RELATES_MIN = 0.45  # share of the post's opening words a page must contain to be its story (unrelated ~0.25, same ~0.7)
+WEB_TRIES = 2  # Bing News results read per post with no readable link
+BING_NEWS = "https://www.bing.com/news/search?format=rss&q={}"
 
 # Links that never lead to an article we can read: the social sites themselves and LinkedIn's shortener.
 _SOCIAL_HOSTS = (
@@ -270,6 +277,14 @@ def _li_slug(url: str) -> str | None:
     return m.group(1).lower() if m else None
 
 
+def is_article_link(url: str) -> bool:
+    """A link that can lead to a story: not a bare home page. LinkedIn turns words that look like web addresses
+    into links ("Technical.ly" -> http://Technical.ly, "Mo.Na. Gems" -> http://Mo.Na), and a home page is never
+    the article anyway."""
+    p = urlparse(url)
+    return bool(p.path.strip("/") or p.query)
+
+
 def _links(text: str, extra: list[str]) -> tuple[list[str], list[str]]:
     """(article links we may read, shortened LinkedIn links we may not), in order, without repeats."""
     readable, short = [], []
@@ -280,7 +295,7 @@ def _links(text: str, extra: list[str]) -> tuple[list[str], list[str]]:
         if _host(url) == "lnkd.in":
             if url not in short:
                 short.append(url)
-        elif not _is_social(url) and url not in readable:
+        elif not _is_social(url) and is_article_link(url) and url not in readable:
             readable.append(url)
     return readable, short
 
@@ -483,12 +498,22 @@ def _words(text: str) -> set[str]:
     return {w for w in _WORD.findall((text or "").lower()) if len(w) >= 4 and w not in _STOP}
 
 
-def same_story(item_title: str, post_text: str) -> bool:
-    """The post talks about the item: most of the item headline's meaningful words are in the post's opening."""
-    head = _words(item_title)
+def same_story(item_title: str, post_text: str, org_name: str | None = None) -> bool:
+    """The post talks about the item: most of the item headline's meaningful words are in the post's opening.
+    The organization's own name doesn't count: its posts name it all the time, so "Johns Hopkins' Pava Marie
+    LaPere Center" in a headline would otherwise match every Pava Center post."""
+    head = _words(item_title) - _words(org_name or "")
     if len(head) < 3:
         return False
     return len(head & _words(post_text[:600])) / len(head) >= 0.6
+
+
+def close_in_time(a: datetime | None, b: datetime | None) -> bool:
+    """A post and a page can only be the same story when they came out within a few days of each other
+    (a July article is not the story of a December post). Undated ones aren't ruled out."""
+    if a is None or b is None:
+        return True
+    return abs(as_utc(a) - as_utc(b)) <= SAME_STORY_DAYS
 
 
 def find_match(db: Session, post: dict, now: datetime) -> DeskItem | None:
@@ -504,7 +529,9 @@ def find_match(db: Session, post: dict, now: datetime) -> DeskItem | None:
     if post["org_id"]:
         q = q.where(DeskItem.org_id == post["org_id"])
     for cand in db.scalars(q):
-        if same_story(cand.title, post["text"]):
+        if same_story(cand.title, post["text"], post.get("org_name") or cand.org_name) and close_in_time(
+            cand.published_at, post["published_at"]
+        ):
             return cand
     return None
 
@@ -523,7 +550,9 @@ def match_post_item(db: Session, item: dict, now: datetime) -> DeskItem | None:
         note = (cand.extra or {}).get("post") or {}
         if url and url in (note.get("links") or []):
             return cand
-        if same_story(title, note.get("text") or cand.summary or ""):
+        if same_story(title, note.get("text") or cand.summary or "", cand.org_name or item.get("org_name")) and close_in_time(
+            item.get("published_at"), cand.published_at
+        ):
             return cand
     return None
 
@@ -624,30 +653,139 @@ def post_source(db: Session, note: dict, org_name: str, title: str) -> RawArticl
     return raw
 
 
-def linked_source(db: Session, links: list[str], title: str, tries: int = LINKS_PER_POST) -> RawArticle | None:
-    """The first linked page with readable article text."""
-    for link in links[:tries]:
-        found, _ = store_picks(db, [Pick(url=link, title=title, outlet=_host(link) or "Linked page", category="Business")])
-        if found:
-            return found[0]
-    return None
+def relates(page_text: str, post_text: str, org_name: str | None = None) -> float:
+    """Share of the post's opening words (its headline and first lines, not the organization's own name) that
+    are in the page. A page about the post's story scores about 0.7; another story about the same organization
+    about 0.25. 1.0 when the post is too short to judge."""
+    key = _words((post_text or "")[:300]) - _words(org_name or "")
+    if len(key) < 4:
+        return 1.0
+    return len(key & _words(page_text)) / len(key)
 
 
-def sources_for_post_item(db: Session, item: DeskItem) -> list[RawArticle]:
-    """A desk item made from a post: its linked article (when readable) and the post. Raises DeskSkip."""
+SAME_STORY_SYSTEM = """You check sources for a news desk. You get a social media POST and a web PAGE.
+Decide whether the PAGE reports the same specific news the POST is about: the same announcement, award, event,
+launch, funding, report or guide. Sharing the same organization, people or topic is NOT enough; a page about an
+earlier or different development is NOT the same story, even when it is related.
+Reply with JSON only: {"same_story": true or false, "why": "one short sentence"}"""
+
+
+def ai_same_story(post_text: str, post_time: datetime | None, page: RawArticle) -> tuple[bool | None, str]:
+    """(same story?, why) from an AI reader; (None, "") when no AI answered (the word checks then decide)."""
+    from app.services.llm.router import LLMError, get_router
+
+    def day(dt: datetime | None) -> str:
+        return f"{as_utc(dt):%B %d, %Y}" if dt else "date unknown"
+
+    outlet = page.source.name if page.source else _host(page.url)
+    user = (
+        f"POST ({day(post_time)}):\n{(post_text or '')[:1500]}\n\n"
+        f"PAGE ({outlet}, {day(page.published_at)}): {page.title}\n{(page.text or '')[:3000]}"
+    )
+    try:
+        data, _ = get_router().complete_json("same_story", SAME_STORY_SYSTEM, user)
+    except LLMError as e:
+        log.info("Same-story check unavailable for %s: %s", page.url, e)
+        return None, ""
+    verdict = data.get("same_story")
+    if isinstance(verdict, str):
+        verdict = verdict.strip().lower() in ("true", "yes")
+    return (bool(verdict) if verdict is not None else None), str(data.get("why") or "")[:300]
+
+
+def check_page(page: RawArticle, post_text: str, post_time: datetime | None, org_name: str | None,
+               linked: bool = False) -> tuple[bool, str]:
+    """Double checks that a page tells the post's story: (ok, why not). A page the post links to itself is
+    only refused when the AI reader says it's another story; a page matched by its headline must also be from
+    the same days and share most of the post's opening words."""
+    if not linked:
+        if not close_in_time(page.published_at, post_time):
+            when = f"{as_utc(page.published_at):%B %d, %Y}" if page.published_at else "another date"
+            return False, f"Published {when}, not within {SAME_STORY_DAYS.days} days of the post."
+        score = relates(page.text or "", post_text, org_name)
+        if score < RELATES_MIN:
+            return False, f"Only {round(score * 100)}% of the post's opening words are in the page: a different story."
+    same, why = ai_same_story(post_text, post_time, page)
+    if same is False:
+        return False, f"AI check: {why or 'a different story'}"
+    return True, ""
+
+
+def _left(page: RawArticle, why: str) -> dict:
+    return {"url": page.url, "title": (page.title or "")[:300], "why": why}
+
+
+def search_query(post_text: str) -> str:
+    """The post's headline as a news search: its first meaningful line, at most 12 words."""
+    words = re.findall(r"[\w$][\w$'’.&-]*", _title(post_text).rstrip("…"))
+    return " ".join(words[:12])
+
+
+def web_candidates(post_text: str, post_time: datetime | None, org_name: str | None) -> list:
+    """Bing News results that could be the post's story: published within a few days of the post, not a social
+    site, and most of their headline's words are in the post's opening (not counting the organization's name)."""
+    from app.services.sources import fetch_source
+
+    query = search_query(post_text)
+    if len(query.split()) < 3:
+        return []
+    try:
+        res = fetch_source(type="rss", url=BING_NEWS.format(quote_plus(query)), limit=10)
+    except Exception as e:  # noqa: BLE001 - a failed search just means no web source
+        log.info("News search failed for %r: %s", query, e)
+        return []
+    return [
+        i for i in res.items
+        if i.url and not _is_social(i.url) and is_article_link(i.url) and i.published_at is not None
+        and close_in_time(i.published_at, post_time) and same_story(i.title or "", post_text, org_name)
+    ]
+
+
+def sources_for_post_item(db: Session, item: DeskItem) -> tuple[list[RawArticle], dict]:
+    """A desk item made from a post: (sources, source check). The sources are a page that passed the checks
+    (website news joined to the post, a page the post links to, or a Bing News find) and the post itself.
+    Raises DeskSkip when there is nothing to write from."""
     note = (item.extra or {}).get("post") or {}
+    text = note.get("text") or item.summary or ""
+    post_time = _when(note.get("published_at")) or item.published_at
+    check: dict = {"left_out": [], "found_on_web": None}
+    own_links = [u for u in note.get("links") or [] if is_article_link(u)]
     # Website news found later for the same story comes first: it's the organization's own account.
     joined = [w["url"] for w in (item.extra or {}).get("websites") or [] if w.get("url")]
-    links = list(dict.fromkeys(joined + (note.get("links") or [])))
-    article = linked_source(db, links, item.title, tries=LINKS_PER_POST + len(joined))
-    long_enough = len(note.get("text") or "") >= MIN_POST_TEXT
+    tries = [(u, u in own_links) for u in dict.fromkeys(joined + own_links[:LINKS_PER_POST])]
+    article = None
+    for url, linked in tries:
+        found, _ = store_picks(db, [Pick(url=url, title=item.title, outlet=_host(url) or "Linked page", category="Business")])
+        if not found:
+            continue
+        ok, why = check_page(found[0], text, post_time, item.org_name, linked=linked)
+        if ok:
+            article = found[0]
+            break
+        check["left_out"].append(_left(found[0], why))
+    if article is None and get_settings().desk_web_search:
+        for cand in web_candidates(text, post_time, item.org_name)[:WEB_TRIES]:
+            found, _ = store_picks(db, [Pick(url=cand.url, title=cand.title, outlet=_host(cand.url), category="Business",
+                                             published_at=cand.published_at, image_url=cand.image_url)])
+            if not found:
+                # Many news sites block the app (technical.ly does): the draft can't use the page, but the editor
+                # still gets the original story's link.
+                check["found_on_web"] = check["found_on_web"] or {"url": cand.url, "title": (cand.title or "")[:300], "readable": False}
+                continue
+            ok, why = check_page(found[0], text, post_time, item.org_name)
+            if ok:
+                article = found[0]
+                check["found_on_web"] = {"url": article.url, "title": (article.title or "")[:300], "readable": True}
+                break
+            check["left_out"].append(_left(found[0], why))
+    long_enough = len(text) >= MIN_POST_TEXT
     if article is None and not long_enough:
         why = "its link has no readable article" if note.get("links") else "it has no readable link"
         raise daily_desk.DeskSkip(f"Not written: the post is too short to write a story from and {why}.")
     sources = [article] if article else []
     # Items stored before the note kept the photo have it only on the item itself.
     sources.append(post_source(db, {**note, "image_url": note.get("image_url") or item.image_url}, item.org_name, item.title))
-    return sources
+    return sources, check
 
 
 POST_ONLY_NOTE = (
@@ -664,9 +802,22 @@ def style_note(sources: list[RawArticle]) -> str | None:
     return None
 
 
-def attached_sources(db: Session, item: DeskItem) -> list[RawArticle]:
-    """Posts merged into a regular desk item, as extra sources."""
-    return [post_source(db, n, item.org_name, item.title) for n in (item.extra or {}).get("social_posts") or [] if n.get("text")]
+def attached_sources(db: Session, item: DeskItem, pages: list[RawArticle] | None = None) -> tuple[list[RawArticle], list[dict]]:
+    """Posts merged into a regular desk item, as extra sources: (posts that passed the checks against the item's
+    page, posts left out with why). Without a readable page there is nothing to check against."""
+    kept, left = [], []
+    page = (pages or [None])[0]
+    for n in (item.extra or {}).get("social_posts") or []:
+        if not n.get("text"):
+            continue
+        if page is not None:
+            linked = page.url in (n.get("links") or [])
+            ok, why = check_page(page, n["text"], _when(n.get("published_at")), item.org_name, linked=linked)
+            if not ok:
+                left.append({"url": n["url"], "title": _title(n["text"])[:300], "why": why})
+                continue
+        kept.append(post_source(db, n, item.org_name, _title(n["text"])))  # the post's own headline, not the page's
+    return kept, left
 
 
 # ---- The run --------------------------------------------------------------------------------------------------
