@@ -48,6 +48,49 @@ class Settings(BaseSettings):
     gemini_timeout: float = 240.0
     groq_rpm: int = 30
 
+    # Free fallbacks after Gemini and Groq, before our own Gemini web API (OpenAI-style gateways).
+    # One key or several, comma-separated. Each tier lists models tried in order on the same key.
+    # FreeModel (https://freemodel.in): 1M tokens a month and 30 requests a minute on the free plan.
+    freemodel_api_key: str = ""
+    freemodel_api_keys: str = ""
+    freemodel_base_url: str = "https://freemodel.in/v1"
+    # Free-plan models (2026-12-12): claude-haiku-5.5 (Anthropic), gpt-6.2-astra (OpenAI; uses plan tokens about
+    # 4x faster on input and 20x on output), grok-4.7, glm-5.3-flash, deepseek-v4.1-flash-1017. Sonnet/Opus are paid.
+    freemodel_models_fast: str = "deepseek-v4.1-flash-1017,glm-5.3-flash,claude-haiku-5.5"
+    freemodel_models_smart: str = "claude-haiku-5.5,gpt-6.2-astra,deepseek-v4.1-flash-1017"
+    freemodel_rpm: int = 30
+    freemodel_timeout: float = 180.0
+    # NaraRouter (https://router.bynara.id): only its "-free" models answer without credit; daily free allowance,
+    # 50 requests a minute and 5 at a time on the first tier.
+    bynara_api_key: str = ""
+    bynara_api_keys: str = ""
+    bynara_base_url: str = "https://router.bynara.id/v1"
+    # Ordered for accuracy (owner: accuracy before speed). Tested 2026-12-12: muse-ember invented nothing, mistral-medium
+    # added filler but no facts, glm-5.3-flash hung for 5 minutes before "service unavailable".
+    bynara_models_fast: str = "muse-ember-1.1-free,mistral-medium-free,glm-5.3-flash-free"
+    bynara_models_smart: str = "muse-ember-1.1-free,mistral-medium-free,glm-5.3-flash-free"
+    bynara_rpm: int = 40
+    bynara_timeout: float = 120.0
+    # TokenHarbor (https://tokenharbor.ai): only ":free" models answer without balance; free allowance over a rolling
+    # 7 days, 60 requests a minute. Ordered for accuracy (tested 2026-12-12): muse-ember invented nothing, deepseek
+    # v4.1 flash invented nothing, deepseek v4 flash is accurate but slow (150 s). The mimo models invented details.
+    tokenharbor_api_key: str = ""
+    tokenharbor_api_keys: str = ""
+    tokenharbor_base_url: str = "https://tokenharbor.ai/v1"
+    tokenharbor_models_fast: str = "muse-ember-1.1:free,deepseek-v4.1-flash:free,deepseek-v4-flash:free"
+    tokenharbor_models_smart: str = "muse-ember-1.1:free,deepseek-v4.1-flash:free,deepseek-v4-flash:free"
+    tokenharbor_rpm: int = 50
+    tokenharbor_timeout: float = 180.0
+    # OpenRouter (https://openrouter.ai): 50 free-model requests a day per account, about 20 a minute.
+    openrouter_api_key: str = ""
+    openrouter_api_keys: str = ""
+    openrouter_models_fast: str = "nvidia/nemotron-3.5-lightning:free,meta/muse-ember-1.1:free,openrouter/free"
+    openrouter_models_smart: str = (
+        "meta/muse-ember-1.1:free,nvidia/nemotron-3-ultra-550b-a55b:free,google/gemma-4-31b-it:free,openrouter/free"
+    )
+    openrouter_rpm: int = 20
+    openrouter_timeout: float = 120.0
+
     # Images (optional free APIs)
     pexels_api_key: str = ""
     unsplash_access_key: str = ""
@@ -152,9 +195,12 @@ class Settings(BaseSettings):
     desk_max_drafts_per_run: int = 6
     desk_lookback_hours: int = 36
     desk_web_search: bool = True  # a post with no readable link: look its headline up on Bing News
-    # General News (regional news websites in DC, MD, VA, PA): the same hourly run, after the Potomac24 list.
-    # Capped, because the free AI is shared: Potomac24 drafts go first and general news never crowds them out.
+    # General News (regional news websites in DC, MD, VA, PA).
+    # general_auto off (owner's choice 2026-12-12): nothing is read or written by the hourly run; editors press
+    # "Get news" on General News Review (or Write draft on the General Daily Desk). On: the hourly run reads the
+    # websites after the Potomac24 list and writes drafts, capped so Potomac24 drafts go first.
     general_news_enabled: bool = True
+    general_auto: bool = False
     general_max_drafts_per_run: int = 10
     general_lookback_hours: int = 12  # only news this recent is written automatically; the rest waits listed
 
@@ -171,6 +217,34 @@ class Settings(BaseSettings):
     @property
     def groq_keys(self) -> list[str]:
         return _split_keys(self.groq_api_key, self.groq_api_keys)
+
+    @property
+    def freemodel_keys(self) -> list[str]:
+        return _split_keys(self.freemodel_api_key, self.freemodel_api_keys)
+
+    @property
+    def bynara_keys(self) -> list[str]:
+        return _split_keys(self.bynara_api_key, self.bynara_api_keys)
+
+    def bynara_model_list(self, tier: str) -> list[str]:
+        return _split_keys(self.bynara_models_smart if tier == "smart" else self.bynara_models_fast)
+
+    @property
+    def tokenharbor_keys(self) -> list[str]:
+        return _split_keys(self.tokenharbor_api_key, self.tokenharbor_api_keys)
+
+    def tokenharbor_model_list(self, tier: str) -> list[str]:
+        return _split_keys(self.tokenharbor_models_smart if tier == "smart" else self.tokenharbor_models_fast)
+
+    @property
+    def openrouter_keys(self) -> list[str]:
+        return _split_keys(self.openrouter_api_key, self.openrouter_api_keys)
+
+    def freemodel_model_list(self, tier: str) -> list[str]:
+        return _split_keys(self.freemodel_models_smart if tier == "smart" else self.freemodel_models_fast)
+
+    def openrouter_model_list(self, tier: str) -> list[str]:
+        return _split_keys(self.openrouter_models_smart if tier == "smart" else self.openrouter_models_fast)
 
     @property
     def apify_tokens(self) -> list[str]:

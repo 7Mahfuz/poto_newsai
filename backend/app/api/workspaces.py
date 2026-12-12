@@ -310,7 +310,7 @@ def _llm_error(e: Exception, doing: str) -> HTTPException:
     if ("rate" in low and "limit" in low) or "429" in msg or "quota" in low:
         return HTTPException(503, f"The AI is busy right now (free-plan limit), so it couldn't {doing}. Wait a minute and try again.")
     if msg.count("not configured") >= 3:  # every provider in the route is missing
-        return HTTPException(503, "No AI service is set up on the server (GEMINI_API_KEYS or GROQ_API_KEYS).")
+        return HTTPException(503, "No AI service is set up on the server (GEMINI_API_KEYS, GROQ_API_KEYS, FREEMODEL_API_KEYS, BYNARA_API_KEYS, TOKENHARBOR_API_KEYS or OPENROUTER_API_KEYS).")
     return HTTPException(503, f"The AI couldn't {doing}: {msg[:400]}")
 
 

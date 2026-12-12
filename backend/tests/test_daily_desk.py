@@ -254,8 +254,16 @@ def test_free_sources_are_paused_unless_switched_on(db, monkeypatch, sqlite_sess
     monkeypatch.setattr(pipeline, "cluster_new_articles", lambda *a, **k: ran.append("cluster") or {})
     monkeypatch.setattr(pipeline, "step_generate", lambda *a, **k: ran.append("generate") or {})
 
+    from app.config import get_settings
+
     pipeline.run_pipeline("cron")
-    # General News runs after the Potomac24 list, capped per run.
+    # General News is not read by the hourly run unless general_auto is on (editors press Get news).
+    assert ran == ["scan", "write"]
+
+    ran.clear()
+    monkeypatch.setattr(get_settings(), "general_auto", True)
+    pipeline.run_pipeline("cron")
+    # With it on, General News runs after the Potomac24 list, capped per run.
     assert ran == ["scan", "write", "general_scan", "general_write:10"]
 
     ran.clear()
@@ -266,10 +274,12 @@ def test_free_sources_are_paused_unless_switched_on(db, monkeypatch, sqlite_sess
 
 
 def test_general_news_waits_when_the_ai_is_busy_with_potomac24(db, monkeypatch, sqlite_session_factory):
+    from app.config import get_settings
     from app.models import PipelineRun
     from app.services import pipeline
 
     ran = []
+    monkeypatch.setattr(get_settings(), "general_auto", True)
     monkeypatch.setattr(pipeline, "SessionLocal", sqlite_session_factory)
     monkeypatch.setattr(daily_desk, "step_scan", lambda db, e: {})
     monkeypatch.setattr(daily_desk, "step_scan_general", lambda db, e: {})

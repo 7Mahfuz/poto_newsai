@@ -186,7 +186,8 @@ def collect(db: Session, scan_result: dict, now: datetime | None = None, *, stre
         elif key and key in recent_titles:
             status = "duplicate"
             stats["duplicates"] += 1
-        elif is_fresh(item, now, lookback):
+        elif is_fresh(item, now, lookback) and not (general and not s.general_auto):
+            # General News without the hourly run: listed with Write draft; "Get news" writes the chosen days.
             status = "queued"
             stats["queued"] += 1
         else:
@@ -553,6 +554,17 @@ def _expire_general(db: Session, now: datetime) -> int:
     cutoff = now - timedelta(hours=get_settings().general_lookback_hours)
     rows = [d for d in db.scalars(select(DeskItem).where(DeskItem.stream == "general", DeskItem.status == "queued"))
             if d.event_start is None and (d.published_at is None or as_utc(d.published_at) < cutoff)]
+    for d in rows:
+        d.status = "older"
+    if rows:
+        db.commit()
+    return len(rows)
+
+
+def park_general(db: Session) -> int:
+    """General News without the hourly run: stories still queued from earlier hourly runs go back to the list
+    (Write draft / Get news) instead of waiting under "Being written" for a run that won't write them."""
+    rows = list(db.scalars(select(DeskItem).where(DeskItem.stream == "general", DeskItem.status == "queued")))
     for d in rows:
         d.status = "older"
     if rows:

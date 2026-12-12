@@ -81,41 +81,42 @@ class RateLimiter:
 
 @dataclass
 class Route:
-    providers: list[str]  # preference order: "gemini_web" / "gemini" / "groq"
+    providers: list[str]  # preference order: "gemini" / "groq" / "freemodel" / "bynara" / "tokenharbor" / "openrouter" / "gemini_web"
     model_tier: str  # "fast" | "smart"
     temperature: float = 0.3
 
 
 # The official APIs go first: Groq is very fast for per-article extraction and Gemini's long context suits
-# multi-source writing. Our own Gemini web API (GEMINI_WEB_URL) is the last resort (owner's choice, 2026-12-11):
+# multi-source writing. Then the free gateways FreeModel (1M tokens a month), NaraRouter (daily free allowance on its
+# "-free" models), TokenHarbor (weekly free allowance on ":free" models) and OpenRouter (50 free requests a day), added 2026-12-12. Our own Gemini web API (GEMINI_WEB_URL) is the last resort (owner's choice, 2026-12-11):
 # it is often slow (a call can wait up to GEMINI_WEB_TIMEOUT, 180 s), which held up every task while it was first.
 ROUTES: dict[str, Route] = {
-    "facts": Route(["groq", "gemini", "gemini_web"], "fast", 0.1),
-    "writer": Route(["gemini", "groq", "gemini_web"], "smart", 0.6),
-    "rewrite": Route(["gemini", "groq", "gemini_web"], "smart", 0.8),
-    "factcheck": Route(["groq", "gemini", "gemini_web"], "smart", 0.0),
-    "image_keywords": Route(["groq", "gemini", "gemini_web"], "fast", 0.5),
-    "headlines": Route(["groq", "gemini", "gemini_web"], "smart", 0.8),
-    "polish": Route(["gemini", "groq", "gemini_web"], "smart", 0.4),
-    "transcript_polish": Route(["gemini", "groq", "gemini_web"], "smart", 0.2),
-    "transcript_revise": Route(["gemini", "groq", "gemini_web"], "smart", 0.4),
-    "opportunity_extract": Route(["groq", "gemini", "gemini_web"], "fast", 0.1),
-    "event_extract": Route(["groq", "gemini", "gemini_web"], "fast", 0.1),
-    "event_filter": Route(["groq", "gemini", "gemini_web"], "fast", 0.0),
-    "cover_design": Route(["gemini", "groq", "gemini_web"], "smart", 0.5),
+    "facts": Route(["groq", "gemini", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "fast", 0.1),
+    "writer": Route(["gemini", "groq", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "smart", 0.6),
+    "rewrite": Route(["gemini", "groq", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "smart", 0.8),
+    "factcheck": Route(["groq", "gemini", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "smart", 0.0),
+    "image_keywords": Route(["groq", "gemini", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "fast", 0.5),
+    "headlines": Route(["groq", "gemini", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "smart", 0.8),
+    "polish": Route(["gemini", "groq", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "smart", 0.4),
+    "transcript_polish": Route(["gemini", "groq", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "smart", 0.2),
+    "transcript_revise": Route(["gemini", "groq", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "smart", 0.4),
+    "opportunity_extract": Route(["groq", "gemini", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "fast", 0.1),
+    "event_extract": Route(["groq", "gemini", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "fast", 0.1),
+    "event_filter": Route(["groq", "gemini", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "fast", 0.0),
+    "cover_design": Route(["gemini", "groq", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "smart", 0.5),
     # Editorial workspace: long material, so Gemini's long context goes before Groq.
-    "workspace_chat": Route(["gemini", "groq", "gemini_web"], "smart", 0.4),
-    "workspace_extract": Route(["gemini", "groq", "gemini_web"], "smart", 0.1),
+    "workspace_chat": Route(["gemini", "groq", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "smart", 0.4),
+    "workspace_extract": Route(["gemini", "groq", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "smart", 0.1),
     # Social pack, Scoop Radar answers, Ecosystem Map and the Live Event Desk.
-    "social_pack": Route(["gemini", "groq", "gemini_web"], "smart", 0.6),
-    "graph_extract": Route(["groq", "gemini", "gemini_web"], "fast", 0.0),
-    "ecosystem_ask": Route(["gemini", "groq", "gemini_web"], "smart", 0.2),
+    "social_pack": Route(["gemini", "groq", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "smart", 0.6),
+    "graph_extract": Route(["groq", "gemini", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "fast", 0.0),
+    "ecosystem_ask": Route(["gemini", "groq", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "smart", 0.2),
     # Live moments must come back fast while the event is still going: Groq first.
-    "live_moments": Route(["groq", "gemini", "gemini_web"], "fast", 0.1),
+    "live_moments": Route(["groq", "gemini", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "fast", 0.1),
     # Daily desk: file each automatic draft under potomac24.com categories and describe its AI picture.
-    "desk_tags": Route(["groq", "gemini", "gemini_web"], "fast", 0.2),
+    "desk_tags": Route(["groq", "gemini", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "fast", 0.2),
     # Social posts: is this page the same story as the post? (a double check before both become one draft)
-    "same_story": Route(["groq", "gemini", "gemini_web"], "fast", 0.0),
+    "same_story": Route(["groq", "gemini", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "fast", 0.0),
 }
 
 
@@ -187,7 +188,10 @@ class LLMRouter:
                 except Exception as e:  # noqa: BLE001 - provider SDK errors vary
                     errors.append(f"{pname}: {type(e).__name__}: {e}")
                     break
-        raise LLMError(f"All providers failed for task '{task}': " + " | ".join(errors[-6:]))
+        # Callers tell "nothing set up" from "everything failed" by the words "not configured", so those notes
+        # are only listed when no provider is set up at all; otherwise they would hide the real failures.
+        tried = [e for e in errors if not e.endswith(": not configured")]
+        raise LLMError(f"All providers failed for task '{task}': " + " | ".join(tried[-6:] if tried else errors))
 
 
 _router: LLMRouter | None = None
@@ -201,10 +205,24 @@ def get_router() -> LLMRouter:
             from app.services.llm.gemini import GeminiProvider
             from app.services.llm.gemini_web import GeminiWebProvider
             from app.services.llm.groq_provider import GroqProvider
+            from app.services.llm.openai_compat import (
+                BynaraProvider,
+                FreeModelProvider,
+                OpenRouterProvider,
+                TokenHarborProvider,
+            )
 
             # Pacing is per key inside each provider's KeyPool, so no provider-wide limiter here.
             _router = LLMRouter(
-                providers={"gemini_web": GeminiWebProvider(), "gemini": GeminiProvider(), "groq": GroqProvider()},
+                providers={
+                    "gemini_web": GeminiWebProvider(),
+                    "gemini": GeminiProvider(),
+                    "groq": GroqProvider(),
+                    "freemodel": FreeModelProvider(),
+                    "bynara": BynaraProvider(),
+                    "tokenharbor": TokenHarborProvider(),
+                    "openrouter": OpenRouterProvider(),
+                },
                 limiters={},
             )
         return _router

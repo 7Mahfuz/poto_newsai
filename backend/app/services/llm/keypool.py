@@ -45,6 +45,7 @@ class AllKeysLimited(Exception):
 DAILY_OR_REFUSED = (
     "per day",
     "perday",
+    "per-day",  # OpenRouter: "Rate limit exceeded: free-models-per-day"
     "daily",
     "requests per day",
     "tokens per day",

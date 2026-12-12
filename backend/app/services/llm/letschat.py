@@ -15,20 +15,17 @@ import httpx
 from app.config import get_settings
 from app.services.llm.router import get_router
 
-ORDER = ("gemini", "groq", "cloudflare", "gemini_web")  # own Gemini web API last: often slow
+# Text providers only: Cloudflare Workers AI is kept for pictures (owner's choice, 2026-12-12).
+ORDER = ("gemini", "groq", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web")  # own Gemini web API last: often slow
 LABELS = {
     "gemini_web": "Gemini web API (own server)",
     "gemini": "Google Gemini",
     "groq": "Groq",
-    "cloudflare": "Cloudflare Workers AI",
+    "freemodel": "FreeModel",
+    "bynara": "NaraRouter (bynara, free models)",
+    "tokenharbor": "TokenHarbor (free models)",
+    "openrouter": "OpenRouter (free models)",
 }
-CF_CHAT_MODELS = [
-    "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-    "@cf/meta/llama-3.1-8b-instruct-fast",
-    "@cf/mistralai/mistral-small-3.1-24b-instruct",
-    "@cf/qwen/qwq-32b",
-]
-CF_RUN_URL = "https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}"
 DEFAULT_SYSTEM = "You are a helpful assistant. Answer clearly; use markdown when it helps."
 
 
@@ -43,16 +40,6 @@ _SPECIAL = (
     "image", "banana", "tts", "lyria", "transcribe", "embedding", "aqa", "robotics", "computer-use",
     "deep-research", "customtools", "native-audio",
 )  # fmt: skip
-# Cloudflare models its catalogue no longer lists but that still answer (checked 2026-12-11).
-# Deprecated ones answer HTTP 410 and are left out.
-CF_UNLISTED = [
-    "@cf/meta/llama-3.1-8b-instruct",
-    "@cf/meta/llama-3.1-8b-instruct-fast",
-    "@cf/meta/llama-3.1-70b-instruct",
-    "@cf/meta/llama-3.2-3b-instruct",
-    "@cf/mistral/mistral-7b-instruct-v0.1",
-    "@hf/mistral/mistral-7b-instruct-v0.2",
-]
 GROUP_ORDER = {"chat": 0, "unlisted": 1, "paid": 2, "special": 3}
 
 
@@ -105,28 +92,38 @@ def _list_groq(key: Key) -> list[dict]:
     return out
 
 
-def _list_cloudflare(key: Key) -> list[dict]:
-    account, token = key.secret.split(":", 1)
-    r = httpx.get(
-        f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/models/search",
-        params={"task": "Text Generation", "per_page": 200},
-        headers={"Authorization": f"Bearer {token}"},
-        timeout=30,
-    )
-    if r.status_code != 200:
-        raise RuntimeError(_err(r))
-    out = []
-    for m in r.json().get("result", []):
-        props = {p.get("property_id"): p.get("value") for p in m.get("properties") or []}
-        paid = str(props.get("require_workers_paid")).lower() == "true"
-        group = "paid" if paid else _group(m["name"])
-        out.append({"id": m["name"], "label": m["name"], "group": group})
-    listed = {m["id"] for m in out}
-    out += [{"id": m, "label": m, "group": "unlisted"} for m in CF_UNLISTED if m not in listed]
-    return out
+def _list_openai_compat(provider: str):
+    """Model list of a FreeModel / NaraRouter / OpenRouter key. Models that need credit go in the "paid" group."""
+
+    def lister(key: Key) -> list[dict]:
+        p = get_router().providers[provider]
+        r = httpx.get(f"{p.base_url}/models", headers={"Authorization": f"Bearer {key.secret}"}, timeout=30)
+        if r.status_code != 200:
+            raise RuntimeError(_err(r))
+        out = []
+        for m in r.json().get("data", []):
+            mid = m["id"]
+            if m.get("type") not in (None, "chat"):
+                continue  # FreeModel's picture and video models
+            pricing = m.get("pricing") or {}
+            free = mid.endswith((":free", "-free")) or mid in ("openrouter/free", "lfm3-1.7b") or (pricing.get("prompt") == "0" and pricing.get("completion") == "0")
+            group = "paid" if provider in ("openrouter", "bynara", "tokenharbor") and not free else _group(mid)
+            ctx = m.get("context_length") or m.get("context_window")
+            out.append({"id": mid, "label": f"{mid} — {ctx // 1024}k context" if ctx and ctx >= 1024 else mid, "group": group})
+        return out
+
+    return lister
 
 
-LISTS = {"gemini_web": _list_gemini_web, "gemini": _list_gemini, "groq": _list_groq, "cloudflare": _list_cloudflare}
+LISTS = {
+    "gemini_web": _list_gemini_web,
+    "gemini": _list_gemini,
+    "groq": _list_groq,
+    "freemodel": _list_openai_compat("freemodel"),
+    "bynara": _list_openai_compat("bynara"),
+    "tokenharbor": _list_openai_compat("tokenharbor"),
+    "openrouter": _list_openai_compat("openrouter"),
+}
 
 
 def list_models(provider: str, refresh: bool = False) -> dict:
@@ -163,7 +160,7 @@ class ChatFailed(Exception):
 @dataclass
 class Key:
     index: int
-    secret: str  # the key itself, or "account:token" for Cloudflare
+    secret: str  # the key itself
     tail: str  # what the page shows
 
 
@@ -174,8 +171,6 @@ def _tail(s: str) -> str:
 
 def _keys(provider: str) -> list[Key]:
     s = get_settings()
-    if provider == "cloudflare":
-        return [Key(i, f"{a}:{t}", f"account {_tail(a)}") for i, (a, t) in enumerate(s.cloudflare_pairs)]
     p = get_router().providers.get(provider)
     if p is None or not hasattr(p, "pool"):
         return []
@@ -190,7 +185,19 @@ def _models(provider: str) -> tuple[str, list[str]]:
         return s.gemini_model, list(dict.fromkeys([s.gemini_model, "gemini-2.5-flash", "gemini-2.5-pro"]))
     if provider == "groq":
         return s.groq_model_smart, list(dict.fromkeys([s.groq_model_smart, s.groq_model_fast, "llama-3.3-70b-versatile"]))
-    return CF_CHAT_MODELS[0], CF_CHAT_MODELS
+    if provider == "freemodel":
+        models = list(dict.fromkeys(s.freemodel_model_list("smart") + s.freemodel_model_list("fast")))
+        return models[0] if models else "", models
+    if provider == "bynara":
+        models = list(dict.fromkeys(s.bynara_model_list("smart") + s.bynara_model_list("fast")))
+        return models[0] if models else "", models
+    if provider == "tokenharbor":
+        models = list(dict.fromkeys(s.tokenharbor_model_list("smart") + s.tokenharbor_model_list("fast")))
+        return models[0] if models else "", models
+    if provider == "openrouter":
+        models = list(dict.fromkeys(s.openrouter_model_list("smart") + s.openrouter_model_list("fast")))
+        return models[0] if models else "", models
+    return "", []
 
 
 def options() -> list[dict]:
@@ -285,28 +292,37 @@ def _call_groq(key: Key, model: str, system: str, messages: list[dict], temperat
     return resp.choices[0].message.content or "", getattr(resp, "model", None) or model
 
 
-def _call_cloudflare(key: Key, model: str, system: str, messages: list[dict], temperature: float) -> tuple[str, str]:
-    account, token = key.secret.split(":", 1)
-    r = httpx.post(
-        CF_RUN_URL.format(account=account, model=model),
-        json={"messages": _openai_messages(system, messages), "temperature": temperature, "max_tokens": 2048},
-        headers={"Authorization": f"Bearer {token}"},
-        timeout=httpx.Timeout(120, connect=15),
-    )
-    if r.status_code != 200:
-        raise RuntimeError(_err(r))
-    result = r.json().get("result") or {}
-    text = result.get("response")
-    if text is None and result.get("choices"):
-        text = result["choices"][0].get("message", {}).get("content")
-    if text is not None and not isinstance(text, str):
-        import json
+def _call_openai_compat(provider: str):
+    """One call on one FreeModel / OpenRouter key and one model (no model fallback: the picked model answers)."""
 
-        text = json.dumps(text, indent=2)
-    return text or "", model
+    def caller(key: Key, model: str, system: str, messages: list[dict], temperature: float) -> tuple[str, str]:
+        p = get_router().providers[provider]
+        r = httpx.post(
+            f"{p.base_url}/chat/completions",
+            json={"model": model, "messages": _openai_messages(system, messages), "temperature": temperature},
+            headers={"Authorization": f"Bearer {key.secret}", **p.headers},
+            timeout=httpx.Timeout(p.timeout, connect=15),
+        )
+        if r.status_code != 200:
+            raise RuntimeError(_err(r))
+        data = r.json()
+        if data.get("error"):
+            raise RuntimeError(str(data["error"])[:300])
+        text = (data.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+        return text, data.get("model") or model
+
+    return caller
 
 
-CALLS = {"gemini_web": _call_gemini_web, "gemini": _call_gemini, "groq": _call_groq, "cloudflare": _call_cloudflare}
+CALLS = {
+    "gemini_web": _call_gemini_web,
+    "gemini": _call_gemini,
+    "groq": _call_groq,
+    "freemodel": _call_openai_compat("freemodel"),
+    "bynara": _call_openai_compat("bynara"),
+    "tokenharbor": _call_openai_compat("tokenharbor"),
+    "openrouter": _call_openai_compat("openrouter"),
+}
 
 
 def _count_call(provider: str, index: int) -> None:

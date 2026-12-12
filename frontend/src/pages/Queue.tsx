@@ -38,8 +38,8 @@ const STREAM_PAGE: Record<NewsStream, { name: string; intro: string; emptyHint: 
   },
   general: {
     name: 'General News Review',
-    intro: 'AI-written stories from regional news websites in DC, Maryland, Virginia and Pennsylvania. Nothing is published automatically.',
-    emptyHint: 'New ones: press Refresh news, write one from the General Daily Desk, or wait for the hourly check (up to 10 drafts an hour, after Potomac24).',
+    intro: 'AI-written stories from regional news websites in DC, Maryland, Virginia and Pennsylvania. News is not fetched automatically: press Get news when you want it. Nothing is published automatically.',
+    emptyHint: 'Press Get news to read the regional news websites and write drafts for these days, or write one from the General Daily Desk.',
   },
 }
 

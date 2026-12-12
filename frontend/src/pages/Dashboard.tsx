@@ -73,7 +73,7 @@ export function Dashboard() {
         </div>
       </section>
 
-      {!d.providers.gemini_web && !d.providers.gemini && !d.providers.groq && <KeysBanner />}
+      {!d.providers.gemini_web && !d.providers.gemini && !d.providers.groq && !d.providers.freemodel && !d.providers.bynara && !d.providers.tokenharbor && !d.providers.openrouter && <KeysBanner />}
 
       <Card className="p-1">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">

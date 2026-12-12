@@ -212,9 +212,11 @@ def execute(run_id: int, *, force_fetch: bool = False) -> PipelineRun:
     stats: dict = {}
     reset_breakers()
     try:
+        if not s.general_auto:
+            daily_desk.park_general(db)
         steps = (
             DESK_STEPS
-            + (GENERAL_STEPS if s.general_news_enabled else [])
+            + (GENERAL_STEPS if s.general_news_enabled and s.general_auto else [])
             + (FREE_SOURCE_STEPS if daily_desk.free_sources_enabled(db) else [])
         )
         for step in steps:

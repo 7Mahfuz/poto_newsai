@@ -227,9 +227,44 @@ GENERATE_PROMPT = (
 NO_TEXT_GEN = "No text, captions, logos, watermarks or recognizable real people"
 SHAPES = {
     "wide": ("wide 16:9 composition", "1024", "576"),
+    "square": ("square 1:1 composition", "1024", "1024"),
     # A magazine cover: tall, with calm space at the top and bottom where the title and cover lines sit.
     "portrait": ("tall portrait 3:4 composition with calm space at the top and bottom for magazine text", "768", "1024"),
 }
+
+
+def fit_shape(data: bytes, ctype: str, shape: str) -> tuple[bytes, str]:
+    """Centre-crop a picture to the shape's aspect ratio. FLUX.1 [schnell] takes no size and always answers
+    1024 x 1024, so a "wide" or "portrait" picture is only asked for in words; this makes the shape real."""
+    from PIL import Image, UnidentifiedImageError
+
+    _, w, h = SHAPES.get(shape, SHAPES["wide"])
+    target = int(w) / int(h)
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except (UnidentifiedImageError, OSError):
+        return data, ctype
+    ratio = img.width / img.height
+    if abs(ratio - target) / target < 0.03:
+        return data, ctype  # already the right shape
+    if ratio > target:  # too wide: trim the sides
+        new_w = round(img.height * target)
+        left = (img.width - new_w) // 2
+        box = (left, 0, left + new_w, img.height)
+    else:  # too tall: trim top and bottom
+        new_h = round(img.width / target)
+        top = (img.height - new_h) // 2
+        box = (0, top, img.width, top + new_h)
+    buf = io.BytesIO()
+    img.crop(box).convert("RGB").save(buf, "JPEG", quality=90, optimize=True)
+    return buf.getvalue(), "image/jpeg"
+
+
+def gen_model(text: str | None = None) -> str:
+    """The Workers AI model `generate` uses: the FLUX.2 editing model draws lettering better than schnell."""
+    s = get_settings()
+    return s.image_edit_model if clean_text(text) and "flux-2" in s.image_edit_model else s.image_gen_model
 
 
 def generate(description: str, shape: str = "wide", text: str | None = None) -> tuple[bytes, str]:
@@ -254,7 +289,7 @@ def generate(description: str, shape: str = "wide", text: str | None = None) -> 
     else:
         rule = NO_TEXT_GEN
     prompt = GENERATE_PROMPT.format(description=description, shape=words, text_rule=rule)[:2000]
-    model = s.image_edit_model if text and "flux-2" in s.image_edit_model else s.image_gen_model
+    model = gen_model(text)
     pool = _pool()
     failures: list[AccountUnusable] = []
 

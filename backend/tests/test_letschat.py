@@ -84,3 +84,73 @@ def test_models_merged_over_keys_and_grouped(api, monkeypatch):
         ("whisper-large-v3", "special", [0, 1]),
     ]
     letschat._MODEL_CACHE.clear()
+
+
+def test_free_gateways_can_be_picked_and_cloudflare_is_only_for_pictures(api, monkeypatch):
+    _fake_keys(monkeypatch, {"openrouter": 1})
+    monkeypatch.setitem(letschat.CALLS, "openrouter", lambda k, m, s, msgs, t: ("hi from openrouter", m))
+    monkeypatch.setattr(letschat, "_count_call", lambda *a: None)
+    r = api.post("/api/letschat", json={"messages": [{"role": "user", "content": "hi"}], "provider": "openrouter", "model": "x:free"})
+    assert r.status_code == 200, r.text
+    assert r.json()["reply"] == "hi from openrouter"
+
+    assert "cloudflare" not in letschat.ORDER and "cloudflare" not in letschat.CALLS
+    r = api.post("/api/letschat", json={"messages": [{"role": "user", "content": "hi"}], "provider": "cloudflare"})
+    assert r.status_code == 422
+
+
+def test_picture_mode_makes_a_cloudflare_picture(api, monkeypatch):
+    from app.services import image_edit
+
+    seen = {}
+
+    def fake_generate(description, shape="wide", text=None):
+        seen.update(description=description, shape=shape, text=text)
+        return b"\x89PNG fake", "image/png"  # not a real image: fit_shape leaves it as it is
+
+    monkeypatch.setattr(image_edit, "generate", fake_generate)
+    r = api.post("/api/letschat/picture", json={"description": "a yellow school bus", "shape": "square", "text": "Go"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["image"].startswith("data:image/png;base64,") and body["shape"] == "square" and body["bytes"] == 9
+    assert seen == {"description": "a yellow school bus", "shape": "square", "text": "Go"}
+
+
+def test_picture_errors_are_plain_and_bad_shapes_refused(api, monkeypatch):
+    from app.services import image_edit
+
+    def limit(*a, **kw):
+        raise image_edit.ImageEditError("The free daily AI image limit is used up. It resets at 00:00 UTC.")
+
+    monkeypatch.setattr(image_edit, "generate", limit)
+    monkeypatch.setattr(image_edit, "available", lambda: True)
+    r = api.post("/api/letschat/picture", json={"description": "a bus"})
+    assert r.status_code == 502 and "daily AI image limit" in r.json()["detail"]
+    assert api.post("/api/letschat/picture", json={"description": "a bus", "shape": "banner"}).status_code == 422
+
+    monkeypatch.setattr(image_edit, "available", lambda: False)
+    monkeypatch.setattr(image_edit, "pool_status", lambda: [])
+    assert api.get("/api/letschat/picture").json()["available"] is False
+
+
+def test_square_shape_is_a_square_picture():
+    from app.services import image_edit
+
+    assert image_edit.SHAPES["square"][1:] == ("1024", "1024")
+
+
+def test_fit_shape_crops_square_pictures_to_the_chosen_shape():
+    import io
+
+    from PIL import Image
+
+    from app.services import image_edit
+
+    buf = io.BytesIO()
+    Image.new("RGB", (1024, 1024), "red").save(buf, "PNG")
+    square = buf.getvalue()
+    wide, ctype = image_edit.fit_shape(square, "image/png", "wide")
+    assert Image.open(io.BytesIO(wide)).size == (1024, 576) and ctype == "image/jpeg"
+    tall, _ = image_edit.fit_shape(square, "image/png", "portrait")
+    assert Image.open(io.BytesIO(tall)).size == (768, 1024)
+    assert image_edit.fit_shape(square, "image/png", "square") == (square, "image/png")  # already square

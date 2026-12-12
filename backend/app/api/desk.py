@@ -128,6 +128,8 @@ def desk(day: date | None = None, stream: Stream = "p24", db: Session = Depends(
             "ai_images": image_edit.available(),
             "orgs": len(general_news.outlets()) if general else len(daily_desk.main_list(db)),
             "enabled": s.general_news_enabled if general else True,
+            # False: General News is read and written only when an editor presses Get news
+            "hourly": (s.general_news_enabled and s.general_auto) if general else True,
         },
         # General News: the outlets read, by state (DC / MD / VA / PA)
         "regions": [

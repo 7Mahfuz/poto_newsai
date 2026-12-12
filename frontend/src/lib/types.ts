@@ -367,7 +367,7 @@ export interface KeyUsage {
 export interface AppConfig {
   models: Record<string, string>
   keys: Record<string, boolean>
-  key_counts: { gemini_web?: number; gemini: number; groq: number; cloudflare?: number; apify?: number }
+  key_counts: { gemini_web?: number; gemini: number; groq: number; freemodel?: number; bynara?: number; tokenharbor?: number; openrouter?: number; cloudflare?: number; apify?: number }
   key_usage: Record<string, KeyUsage[]>
   pipeline: Record<string, number>
 }
@@ -947,7 +947,9 @@ export interface DeskDay {
     }
   } | null
   stream: NewsStream
-  auto: { max_per_run: number; lookback_hours: number; cron_minute: number; ai_images: boolean; orgs: number; enabled: boolean }
+  auto: { max_per_run: number; lookback_hours: number; cron_minute: number; ai_images: boolean; orgs: number; enabled: boolean
+    /** false: this stream is read and written only when an editor presses Get news (General News today). */
+    hourly: boolean }
   /** General News: the outlets read, by state. Empty for Potomac24. */
   regions: { key: Region; name: string; outlets: string[] }[]
 }

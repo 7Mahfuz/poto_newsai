@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUp, CircleAlert, Copy, LoaderCircle, MessageCircle, RefreshCw, RotateCcw, Settings2, Trash2 } from 'lucide-react'
+import { ArrowUp, CircleAlert, Copy, Download, ImagePlus, LoaderCircle, MessageCircle, RefreshCw, RotateCcw, Settings2, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import ReactMarkdown from 'react-markdown'
 import { toast } from 'sonner'
-import { Button, Field, Input, PageHeader, Select, Skeleton, Textarea } from '../components/ui'
+import { Button, Field, ImageTextOption, Input, PageHeader, Select, Skeleton, Textarea, imageTextMissing, imageTextToSend } from '../components/ui'
 import { ApiError, json, request } from '../lib/api'
 
-type ProviderId = 'auto' | 'gemini_web' | 'gemini' | 'groq' | 'cloudflare'
+type ProviderId = 'auto' | 'gemini_web' | 'gemini' | 'groq' | 'freemodel' | 'bynara' | 'tokenharbor' | 'openrouter'
 type ProviderOption = {
   id: Exclude<ProviderId, 'auto'>
   label: string
@@ -21,14 +21,25 @@ type ModelList = { models: { id: string; label: string; group: ModelGroup; keys:
 const GROUPS: { id: ModelGroup; label: string; note?: string }[] = [
   { id: 'chat', label: 'Chat models' },
   { id: 'unlisted', label: 'Not in the provider’s list, but still answer', note: 'The provider no longer lists this model, but it answered when tested. It may be retired soon.' },
-  { id: 'paid', label: 'Paid plan only', note: 'This model needs a paid Cloudflare plan: on a free account it answers with an error.' },
+  { id: 'paid', label: 'Paid plan only', note: 'This model needs credit (OpenRouter, NaraRouter or TokenHarbor): on an account without credit it answers with an error.' },
   { id: 'special', label: 'Special-purpose (speech, pictures, music, filters…)', note: 'This model is made for something other than text chat (speech, pictures, music, safety checks…). It may refuse or answer oddly here.' },
 ]
 type Attempt = { provider: string; key: string | null; error: string }
 type Reply = { reply: string; provider: string; provider_label: string; key: string; model: string; requested_model: string; ms: number; attempts: Attempt[] }
+type Mode = 'chat' | 'picture'
+type Shape = 'wide' | 'square' | 'portrait'
+const SHAPES: { id: Shape; label: string }[] = [
+  { id: 'wide', label: 'Wide 16:9 (story picture)' },
+  { id: 'square', label: 'Square 1:1 (social post)' },
+  { id: 'portrait', label: 'Tall 3:4 (cover)' },
+]
+type PictureAsk = { description: string; shape: Shape; text?: string }
+type Picture = { image: string; content_type: string; bytes: number; model: string; shape: Shape; ms: number }
+type PictureStatus = { available: boolean; accounts: number; resting: number; model: string }
 type Msg =
-  | { role: 'user'; content: string }
+  | { role: 'user'; content: string; picture?: PictureAsk }
   | { role: 'assistant'; content: string; meta: Reply }
+  | { role: 'picture'; content: string; pic: Picture }
   | { role: 'error'; content: string; attempts: Attempt[] }
 
 const chatApi = {
@@ -36,6 +47,8 @@ const chatApi = {
   models: (provider: string, refresh = false) => request<ModelList>(`/api/letschat/models?provider=${provider}${refresh ? '&refresh=true' : ''}`),
   send: (body: { messages: { role: 'user' | 'assistant'; content: string }[]; provider: ProviderId; key_index: number | null; model: string | null; system: string | null; temperature: number }) =>
     request<Reply>('/api/letschat', { method: 'POST', body: json(body) }),
+  pictureStatus: () => request<PictureStatus>('/api/letschat/picture'),
+  picture: (body: PictureAsk) => request<Picture>('/api/letschat/picture', { method: 'POST', body: json(body) }),
 }
 
 export function LetsChat() {
@@ -49,6 +62,11 @@ export function LetsChat() {
   const [showSettings, setShowSettings] = useState(false)
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [text, setText] = useState('')
+  // Picture mode: Cloudflare Workers AI makes a picture from the description (the only service used for pictures).
+  const [mode, setMode] = useState<Mode>('chat')
+  const [shape, setShape] = useState<Shape>('wide')
+  const [picText, setPicText] = useState<string | null>(null)
+  const picStatus = useQuery({ queryKey: ['letschat-picture'], queryFn: chatApi.pictureStatus, enabled: mode === 'picture' })
   const endRef = useRef<HTMLDivElement>(null)
 
   const current = useMemo(() => opts.data?.find((p) => p.id === provider), [opts.data, provider])
@@ -84,7 +102,10 @@ export function LetsChat() {
   const send = useMutation({
     mutationFn: (history: Msg[]) =>
       chatApi.send({
-        messages: history.filter((m) => m.role !== 'error').map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
+        // Pictures and their descriptions are not part of the text conversation.
+        messages: history
+          .filter((m) => (m.role === 'user' && !m.picture) || m.role === 'assistant')
+          .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
         provider,
         key_index: provider !== 'auto' && keyIndex !== 'any' ? Number(keyIndex) : null,
         model: provider !== 'auto' && model.trim() ? model.trim() : null,
@@ -98,12 +119,27 @@ export function LetsChat() {
     },
   })
 
+  const makePicture = useMutation({
+    mutationFn: (ask: PictureAsk) => chatApi.picture(ask),
+    onSuccess: (pic, ask) => setMsgs((m) => [...m, { role: 'picture', content: ask.description, pic }]),
+    onError: (e: Error) => setMsgs((m) => [...m, { role: 'error', content: e.message, attempts: [] }]),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['letschat-picture'] }),
+  })
+  const busy = send.isPending || makePicture.isPending
+
   const submit = (override?: Msg[]) => {
-    if (send.isPending) return
+    if (busy) return
     let history = override
     if (!history) {
       const t = text.trim()
       if (!t) return
+      if (mode === 'picture') {
+        const ask: PictureAsk = { description: t, shape, text: imageTextToSend(picText) }
+        setMsgs([...msgs, { role: 'user', content: t, picture: ask }])
+        setText('')
+        makePicture.mutate(ask)
+        return
+      }
       history = [...msgs, { role: 'user', content: t }]
       setText('')
     }
@@ -111,10 +147,16 @@ export function LetsChat() {
     send.mutate(history)
   }
 
-  // Ask the last question again (e.g. after switching provider or key).
+  // Ask the last question again (e.g. after switching provider or key), or make the last picture again.
   const retry = () => {
     const lastUser = msgs.map((m) => m.role).lastIndexOf('user')
-    if (lastUser >= 0) submit(msgs.slice(0, lastUser + 1))
+    if (lastUser < 0) return
+    const last = msgs[lastUser]
+    if (last.role === 'user' && last.picture) {
+      if (busy) return
+      setMsgs(msgs.slice(0, lastUser + 1))
+      makePicture.mutate(last.picture)
+    } else submit(msgs.slice(0, lastUser + 1))
   }
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -134,7 +176,26 @@ export function LetsChat() {
   }
 
   const target = provider === 'auto' ? 'every provider in turn' : `${current?.label ?? provider}${keyIndex !== 'any' ? ` · key #${Number(keyIndex) + 1}` : ''}`
-  const sendBlocked = !text.trim() ? 'Type a message first.' : send.isPending ? 'Wait for the answer first.' : provider !== 'auto' && current && !current.configured ? `${current.label} has no key in .env.` : undefined
+  const pic = picStatus.data
+  const allResting = Boolean(pic && pic.accounts > 0 && pic.resting >= pic.accounts)
+  const sendBlocked =
+    mode === 'picture'
+      ? busy
+        ? 'Wait for the current answer first.'
+        : pic && !pic.available
+          ? 'Pictures need a Cloudflare account. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (or CLOUDFLARE_ACCOUNTS) on the server.'
+          : allResting
+            ? 'Every Cloudflare account has used up today’s free picture limit. It resets at 00:00 UTC (7–8 pm Eastern).'
+            : text.trim().length < 3
+              ? 'Describe the picture first.'
+              : imageTextMissing(picText)
+      : !text.trim()
+        ? 'Type a message first.'
+        : busy
+          ? 'Wait for the answer first.'
+          : provider !== 'auto' && current && !current.configured
+            ? `${current.label} has no key in .env.`
+            : undefined
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -143,17 +204,42 @@ export function LetsChat() {
         title="Let's chat"
         actions={
           msgs.length > 0 && (
-            <Button size="sm" variant="ghost" icon={<Trash2 className="size-4" />} onClick={() => setMsgs([])} disabledReason={send.isPending ? 'Wait for the answer first.' : undefined} disabled={send.isPending}>
+            <Button size="sm" variant="ghost" icon={<Trash2 className="size-4" />} onClick={() => setMsgs([])} disabledReason={busy ? 'Wait for the answer first.' : undefined} disabled={busy}>
               New chat
             </Button>
           )
         }
       >
-        Talk to any AI key the app has, to check it answers. Nothing is saved: the chat goes when you leave or refresh the page.
+        Talk to any AI key the app has, to check it answers, or make a picture with Cloudflare. Nothing is saved: the chat and its pictures go when you leave or refresh the page (download a picture to keep it).
       </PageHeader>
 
       <div className="mb-4 rounded-2xl border border-line-soft bg-panel/40 p-3 sm:p-4">
-        {opts.isLoading ? (
+        <div role="radiogroup" aria-label="What to do" className="mb-3 flex gap-1">
+          {(
+            [
+              { id: 'chat', label: 'Chat', icon: <MessageCircle className="size-3.5" /> },
+              { id: 'picture', label: 'Picture (Cloudflare)', icon: <ImagePlus className="size-3.5" /> },
+            ] as const
+          ).map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              role="radio"
+              aria-checked={mode === o.id}
+              onClick={() => setMode(o.id)}
+              className={
+                'inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-[0.8125rem] transition-colors ' +
+                (mode === o.id ? 'border-accent/50 bg-accent/10 font-medium text-accent' : 'border-line text-muted hover:border-faint hover:text-ink')
+              }
+            >
+              {o.icon}
+              {o.label}
+            </button>
+          ))}
+        </div>
+        {mode === 'picture' ? (
+          <PictureSettings status={picStatus} shape={shape} setShape={setShape} picText={picText} setPicText={setPicText} disabled={busy} />
+        ) : opts.isLoading ? (
           <Skeleton className="h-10" />
         ) : opts.isError ? (
           <p className="text-sm text-danger">Couldn't load the AI providers: {(opts.error as Error).message}</p>
@@ -268,28 +354,47 @@ export function LetsChat() {
 
       <div className="flex h-[calc(100dvh-24rem)] min-h-[420px] flex-col rounded-2xl border border-line-soft bg-panel/40 p-3 sm:p-4">
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-1 pb-4">
-          {msgs.length === 0 && !send.isPending && (
+          {msgs.length === 0 && !busy && (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-muted">
-              <MessageCircle className="size-8 text-faint" />
-              <p className="text-sm">Ask anything. Replies show which provider, key and model answered, and how long it took.</p>
+              {mode === 'picture' ? <ImagePlus className="size-8 text-faint" /> : <MessageCircle className="size-8 text-faint" />}
+              <p className="text-sm">
+                {mode === 'picture'
+                  ? 'Describe the picture you want, e.g. “a yellow school bus on a quiet Silver Spring street in the morning”. No real people’s faces or logos.'
+                  : 'Ask anything. Replies show which provider, key and model answered, and how long it took.'}
+              </p>
             </div>
           )}
           {msgs.map((m, i) => (
             <MessageView key={i} m={m} onRetry={i === msgs.length - 1 && m.role === 'error' ? retry : undefined} />
           ))}
-          {send.isPending && (
+          {busy && (
             <div className="flex items-center gap-2 pl-1 text-sm text-muted">
               <LoaderCircle className="size-4 animate-spin text-accent" />
-              Asking {target}… (the Gemini web API can take 15–40 seconds)
+              {makePicture.isPending ? 'Making the picture with Cloudflare… (usually 5–60 seconds)' : `Asking ${target}… (the Gemini web API can take 15–40 seconds)`}
             </div>
           )}
           <div ref={endRef} />
         </div>
 
         <div className="flex items-end gap-2 border-t border-line-soft pt-3">
-          <Textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} placeholder="Message… (Enter to send, Shift+Enter for a new line)" className="min-h-[3rem] flex-1 resize-none" />
-          <Button variant="primary" icon={<ArrowUp className="size-4" />} onClick={() => submit()} disabled={Boolean(sendBlocked)} disabledReason={sendBlocked} loading={send.isPending}>
-            Send
+          <Textarea
+            rows={2}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={onKey}
+            maxLength={mode === 'picture' ? 1500 : undefined}
+            placeholder={mode === 'picture' ? 'Describe the picture… (Enter to make it)' : 'Message… (Enter to send, Shift+Enter for a new line)'}
+            className="min-h-[3rem] flex-1 resize-none"
+          />
+          <Button
+            variant="primary"
+            icon={mode === 'picture' ? <ImagePlus className="size-4" /> : <ArrowUp className="size-4" />}
+            onClick={() => submit()}
+            disabled={Boolean(sendBlocked)}
+            disabledReason={sendBlocked}
+            loading={busy}
+          >
+            {mode === 'picture' ? 'Make picture' : 'Send'}
           </Button>
         </div>
       </div>
@@ -297,13 +402,81 @@ export function LetsChat() {
   )
 }
 
+function PictureSettings({ status, shape, setShape, picText, setPicText, disabled }: {
+  status: { data?: PictureStatus; isLoading: boolean; isError: boolean; error: unknown }
+  shape: Shape
+  setShape: (s: Shape) => void
+  picText: string | null
+  setPicText: (v: string | null) => void
+  disabled: boolean
+}) {
+  const s = status.data
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,16rem)_1fr] sm:items-start">
+        <Field label="Shape">
+          <Select value={shape} onChange={(e) => setShape(e.target.value as Shape)} disabled={disabled}>
+            {SHAPES.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <div className="sm:pt-6">
+          <ImageTextOption value={picText} onChange={setPicText} disabled={disabled} />
+        </div>
+      </div>
+      <p className="text-xs text-muted">
+        {status.isLoading ? (
+          'Checking the Cloudflare accounts…'
+        ) : status.isError ? (
+          <span className="text-danger">Couldn't check the Cloudflare accounts: {(status.error as Error).message}</span>
+        ) : !s?.available ? (
+          <span className="text-danger">Pictures aren't set up: add a Cloudflare account (CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN, or CLOUDFLARE_ACCOUNTS) on the server.</span>
+        ) : (
+          <>
+            Cloudflare Workers AI · {s.accounts} account{s.accounts === 1 ? '' : 's'}
+            {s.resting > 0 ? ` (${s.resting} resting after today’s limit)` : ''} · model <span className="font-mono">{s.model}</span> · about 80 free
+            pictures a day per account, shared with the rest of the app.
+          </>
+        )}
+      </p>
+    </div>
+  )
+}
+
 function MessageView({ m, onRetry }: { m: Msg; onRetry?: () => void }) {
   if (m.role === 'user')
     return (
-      <div className="flex justify-end">
+      <div className="flex flex-col items-end gap-1">
+        {m.picture && (
+          <span className="inline-flex items-center gap-1 text-[0.6875rem] text-faint">
+            <ImagePlus className="size-3" /> Picture · {SHAPES.find((o) => o.id === m.picture?.shape)?.label}
+            {m.picture.text ? ` · text “${m.picture.text}”` : ''}
+          </span>
+        )}
         <div className="max-w-[85%] rounded-2xl rounded-br-md bg-accent/12 px-3.5 py-2 text-sm whitespace-pre-wrap text-ink">{m.content}</div>
       </div>
     )
+  if (m.role === 'picture') {
+    const ext = m.pic.content_type.split('/')[1]?.replace('jpeg', 'jpg') || 'png'
+    return (
+      <div className="max-w-full rounded-2xl rounded-bl-md border border-line-soft bg-panel px-4 py-3">
+        <img src={m.pic.image} alt={m.content} className="max-h-[28rem] w-auto max-w-full rounded-lg border border-line-soft" />
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[0.6875rem] text-faint">
+          <span>Cloudflare Workers AI</span>
+          <span>{m.pic.model}</span>
+          <span>{Math.round(m.pic.bytes / 1024)} KB</span>
+          <span>{(m.pic.ms / 1000).toFixed(1)} s</span>
+          <a href={m.pic.image} download={`ai-picture-${m.pic.shape}.${ext}`} className="inline-flex items-center gap-1 hover:text-ink">
+            <Download className="size-3" /> Download
+          </a>
+        </div>
+        <p className="mt-1.5 text-[0.6875rem] text-faint">AI-generated illustration: label it as such if you publish it, and check any lettering for misspellings.</p>
+      </div>
+    )
+  }
   if (m.role === 'error')
     return (
       <div className="rounded-2xl rounded-bl-md border border-danger/30 bg-danger/5 px-4 py-3 text-sm">
@@ -312,7 +485,7 @@ function MessageView({ m, onRetry }: { m: Msg; onRetry?: () => void }) {
         </p>
         <Attempts attempts={m.attempts} />
         {onRetry && (
-          <Button size="sm" className="mt-3" icon={<RotateCcw className="size-3.5" />} onClick={onRetry} tip="Ask the same question again — switch provider or key above first if you like.">
+          <Button size="sm" className="mt-3" icon={<RotateCcw className="size-3.5" />} onClick={onRetry} tip="Try the same request again — for a chat, switch provider or key above first if you like.">
             Try again
           </Button>
         )}

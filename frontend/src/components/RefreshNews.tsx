@@ -9,9 +9,10 @@ import type { DeskRefresh, NewsStream, RefreshMode } from '../lib/types'
 import { Button, Card } from './ui'
 
 /** What a refresh reads: the Potomac24 list, or the General News websites (DC, MD, VA, PA). */
-const SOURCE: Record<NewsStream, { what: string; desk: string; cap: number }> = {
-  p24: { what: 'the Potomac24 list', desk: 'Potomac24 Daily Desk', cap: 30 },
-  general: { what: 'the General News websites (DC, Maryland, Virginia, Pennsylvania)', desk: 'General Daily Desk', cap: 15 },
+const SOURCE: Record<NewsStream, { what: string; desk: string; cap: number; label: string; busy: string }> = {
+  p24: { what: 'the Potomac24 list', desk: 'Potomac24 Daily Desk', cap: 30, label: 'Refresh news', busy: 'Refreshing…' },
+  // General News is not read automatically: this button is the only way new stories come in.
+  general: { what: 'the General News websites (DC, Maryland, Virginia, Pennsylvania)', desk: 'General Daily Desk', cap: 15, label: 'Get news', busy: 'Getting news…' },
 }
 
 const modes = (stream: NewsStream): { key: RefreshMode; title: string; body: string }[] => [
@@ -44,11 +45,18 @@ export function RefreshNewsButton({ from, to, rangeText, stream = 'p24' }: { fro
         variant="primary"
         icon={<RefreshCw className={clsx('size-4', running && 'animate-spin')} />}
         disabled={running}
-        disabledReason="A refresh is running. Its drafts appear under Being written."
-        tip={{ title: 'Refresh news', description: `Read ${SOURCE[stream].what} again and write drafts for ${rangeText}: just the new ones, or a full rewrite.`, effect: 'ai' }}
+        disabledReason={`${stream === 'general' ? 'News is being fetched' : 'A refresh is running'}. Its drafts appear under Being written.`}
+        tip={{
+          title: SOURCE[stream].label,
+          description:
+            stream === 'general'
+              ? `General News isn't fetched automatically. Press this to read ${SOURCE[stream].what} now and write drafts for ${rangeText}: just the new ones, or a full rewrite.`
+              : `Read ${SOURCE[stream].what} again and write drafts for ${rangeText}: just the new ones, or a full rewrite.`,
+          effect: 'ai',
+        }}
         onClick={() => setOpen(true)}
       >
-        {running ? 'Refreshing…' : 'Refresh news'}
+        {running ? SOURCE[stream].busy : SOURCE[stream].label}
       </Button>
       {open && <RefreshDialog from={from} to={to} rangeText={rangeText} stream={stream} onClose={() => setOpen(false)} />}
     </>
@@ -89,7 +97,9 @@ function RefreshDialog({ from, to, rangeText, stream, onClose }: { from: string;
       <div className="p-6">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 id="refresh-title" className="display text-xl font-semibold leading-tight">Refresh news for {rangeText}</h2>
+            <h2 id="refresh-title" className="display text-xl font-semibold leading-tight">
+              {stream === 'general' ? 'Get news' : 'Refresh news'} for {rangeText}
+            </h2>
             <p className="mt-1 text-sm text-muted">
               News counts for a day by its publish date (Eastern time). Items with no date are left on the {SOURCE[stream].desk}.
             </p>
@@ -175,9 +185,10 @@ export function RefreshStatus({ stream = 'p24' }: { stream?: NewsStream }) {
       s.removed ? `${plural(s.removed, 'draft')} deleted` : null,
       `${plural(s.writing ?? 0, 'draft')} being written`,
       s.kept ? `${s.kept} already had a draft` : null,
-      s.left ? `${s.left} more left for the next refresh` : null,
+      s.left ? `${s.left} more left: press ${stream === 'general' ? 'Get news' : 'Refresh news'} again for them` : null,
     ].filter(Boolean)
-    text = `${data.mode === 'full' ? 'Full refresh' : 'Refresh'} of ${days} ${ago(data.finished_at!)}: ${parts.join(' · ')}.`
+    const what = data.mode === 'full' ? 'Full refresh of' : stream === 'general' ? 'Get news for' : 'Refresh of'
+    text = `${what} ${days} ${ago(data.finished_at!)}: ${parts.join(' · ')}.`
   }
   return (
     <Card className="mb-4 flex items-center gap-3 px-5 py-3 text-sm text-muted">

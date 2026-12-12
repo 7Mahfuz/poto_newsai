@@ -8,6 +8,7 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
+import { RefreshNewsButton, RefreshStatus } from '../components/RefreshNews'
 import { Tip } from '../components/Tooltip'
 import { Button, Card, Chip, Empty, Eyebrow, Input, PageHeader, SafeImg, Skeleton, StatusPill } from '../components/ui'
 import { api } from '../lib/api'
@@ -36,6 +37,12 @@ function dayLabel(d: string, today: string) {
   const diff = Math.round((parseDay(today).getTime() - parseDay(d).getTime()) / 86_400_000)
   if (diff === 1) return 'Yesterday'
   return parseDay(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+}
+
+/** "today", "yesterday" or "Mon, Dec 8": the words used in Get news' tip and dialog title. */
+const rangeText = (d: string, today: string) => {
+  const label = dayLabel(d, today)
+  return label === 'Today' || label === 'Yesterday' ? label.toLowerCase() : label
 }
 
 const when = (iso: string | null) =>
@@ -94,6 +101,8 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
   const notWritten = inSection.filter((i) => ['older', 'skipped', 'failed'].includes(i.status) || (i.status === 'drafted' && !i.article))
   const dismissed = inSection.filter((i) => i.status === 'dismissed')
   const running = d?.last_run?.status === 'running'
+  // General News isn't read by the hourly check: editors press Get news (the same button as on General News Review).
+  const manual = general && d?.auto.hourly === false
 
   return (
     <div>
@@ -101,6 +110,9 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
         eyebrow="Newsroom"
         title={meta.title}
         actions={
+          manual ? (
+            <RefreshNewsButton from={d.day} to={d.day} rangeText={rangeText(d.day, d.today)} stream="general" />
+          ) : (
           <Button
             variant="outline"
             icon={<RefreshCw className={clsx('size-4', running && 'animate-spin')} />}
@@ -112,9 +124,17 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
           >
             {running ? 'Checking…' : 'Check now'}
           </Button>
+          )
         }
       >
-        {general ? (
+        {manual ? (
+          <>
+            News from {plural(d.auto.orgs, 'regional news website')} in DC, Maryland, Virginia and Pennsylvania is not fetched
+            automatically. Press Get news to read them now and write drafts for the newest stories (up to 15 at a time), or press
+            Write draft on any story below. Drafts go to{' '}
+            <Link to={meta.reviewPath} className="text-accent hover:underline">{meta.review}</Link>.
+          </>
+        ) : general ? (
           <>
             Every hour, after the Potomac24 list, NewsAI reads {d ? plural(d.auto.orgs, 'regional news website') : 'the regional news websites'} in DC,
             Maryland, Virginia and Pennsylvania. It writes drafts for the newest stories (up to {d?.auto.max_per_run ?? 10} an hour, from the
@@ -130,7 +150,7 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
         )}
       </PageHeader>
 
-      {d && <RunStrip d={d} />}
+      {manual ? <RefreshStatus stream="general" /> : d && <RunStrip d={d} />}
 
       {/* General News: state pills */}
       {general && d && (
@@ -235,7 +255,9 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
         </Empty>
       ) : inSection.length === 0 ? (
         <Empty icon={<Sunrise className="size-6" />} title={`No ${SECTIONS.find((s) => s.key === section)!.label.toLowerCase()} ${d!.day === d!.today ? 'yet today' : 'that day'}`}>
-          {d!.day === d!.today
+          {manual
+            ? 'General News is not fetched automatically. Press Get news to read the regional news websites for this day.'
+            : d!.day === d!.today
             ? `The list is checked every hour at :${String(d!.auto.cron_minute).padStart(2, '0')}. New stories land here with a draft ready to review.`
             : 'Nothing in this section was found that day. Pick another day or section.'}
         </Empty>
@@ -249,7 +271,11 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
             </Group>
           )}
           {writing.length > 0 && (
-            <Group title="Being written" count={writing.length} help={`Up to ${d!.auto.max_per_run} drafts are written at each hourly check; the rest follow at the next one.`}>
+            <Group
+              title="Being written"
+              count={writing.length}
+              help={manual ? 'The AI is writing these now (about a minute each).' : `Up to ${d!.auto.max_per_run} drafts are written at each hourly check; the rest follow at the next one.`}
+            >
               <ul className="divide-y divide-line-soft rounded-2xl border border-line-soft bg-panel/80">
                 {writing.map((i) => <WaitingRow key={i.id} item={i} cronMinute={d!.auto.cron_minute} />)}
               </ul>
@@ -263,7 +289,7 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
             </Group>
           )}
           {notWritten.length > 0 && (
-            <NotWritten items={notWritten} lookback={d!.auto.lookback_hours} onChanged={refresh} />
+            <NotWritten items={notWritten} lookback={d!.auto.lookback_hours} manual={manual} onChanged={refresh} />
           )}
           {dismissed.length > 0 && (
             <div>
@@ -455,14 +481,18 @@ function WaitingRow({ item, cronMinute }: { item: DeskItem; cronMinute: number }
 
 const NOT_WRITTEN_SHOWN = 12
 
-function NotWritten({ items, lookback, onChanged }: { items: DeskItem[]; lookback: number; onChanged: () => void }) {
+function NotWritten({ items, lookback, manual, onChanged }: { items: DeskItem[]; lookback: number; manual: boolean; onChanged: () => void }) {
   const [all, setAll] = useState(false)
   const shown = all ? items : items.slice(0, NOT_WRITTEN_SHOWN)
   return (
     <Group
-      title="Not written automatically"
+      title={manual ? 'Not written yet' : 'Not written automatically'}
       count={items.length}
-      help={`Older stories (published more than ${lookback} hours before they were found, or with no date), and ones the AI couldn't write. Press Write draft for any you want.`}
+      help={
+        manual
+          ? "Stories found but not written yet, and ones the AI couldn't write. Press Write draft for any you want, or Get news to write the newest ones."
+          : `Older stories (published more than ${lookback} hours before they were found, or with no date), and ones the AI couldn't write. Press Write draft for any you want.`
+      }
     >
       <ul className="divide-y divide-line-soft rounded-2xl border border-line-soft bg-panel/80">
         {shown.map((i) => <ItemRow key={i.id} item={i} onChanged={onChanged} />)}

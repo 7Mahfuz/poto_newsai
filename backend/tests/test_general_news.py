@@ -22,7 +22,29 @@ def test_bundled_outlets_cover_the_four_states():
     assert len({o["id"] for o in orgs}) == len(orgs)
 
 
-def test_collect_general_keeps_the_state_and_a_shorter_lookback(db):
+def test_without_the_hourly_run_general_news_is_listed_not_queued(api, db, monkeypatch, sqlite_session_factory):
+    from app.services import pipeline
+
+    old = _queued(db, url="https://g.test/old", title="Queued by an earlier hourly run")
+    old.stream = "general"
+    db.commit()
+    stats = daily_desk.collect(db, {"items": [_general_item("https://wtop.test/9", "Fresh story", "general-wtop")]},
+                               NOW, stream="general", regions={"general-wtop": "DC"})
+    assert stats["queued"] == 0 and stats["older"] == 1  # waits for Get news / Write draft
+
+    monkeypatch.setattr(pipeline, "SessionLocal", sqlite_session_factory)
+    monkeypatch.setattr(daily_desk, "step_scan", lambda db, e: {})
+    monkeypatch.setattr(daily_desk, "step_write", lambda db, e, n, stream="p24": {})
+    pipeline.run_pipeline("cron")
+    db.expire_all()
+    assert db.get(DeskItem, old.id).status == "older"  # not left under "Being written"
+    assert api.get("/api/desk", params={"stream": "general"}).json()["auto"]["hourly"] is False
+
+
+def test_collect_general_keeps_the_state_and_a_shorter_lookback(db, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "general_auto", True)
     result = {"items": [
         _general_item("https://wtop.test/1", "Metro opens new station", "general-wtop", hours_ago=2),
         _general_item("https://mercury.test/1", "Assembly passes budget", "general-mercury", hours_ago=20),  # past 12 h
