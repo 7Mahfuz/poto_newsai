@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.models import DeskItem, GeneratedArticle, PipelineRun, as_utc
 from app.schemas import DraftJobOut
-from app.services import daily_desk, draft_jobs, image_edit, p24_categories, social_posts, story_type
+from app.services import daily_desk, draft_jobs, general_news, image_edit, p24_categories, social_posts, story_type
 
 router = APIRouter(prefix="/api/desk", tags=["desk"], dependencies=[Depends(require_admin)])
 
@@ -55,6 +55,8 @@ def _item(d: DeskItem, a: GeneratedArticle | None) -> dict:
         "org_name": d.org_name,
         "channel": d.channel,
         "section": d.section,
+        "stream": d.stream or "p24",
+        "region": d.region,
         # The badge: the draft's type once written, else the section's (or Pitch competition by its words).
         "story_type": a.story_type if a is not None else story_type.from_section(d.section, d.title, d.summary),
         "status": d.status,
@@ -75,20 +77,27 @@ def _item(d: DeskItem, a: GeneratedArticle | None) -> dict:
     }
 
 
+Stream = Literal["p24", "general"]
+
+
 @router.get("")
-def desk(day: date | None = None, db: Session = Depends(get_db)):
-    """One day's items (Eastern time; today by default), with the last two weeks' counts for the day picker."""
+def desk(day: date | None = None, stream: Stream = "p24", db: Session = Depends(get_db)):
+    """One day's items (Eastern time; today by default), with the last two weeks' counts for the day picker.
+    stream: p24 (Potomac24 Daily Desk) or general (General Daily Desk: regional news websites)."""
     s = get_settings()
+    general = stream == "general"
     today = daily_desk.eastern_day(daily_desk._now())
     day = day or today
     start, end = daily_desk.day_bounds(day)
-    rows = list(db.scalars(select(DeskItem).where(DeskItem.found_at >= start, DeskItem.found_at < end)))
+    rows = list(db.scalars(select(DeskItem).where(DeskItem.stream == stream, DeskItem.found_at >= start, DeskItem.found_at < end)))
     ids = [d.article_id for d in rows if d.article_id]
     arts = {a.id: a for a in db.scalars(select(GeneratedArticle).where(GeneratedArticle.id.in_(ids)))} if ids else {}
 
     since, _ = daily_desk.day_bounds(today - timedelta(days=HISTORY_DAYS - 1))
     history: dict[date, dict] = {}
-    for found_at, status in db.execute(select(DeskItem.found_at, DeskItem.status).where(DeskItem.found_at >= since)):
+    for found_at, status in db.execute(
+        select(DeskItem.found_at, DeskItem.status).where(DeskItem.stream == stream, DeskItem.found_at >= since)
+    ):
         h = history.setdefault(daily_desk.eastern_day(found_at), {"total": 0, "drafted": 0})
         if status not in ("duplicate", "dismissed"):
             h["total"] += 1
@@ -108,15 +117,23 @@ def desk(day: date | None = None, db: Session = Depends(get_db)):
         "last_run": None if last is None else {
             "id": last.id, "status": last.status, "current_step": last.current_step,
             "started_at": _iso(last.started_at), "finished_at": _iso(last.finished_at),
-            "stats": {k: last.stats.get(k) for k in ("scan", "write", "cards") if (last.stats or {}).get(k)},
+            "stats": {k: last.stats.get(k) for k in ("scan", "write", "cards", "general_scan", "general_write")
+                      if (last.stats or {}).get(k)},
         },
+        "stream": stream,
         "auto": {
-            "max_per_run": s.desk_max_drafts_per_run,
-            "lookback_hours": s.desk_lookback_hours,
+            "max_per_run": s.general_max_drafts_per_run if general else s.desk_max_drafts_per_run,
+            "lookback_hours": s.general_lookback_hours if general else s.desk_lookback_hours,
             "cron_minute": s.pipeline_cron_minute,
             "ai_images": image_edit.available(),
-            "orgs": len(daily_desk.main_list(db)),
+            "orgs": len(general_news.outlets()) if general else len(daily_desk.main_list(db)),
+            "enabled": s.general_news_enabled if general else True,
         },
+        # General News: the outlets read, by state (DC / MD / VA / PA)
+        "regions": [
+            {"key": k, "name": n, "outlets": [o["name"] for o in general_news.outlets() if o["region"] == k]}
+            for k, n in general_news.REGIONS.items()
+        ] if general else [],
     }
 
 
@@ -196,13 +213,14 @@ class RefreshIn(BaseModel):
     date_to: date
     # new: only news without a draft yet; full: also rewrite the days' drafts still waiting for review
     mode: Literal["new", "full"] = "new"
+    stream: Literal["p24", "general"] = "p24"  # general: the General News websites
 
 
-def _refresh_thread(date_from: date, date_to: date, mode: str, base_url: str) -> None:
+def _refresh_thread(date_from: date, date_to: date, mode: str, base_url: str, stream: str = "p24") -> None:
     from app.db import SessionLocal
 
     with SessionLocal() as db:
-        daily_desk.run_refresh(db, date_from, date_to, mode, base_url)
+        daily_desk.run_refresh(db, date_from, date_to, mode, base_url, stream=stream)
 
 
 @router.post("/refresh", status_code=202)
@@ -216,19 +234,20 @@ def start_refresh(body: RefreshIn, request: Request, db: Session = Depends(get_d
     if (date_to - date_from).days > 31:
         raise HTTPException(422, "Refresh at most a month at a time.")
     try:
-        state = daily_desk.begin_refresh(db, date_from, min(date_to, today), body.mode)
+        state = daily_desk.begin_refresh(db, date_from, min(date_to, today), body.mode, body.stream)
     except daily_desk.RefreshBusy as e:
         raise HTTPException(409, str(e)) from e
     threading.Thread(
-        target=_refresh_thread, args=(date_from, min(date_to, today), body.mode, _public_base(request)), daemon=True
+        target=_refresh_thread, args=(date_from, min(date_to, today), body.mode, _public_base(request), body.stream),
+        daemon=True,
     ).start()
     return state
 
 
 @router.get("/refresh")
-def refresh_status(db: Session = Depends(get_db)):
-    """The last refresh (null if none ran)."""
-    return daily_desk.refresh_state(db)
+def refresh_status(stream: Stream = "p24", db: Session = Depends(get_db)):
+    """The last refresh of that stream (null if none ran)."""
+    return daily_desk.refresh_state(db, stream)
 
 
 def _social_thread(base_url: str) -> None:

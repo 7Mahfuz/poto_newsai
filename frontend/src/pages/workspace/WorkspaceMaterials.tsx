@@ -9,6 +9,7 @@ import {
   Eye,
   FileSignature,
   History,
+  Hourglass,
   LoaderCircle,
   Pause,
   Play,
@@ -605,13 +606,13 @@ function DraftsCard({ w }: { w: Workspace }) {
       <ul className="space-y-2">
         {w.drafts.map((d) => (
           <li key={d.job_id} className="flex items-start gap-2 text-sm">
-            {d.status === 'done' ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" /> : d.status === 'failed' ? <CircleAlert className="mt-0.5 size-4 shrink-0 text-danger" /> : <LoaderCircle className="mt-0.5 size-4 shrink-0 animate-spin text-accent" />}
+            {d.status === 'done' ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" /> : d.status === 'failed' ? <CircleAlert className="mt-0.5 size-4 shrink-0 text-danger" /> : d.status === 'waiting' ? <Hourglass className="mt-0.5 size-4 shrink-0 text-accent" /> : <LoaderCircle className="mt-0.5 size-4 shrink-0 animate-spin text-accent" />}
             <div className="min-w-0 flex-1">
               {d.status === 'done' && d.article_id ? (
                 <Link to={`/review/${d.article_id}`} className="font-medium hover:text-accent">{d.headline}</Link>
               ) : (
                 <span className={clsx(d.status === 'failed' && 'text-danger')}>
-                  {d.status === 'failed' ? d.error : d.status === 'queued' ? 'Waiting its turn…' : d.step === 'writing' ? 'AI is writing…' : 'Reading the material…'}
+                  {d.status === 'failed' || d.status === 'waiting' ? d.error : d.status === 'queued' ? 'Waiting its turn…' : d.step === 'writing' ? 'AI is writing…' : 'Reading the material…'}
                 </span>
               )}
               <div className="font-mono text-[0.6875rem] text-faint">{ago(d.created_at)}{d.article_status ? ` · ${d.article_status === 'draft' ? 'in review' : d.article_status}` : ''}</div>

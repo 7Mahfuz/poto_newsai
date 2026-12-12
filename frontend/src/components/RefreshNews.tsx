@@ -5,33 +5,39 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '../lib/api'
 import { ago, plural } from '../lib/format'
-import type { DeskRefresh, RefreshMode } from '../lib/types'
+import type { DeskRefresh, NewsStream, RefreshMode } from '../lib/types'
 import { Button, Card } from './ui'
 
-const MODES: { key: RefreshMode; title: string; body: string }[] = [
+/** What a refresh reads: the Potomac24 list, or the General News websites (DC, MD, VA, PA). */
+const SOURCE: Record<NewsStream, { what: string; desk: string; cap: number }> = {
+  p24: { what: 'the Potomac24 list', desk: 'Potomac24 Daily Desk', cap: 30 },
+  general: { what: 'the General News websites (DC, Maryland, Virginia, Pennsylvania)', desk: 'General Daily Desk', cap: 15 },
+}
+
+const modes = (stream: NewsStream): { key: RefreshMode; title: string; body: string }[] => [
   {
     key: 'new',
     title: 'Just new ones',
-    body: 'Reads the Potomac24 list again and writes drafts only for news that has no draft yet. Existing drafts stay as they are. Cheapest.',
+    body: `Reads ${SOURCE[stream].what} again and writes drafts only for news that has no draft yet (up to ${SOURCE[stream].cap} at a time). Existing drafts stay as they are. Cheapest.`,
   },
   {
     key: 'full',
     title: 'Full refresh',
-    body: 'Reads the list again, deletes these days’ drafts that are still waiting for review, and writes every story again from scratch. Approved, published and rejected stories are kept. Uses the most AI.',
+    body: 'Reads the news again, deletes these days’ drafts that are still waiting for review, and writes every story again from scratch. Approved, published and rejected stories are kept. Uses the most AI.',
   },
 ]
 
-const useRefreshStatus = () =>
+const useRefreshStatus = (stream: NewsStream) =>
   useQuery({
-    queryKey: ['desk-refresh'],
-    queryFn: api.deskRefreshStatus,
+    queryKey: ['desk-refresh', stream],
+    queryFn: () => api.deskRefreshStatus(stream),
     refetchInterval: (q) => (q.state.data?.status === 'running' ? 3000 : false),
   })
 
 /** "Refresh news" for the chosen days, with the two choices. */
-export function RefreshNewsButton({ from, to, rangeText }: { from: string; to: string; rangeText: string }) {
+export function RefreshNewsButton({ from, to, rangeText, stream = 'p24' }: { from: string; to: string; rangeText: string; stream?: NewsStream }) {
   const [open, setOpen] = useState(false)
-  const running = useRefreshStatus().data?.status === 'running'
+  const running = useRefreshStatus(stream).data?.status === 'running'
   return (
     <>
       <Button
@@ -39,17 +45,17 @@ export function RefreshNewsButton({ from, to, rangeText }: { from: string; to: s
         icon={<RefreshCw className={clsx('size-4', running && 'animate-spin')} />}
         disabled={running}
         disabledReason="A refresh is running. Its drafts appear under Being written."
-        tip={{ title: 'Refresh news', description: `Read the Potomac24 list again and write drafts for ${rangeText}: just the new ones, or a full rewrite.`, effect: 'ai' }}
+        tip={{ title: 'Refresh news', description: `Read ${SOURCE[stream].what} again and write drafts for ${rangeText}: just the new ones, or a full rewrite.`, effect: 'ai' }}
         onClick={() => setOpen(true)}
       >
         {running ? 'Refreshing…' : 'Refresh news'}
       </Button>
-      {open && <RefreshDialog from={from} to={to} rangeText={rangeText} onClose={() => setOpen(false)} />}
+      {open && <RefreshDialog from={from} to={to} rangeText={rangeText} stream={stream} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
-function RefreshDialog({ from, to, rangeText, onClose }: { from: string; to: string; rangeText: string; onClose: () => void }) {
+function RefreshDialog({ from, to, rangeText, stream, onClose }: { from: string; to: string; rangeText: string; stream: NewsStream; onClose: () => void }) {
   const qc = useQueryClient()
   const ref = useRef<HTMLDialogElement>(null)
   const [mode, setMode] = useState<RefreshMode>('new')
@@ -58,9 +64,9 @@ function RefreshDialog({ from, to, rangeText, onClose }: { from: string; to: str
     if (d && !d.open) d.showModal()
   }, [])
   const start = useMutation({
-    mutationFn: () => api.deskRefresh({ date_from: from, date_to: to, mode }),
+    mutationFn: () => api.deskRefresh({ date_from: from, date_to: to, mode, stream }),
     onSuccess: (state) => {
-      qc.setQueryData(['desk-refresh'], state)
+      qc.setQueryData(['desk-refresh', stream], state)
       toast.success(mode === 'full' ? 'Full refresh started' : 'Looking for new stories', {
         description: 'Reading the list takes about a minute, then the drafts appear under Being written. You can keep working.',
       })
@@ -85,13 +91,13 @@ function RefreshDialog({ from, to, rangeText, onClose }: { from: string; to: str
           <div>
             <h2 id="refresh-title" className="display text-xl font-semibold leading-tight">Refresh news for {rangeText}</h2>
             <p className="mt-1 text-sm text-muted">
-              News counts for a day by its publish date (Eastern time). Items with no date are left on the Daily desk.
+              News counts for a day by its publish date (Eastern time). Items with no date are left on the {SOURCE[stream].desk}.
             </p>
           </div>
           <Button size="sm" variant="ghost" aria-label="Close" onClick={close} icon={<X className="size-4" />} tip={{ title: 'Close', description: 'Nothing is refreshed.', shortcut: 'Esc' }} />
         </div>
         <div className="mt-4 space-y-2" role="radiogroup" aria-label="How to refresh">
-          {MODES.map((m) => (
+          {modes(stream).map((m) => (
             <label
               key={m.key}
               className={clsx(
@@ -137,9 +143,9 @@ const dayText = (d: string) => {
 }
 
 /** Progress of the last refresh, shown above the queue. */
-export function RefreshStatus() {
+export function RefreshStatus({ stream = 'p24' }: { stream?: NewsStream }) {
   const qc = useQueryClient()
-  const { data } = useRefreshStatus()
+  const { data } = useRefreshStatus(stream)
   const [hidden, setHidden] = useState<string | null>(null)
   const prev = useRef<DeskRefresh['status'] | undefined>(undefined)
   const [now, setNow] = useState(() => Date.now())
@@ -161,7 +167,7 @@ export function RefreshStatus() {
   const s = data.stats
   let text: string
   if (data.status === 'running')
-    text = data.step === 'scan' ? `Refreshing ${days}: reading the Potomac24 list (about a minute)…` : `Refreshing ${days}: starting the drafts…`
+    text = data.step === 'scan' ? `Refreshing ${days}: reading ${stream === 'general' ? 'the General News websites' : 'the Potomac24 list'} (about a minute)…` : `Refreshing ${days}: starting the drafts…`
   else if (data.status === 'failed') text = `The refresh of ${days} failed: ${data.error ?? 'unknown error'}`
   else {
     const parts = [

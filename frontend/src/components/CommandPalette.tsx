@@ -9,8 +9,10 @@ import { CATEGORIES } from '../lib/categories'
 
 const PAGES = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/queue', label: 'Review queue', icon: Newspaper },
-  { to: '/desk', label: 'Daily desk', icon: Sunrise },
+  { to: '/queue', label: 'Potomac24 News Review', icon: Newspaper },
+  { to: '/desk', label: 'Potomac24 Daily Desk', icon: Sunrise },
+  { to: '/general', label: 'General News Review', icon: Newspaper },
+  { to: '/general/desk', label: 'General Daily Desk', icon: Sunrise },
   { to: '/stories', label: 'Stories', icon: Layers },
   { to: '/write', label: 'From transcript', icon: ScrollText },
   { to: '/record', label: 'Record & transcribe', icon: Mic },

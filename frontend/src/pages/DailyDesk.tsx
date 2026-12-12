@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
 import {
-  CalendarDays, Camera, ChevronDown, Clock, ExternalLink, EyeOff, FilePenLine, HandCoins, LoaderCircle, Newspaper, RefreshCw,
+  CalendarDays, Camera, ChevronDown, Clock, ExternalLink, EyeOff, FilePenLine, HandCoins, LoaderCircle, MapPin, Newspaper, RefreshCw,
   RotateCcw, Sparkles, Sunrise,
 } from 'lucide-react'
 import { useState } from 'react'
@@ -12,7 +12,7 @@ import { Tip } from '../components/Tooltip'
 import { Button, Card, Chip, Empty, Eyebrow, Input, PageHeader, SafeImg, Skeleton, StatusPill } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, host, plural } from '../lib/format'
-import type { DeskDay, DeskItem, DeskSection } from '../lib/types'
+import type { DeskDay, DeskItem, DeskSection, NewsStream, Region } from '../lib/types'
 import { SocialMark, SourceBadges, WebsiteMark } from '../components/SocialBadge'
 import { StoryTypeBadge } from '../components/StoryType'
 import { PLATFORM_LABEL } from '../lib/social'
@@ -41,15 +41,24 @@ function dayLabel(d: string, today: string) {
 const when = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null
 
-export function DailyDesk() {
+/** The two desks: the Potomac24 list, and the General News websites (DC, MD, VA, PA). */
+const DESK: Record<NewsStream, { title: string; source: string; review: string; reviewPath: string }> = {
+  p24: { title: 'Potomac24 Daily Desk', source: 'the Potomac24 list', review: 'Potomac24 News Review', reviewPath: '/queue' },
+  general: { title: 'General Daily Desk', source: 'the General News websites', review: 'General News Review', reviewPath: '/general' },
+}
+
+export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
   const qc = useQueryClient()
+  const general = stream === 'general'
+  const meta = DESK[stream]
   const [day, setDay] = useState<string | undefined>(undefined)
   const [section, setSection] = useState<DeskSection>('news')
+  const [region, setRegion] = useState<Region | ''>('')
   const [showDismissed, setShowDismissed] = useState(false)
 
   const desk = useQuery({
-    queryKey: ['desk', day ?? 'today'],
-    queryFn: () => api.desk(day),
+    queryKey: ['desk', stream, day ?? 'today'],
+    queryFn: () => api.desk(day, stream),
     // Faster while drafts are being written or the hourly check is running, so they show up without a reload.
     refetchInterval: (q) => {
       const d = q.state.data
@@ -62,14 +71,19 @@ export function DailyDesk() {
   const runNow = useMutation({
     mutationFn: api.runNow,
     onSuccess: (r) => {
-      toast.success('Checking the Potomac24 list now', { description: `${r.message} New drafts appear here as they are written.` })
+      toast.success(general ? 'Checking for news now' : 'Checking the Potomac24 list now', {
+        description: `${r.message} ${general ? 'The Potomac24 list goes first, then the General News websites.' : ''} New drafts appear here as they are written.`,
+      })
       setTimeout(refresh, 4000)
     },
     onError: (e: Error) => toast.error("The check didn't start", { description: e.message }),
   })
 
   const d = desk.data
-  const items = d?.items ?? []
+  const dayItems = d?.items ?? []
+  // General News: the state pills narrow everything below (sections, counts, groups).
+  const regionCount = (r: Region | '') => dayItems.filter((i) => (!r || i.region === r) && !QUIET.has(i.status)).length
+  const items = region ? dayItems.filter((i) => i.region === region) : dayItems
   const inSection = items.filter((i) => i.section === section)
   const counts = Object.fromEntries(SECTIONS.map((s) => [s.key, items.filter((i) => i.section === s.key && !QUIET.has(i.status)).length])) as Record<DeskSection, number>
   const readyCount = (s: DeskSection) => items.filter((i) => i.section === s && i.status === 'drafted' && i.article?.status === 'draft').length
@@ -85,7 +99,7 @@ export function DailyDesk() {
     <div>
       <PageHeader
         eyebrow="Newsroom"
-        title="Daily desk"
+        title={meta.title}
         actions={
           <Button
             variant="outline"
@@ -94,18 +108,61 @@ export function DailyDesk() {
             disabled={running}
             disabledReason={running ? 'A check is running right now. New drafts appear here as they are written.' : undefined}
             onClick={() => runNow.mutate()}
-            tip={{ title: 'Check the list now', description: "Don't wait for the hourly check: read the Potomac24 list now and write drafts for what's new." }}
+            tip={{ title: general ? 'Check for news now' : 'Check the list now', description: general ? "Don't wait for the hourly check: read the Potomac24 list and then the General News websites now, and write drafts for what's new." : "Don't wait for the hourly check: read the Potomac24 list now and write drafts for what's new." }}
           >
             {running ? 'Checking…' : 'Check now'}
           </Button>
         }
       >
-        Every hour NewsAI reads the {d ? plural(d.auto.orgs, 'organization') : 'organizations'} on the Potomac24 list. For each new story it writes a
-        draft, files it under potomac24.com categories and adds {d?.auto.ai_images === false ? 'the source’s photo' : 'an AI picture next to the source’s photo'}.
-        Choose a section, open a draft and review it.
+        {general ? (
+          <>
+            Every hour, after the Potomac24 list, NewsAI reads {d ? plural(d.auto.orgs, 'regional news website') : 'the regional news websites'} in DC,
+            Maryland, Virginia and Pennsylvania. It writes drafts for the newest stories (up to {d?.auto.max_per_run ?? 10} an hour, from the
+            last {d?.auto.lookback_hours ?? 12} hours, so Potomac24 drafts always go first). The rest stay here with Write draft. Drafts go to{' '}
+            <Link to={meta.reviewPath} className="text-accent hover:underline">{meta.review}</Link>.
+          </>
+        ) : (
+          <>
+            Every hour NewsAI reads the {d ? plural(d.auto.orgs, 'organization') : 'organizations'} on the Potomac24 list. For each new story it writes a
+            draft, files it under potomac24.com categories and adds {d?.auto.ai_images === false ? 'the source’s photo' : 'an AI picture next to the source’s photo'}.
+            Choose a section, open a draft and review it.
+          </>
+        )}
       </PageHeader>
 
       {d && <RunStrip d={d} />}
+
+      {/* General News: state pills */}
+      {general && d && (
+        <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter by state">
+          {[{ key: '' as const, name: 'All states', outlets: [] as string[] }, ...d.regions].map((r) => {
+            const n = regionCount(r.key)
+            return (
+              <Tip
+                key={r.key || 'all'}
+                tip={{
+                  title: r.name,
+                  description: r.key ? `${plural(n, 'story', 'stories')} from ${r.name} news websites this day. Outlets read: ${r.outlets.join(', ') || 'none'}.` : `Stories from all four states (${n}).`,
+                }}
+              >
+                <button
+                  onClick={() => setRegion(r.key)}
+                  aria-pressed={region === r.key}
+                  className={clsx(
+                    'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.8125rem] transition-colors',
+                    region === r.key ? 'border-accent bg-accent text-on-accent' : 'border-line bg-panel text-muted hover:border-faint hover:text-ink',
+                    region !== r.key && n === 0 && 'opacity-55',
+                  )}
+                >
+                  <MapPin className="size-3.5" />
+                  {r.name}
+                  <span className={clsx('font-mono text-[0.6875rem]', region === r.key ? 'opacity-80' : 'text-faint')}>{n}</span>
+                </button>
+              </Tip>
+            )
+          })}
+        </div>
+      )}
 
       {/* Day picker */}
       {d && (
@@ -163,7 +220,9 @@ export function DailyDesk() {
             </button>
           ))}
         </div>
-        <p className="mt-2 text-xs text-faint">{SECTIONS.find((s) => s.key === section)!.help}</p>
+        <p className="mt-2 text-xs text-faint">
+          {general ? SECTIONS.find((s) => s.key === section)!.help.replace('from the organizations on the list', 'from regional news websites') : SECTIONS.find((s) => s.key === section)!.help}
+        </p>
       </div>
 
       {desk.isPending ? (
@@ -225,14 +284,36 @@ export function DailyDesk() {
   )
 }
 
+const STEP_TEXT: Record<string, string> = {
+  write: 'writing Potomac24 drafts',
+  cards: 'writing stories from Funding / Pitch / Events cards',
+  general_scan: 'reading the General News websites',
+  general_write: 'writing General News drafts',
+}
+
 function RunStrip({ d }: { d: DeskDay }) {
   const r = d.last_run
+  const general = d.stream === 'general'
   const minute = `:${String(d.auto.cron_minute).padStart(2, '0')}`
   let text: ReactNode
-  if (!r) text = <>No check has run yet. The list is checked every hour at {minute}, or press Check now.</>
+  if (!r) text = <>No check has run yet. The news is checked every hour at {minute}, or press Check now.</>
   else if (r.status === 'running')
-    text = <>Checking the list now ({r.current_step === 'write' ? 'writing drafts' : r.current_step === 'cards' ? 'writing stories from Funding / Pitch / Events cards' : 'reading the organizations’ feeds'})… started {ago(r.started_at)}.</>
-  else {
+    text = <>Checking now ({STEP_TEXT[r.current_step ?? ''] ?? 'reading the Potomac24 list'})… started {ago(r.started_at)}.</>
+  else if (general) {
+    const scan = r.stats.general_scan
+    const write = r.stats.general_write
+    text = (
+      <>
+        Last check {ago(r.finished_at ?? r.started_at)}
+        {scan && <> · {plural(Number(scan.new ?? 0), 'new story', 'new stories')} from {plural(Number(scan.orgs ?? 0), 'website')}</>}
+        {write && <> · {plural(Number(write.written ?? 0), 'draft')} written</>}
+        {write?.ai_busy === true && <> · the AI was busy, so the rest wait for the next check</>}
+        {!!write?.waiting && <> · {String(write.waiting)} waiting</>}
+        {!scan && <> · General News wasn't read in that check</>}
+        {' '}· next check at {minute}
+      </>
+    )
+  } else {
     const scan = r.stats.scan
     const write = r.stats.write
     text = (
@@ -320,7 +401,7 @@ function DraftCard({ item, onChanged }: { item: DeskItem; onChanged: () => void 
       </Link>
       <div className="flex flex-1 flex-col p-4">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <Eyebrow className="truncate">{item.org_name}</Eyebrow>
+          <Eyebrow className="truncate">{item.org_name}{item.region ? ` · ${item.region}` : ''}</Eyebrow>
           <StatusPill status={a.status} />
         </div>
         <Link to={`/review/${a.id}`} className="display text-lg font-semibold leading-snug hover:text-accent">

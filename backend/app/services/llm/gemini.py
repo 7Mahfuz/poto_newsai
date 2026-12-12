@@ -32,7 +32,11 @@ class GeminiProvider:
             from google.genai import types
 
             # v1 rejects system_instruction ("Developer instruction is not enabled for api version v1").
-            self._clients[slot.index] = genai.Client(api_key=slot.key, http_options=types.HttpOptions(api_version="v1beta"))
+            self._clients[slot.index] = genai.Client(
+                api_key=slot.key,
+                # timeout is in milliseconds
+                http_options=types.HttpOptions(api_version="v1beta", timeout=int(self.settings.gemini_timeout * 1000)),
+            )
         return self._clients[slot.index]
 
     def complete(self, system: str, user: str, *, model_tier: str, json_mode: bool, temperature: float) -> str:

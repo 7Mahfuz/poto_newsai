@@ -8,6 +8,7 @@ import type {
   DraftJob,
   DiscoverResult,
   DeskDay,
+  NewsStream,
   DeskRefresh,
   RefreshMode,
   SocialPlatform,
@@ -224,7 +225,7 @@ export const api = {
     request<Recording>(`/api/recordings/${id}`, { method: 'PATCH', body: json(body) }),
   deleteRecording: (id: number) => request<void>(`/api/recordings/${id}`, { method: 'DELETE' }),
 
-  articles: (params: { status?: string; q?: string; category?: string; story_type?: string; date_from?: string; date_to?: string; hide?: string[]; page?: number; size?: number }) =>
+  articles: (params: { status?: string; q?: string; category?: string; story_type?: string; date_from?: string; date_to?: string; hide?: string[]; page?: number; size?: number; stream?: NewsStream; region?: string; sort?: 'source' | 'written' }) =>
     request<ArticleList>(`/api/articles${qs(params)}`),
   article: (id: number) => request<ArticleDetail>(`/api/articles/${id}`),
   findLinks: (id: number) => request<ArticleDetail>(`/api/articles/${id}/links`, { method: 'POST' }),
@@ -253,15 +254,15 @@ export const api = {
   useUploadedImage: (id: number, upload_id: string, credit?: string) =>
     request<ArticleDetail>(`/api/articles/${id}/images/upload`, { method: 'POST', body: json({ upload_id, credit: credit || null }) }),
 
-  desk: (day?: string) => request<DeskDay>(`/api/desk${qs({ day })}`),
+  desk: (day?: string, stream: NewsStream = 'p24') => request<DeskDay>(`/api/desk${qs({ day, stream })}`),
   updateDeskItem: (id: number, body: { section?: DeskSection; action?: 'dismiss' | 'restore' }) =>
     request<DeskItem>(`/api/desk/items/${id}`, { method: 'PATCH', body: json(body) }),
   writeDeskItem: (id: number) => request<DraftJob>(`/api/desk/items/${id}/write`, { method: 'POST' }),
   p24Categories: () => request<{ categories: P24Category[]; origin: 'site' | 'saved' | 'snapshot' }>('/api/desk/categories'),
   /** Read the list again and write drafts for the chosen days (runs in the background). */
-  deskRefresh: (body: { date_from: string; date_to: string; mode: RefreshMode }) =>
+  deskRefresh: (body: { date_from: string; date_to: string; mode: RefreshMode; stream?: NewsStream }) =>
     request<DeskRefresh>('/api/desk/refresh', { method: 'POST', body: json(body) }),
-  deskRefreshStatus: () => request<DeskRefresh | null>('/api/desk/refresh'),
+  deskRefreshStatus: (stream: NewsStream = 'p24') => request<DeskRefresh | null>(`/api/desk/refresh${qs({ stream })}`),
   socialPosts: (platforms: SocialPlatform[], date_from?: string, date_to?: string) =>
     request<SocialRun>('/api/desk/social', { method: 'POST', body: json({ platforms, date_from, date_to }) }),
   socialStatus: () => request<SocialStatus>('/api/desk/social'),

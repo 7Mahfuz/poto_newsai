@@ -168,7 +168,7 @@ function WorkspaceView({ id }: { id: number }) {
   const q = useQuery({
     queryKey: ['workspace', id],
     queryFn: () => api.get(id),
-    refetchInterval: (query) => (query.state.data?.drafts.some((d) => d.status === 'queued' || d.status === 'running') ? 3000 : false),
+    refetchInterval: (query) => (query.state.data?.drafts.some((d) => d.status === 'queued' || d.status === 'running') ? 3000 : query.state.data?.drafts.some((d) => d.status === 'waiting') ? 30_000 : false),
   })
   const touched = () => qc.invalidateQueries({ queryKey: ['workspaces'] })
 
@@ -228,7 +228,7 @@ function WorkspaceView({ id }: { id: number }) {
             disabled={uploading}
             disabledReason="A recording is still being transcribed here. Stop it first."
             onClick={async () => {
-              if (await confirm({ title: `Delete “${w.title}”?`, body: 'The conversation, its materials and transcripts are deleted. Drafts already in the Review queue stay there.', confirmLabel: 'Delete workspace', tone: 'danger', alternative: w.archived ? undefined : { label: 'Archive instead', onSelect: () => update.mutate({ archived: true }) } }))
+              if (await confirm({ title: `Delete “${w.title}”?`, body: 'The conversation, its materials and transcripts are deleted. Drafts already in the Potomac24 News Review stay there.', confirmLabel: 'Delete workspace', tone: 'danger', alternative: w.archived ? undefined : { label: 'Archive instead', onSelect: () => update.mutate({ archived: true }) } }))
                 remove.mutate()
             }}
           >

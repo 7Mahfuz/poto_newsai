@@ -82,7 +82,8 @@ export interface WorkspaceMessage {
 
 export interface WorkspaceDraft {
   job_id: number
-  status: 'queued' | 'running' | 'done' | 'failed'
+  /** waiting = the AI was rate-limited; it starts again by itself. */
+  status: 'queued' | 'running' | 'waiting' | 'done' | 'failed'
   step: 'reading' | 'writing' | null
   error: string | null
   article_id: number | null

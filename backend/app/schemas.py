@@ -233,6 +233,8 @@ class ArticleCard(ORM):
     # Newest publish time among the sources (None when no source gave one); created_at is when we drafted it.
     source_published_at: datetime | None = None
     story_type: str = "news"  # news | event | funding | pitch: the badge
+    stream: str = "p24"  # p24 | general
+    region: str | None = None  # general news: DC | MD | VA | PA
     # How to apply / register, from the sources: [{"url", "text", "kind"}]
     apply_links: list[dict] = []
     link_count: int = 0  # source pages plus the links found in them
@@ -244,6 +246,8 @@ class ArticleCard(ORM):
 class ArticleDetail(ORM):
     id: int
     cluster_id: int | None
+    stream: str = "p24"  # p24 | general: which review page it belongs to
+    region: str | None = None
     headline: str
     slug: str
     dek: str | None
@@ -391,8 +395,10 @@ class SkippedPick(BaseModel):
 class DraftJobOut(ORM):
     id: int
     title: str
-    status: str  # queued | running | done | failed
+    status: str  # queued | running | waiting (AI rate-limited; starts again by itself) | done | failed
     step: str | None  # reading | writing
+    retry_at: datetime | None = None  # waiting: starts again after this (once the other stories are done)
+    ai_waits: int = 0
     article_id: int | None
     headline: str | None
     used: int
@@ -404,7 +410,7 @@ class DraftJobOut(ORM):
     started_at: datetime | None
     finished_at: datetime | None
 
-    @field_validator("created_at", "started_at", "finished_at")
+    @field_validator("created_at", "started_at", "finished_at", "retry_at")
     @classmethod
     def _utc(cls, v: datetime | None) -> datetime | None:
         # SQLite hands back naive datetimes; without an offset the browser would read them as local time.

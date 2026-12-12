@@ -11,7 +11,7 @@ import { deadlineLabel, eventWhen } from '../lib/opportunities'
 import type { Opportunity, Tone } from '../lib/types'
 
 /** Write a news draft from Live cards: one card makes a story about it, several make one roundup.
- *  It is written in the background and lands in the Review queue. */
+ *  It is written in the background and lands in the Potomac24 News Review. */
 export function OpportunityStoryDialog({
   cards,
   today,
@@ -38,7 +38,7 @@ export function OpportunityStoryDialog({
     mutationFn: () => api.writeOpportunityStory({ ids: cards.map((o) => o.id), tone, note: note.trim() || undefined }),
     onSuccess: () => {
       toast.success('Writing started. Carry on with anything else.', {
-        description: "It takes about a minute. You'll get a message when the draft is in the Review queue.",
+        description: "It takes about a minute. You'll get a message when the draft is in the Potomac24 News Review.",
         action: { label: 'See progress', onClick: () => navigate('/queue') },
         duration: 8000,
       })
@@ -88,7 +88,7 @@ export function OpportunityStoryDialog({
                 : roundup
                   ? 'The AI writes one story with a short section for each, soonest deadline first, each ending with how to apply.'
                   : 'The AI writes a short news story: what is on offer, for whom, the deadline and how to apply.'}{' '}
-              It uses only the details on the {roundup ? 'cards' : 'card'}, so check them first. The draft goes to the Review queue;
+              It uses only the details on the {roundup ? 'cards' : 'card'}, so check them first. The draft goes to the Potomac24 News Review;
               nothing is published until you approve it.
             </p>
           </div>
@@ -173,7 +173,7 @@ export function OpportunityStoryDialog({
             variant="primary"
             loading={write.isPending}
             icon={<Sparkles className="size-4" />}
-            tip={{ title: 'Write and send to Review', description: 'Writes the draft in the background (about a minute) and puts it in the Review queue.', effect: 'ai' }}
+            tip={{ title: 'Write and send to Review', description: 'Writes the draft in the background (about a minute) and puts it in the Potomac24 News Review.', effect: 'ai' }}
             onClick={() => write.mutate()}
           >
             {write.isPending ? 'Starting…' : roundup ? 'Write roundup' : 'Write story'}

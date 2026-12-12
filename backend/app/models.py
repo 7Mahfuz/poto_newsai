@@ -137,6 +137,9 @@ class GeneratedArticle(Base):
     p24_categories: Mapped[list | None] = mapped_column(JSON)
     # What the story is about: news | event | funding | pitch (badge on the Review queue; services/story_type.py)
     story_type: Mapped[str] = mapped_column(String(20), default="news", index=True)
+    # p24 (Potomac24 News Review) | general (General News Review: regional news websites)
+    stream: Mapped[str] = mapped_column(String(20), default="p24", server_default="p24", index=True)
+    region: Mapped[str | None] = mapped_column(String(10), index=True)  # general news: DC | MD | VA | PA
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -205,9 +208,11 @@ class DraftJob(Base):
     __tablename__ = "draft_jobs"
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(800))  # first picked headline, shown in the list
-    # queued | running | done | failed
+    # queued | running | waiting (the AI was rate-limited; starts again by itself) | done | failed
     status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
     step: Mapped[str | None] = mapped_column(String(20))  # reading | writing (while running)
+    retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # waiting: not before this
+    ai_waits: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # times it had to wait for the AI
     request: Mapped[dict] = mapped_column(JSON)  # {"items": [...], "tone": str, "note": str | None}
     article_id: Mapped[int | None] = mapped_column(ForeignKey("generated_articles.id", ondelete="SET NULL"))
     # Set when the story is written from an editorial workspace, so the workspace can list its drafts.
@@ -391,6 +396,9 @@ class DeskItem(Base):
     feed_url: Mapped[str | None] = mapped_column(String(1500))
     channel: Mapped[str | None] = mapped_column(String(30))  # news | mentions | events | youtube ...
     section: Mapped[str] = mapped_column(String(20), index=True)  # news | events | funding
+    # p24 (the Potomac24 list) | general (regional news websites, services/general_news.py)
+    stream: Mapped[str] = mapped_column(String(20), default="p24", server_default="p24", index=True)
+    region: Mapped[str | None] = mapped_column(String(10), index=True)  # general news: DC | MD | VA | PA
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     event_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     image_url: Mapped[str | None] = mapped_column(String(1500))

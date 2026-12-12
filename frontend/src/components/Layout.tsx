@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { BookOpenText, CalendarDays, HandCoins, Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, MessagesSquare, Mic, Network, Newspaper, Radar, Radio, Rss, ScrollText, Search, Settings, Sunrise, Trophy, X } from 'lucide-react'
+import { BookOpenText, CalendarDays, Globe2, HandCoins, MapPinned, Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, MessagesSquare, Mic, Network, Newspaper, Radar, Radio, Rss, ScrollText, Search, Settings, Sunrise, Trophy, X } from 'lucide-react'
 import { Fragment, Suspense, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
-import { isActive, useDraftJobs } from '../lib/draftJobs'
+import { isWriting, useDraftJobs } from '../lib/draftJobs'
 import { useRecorder } from '../lib/recorder'
 import { BrandLogo } from './BrandLogo'
 import { CommandPalette } from './CommandPalette'
@@ -16,8 +16,10 @@ import { Tip } from './Tooltip'
 
 const NAV: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true, desc: 'Editorial overview, pipeline status, and 24-hour intake.' },
-  { to: '/queue', label: 'Review queue', icon: Newspaper, badge: 'draft' as const, desc: 'AI-written drafts waiting for your review and sign-off.' },
-  { to: '/desk', label: 'Daily desk', icon: Sunrise, desc: 'Every hour: new stories from the Potomac24 list, written by the AI with pictures and categories, by section (News, Events, Funding) and day.' },
+  { to: '/queue', label: 'Potomac24 News Review', icon: Newspaper, badge: 'draft' as const, desc: 'AI-written drafts from the Potomac24 list waiting for your review and sign-off.' },
+  { to: '/desk', label: 'Potomac24 Daily Desk', icon: Sunrise, desc: 'Every hour: new stories from the Potomac24 list, written by the AI with pictures and categories, by section (News, Events, Funding) and day.' },
+  { to: '/general', label: 'General News Review', icon: Globe2, end: true, badge: 'general' as const, desc: 'AI-written drafts from regional news websites in DC, Maryland, Virginia and Pennsylvania. Filter by state.' },
+  { to: '/general/desk', label: 'General Daily Desk', icon: MapPinned, desc: 'Every hour, after the Potomac24 list: new stories from 40 regional news websites (DC, MD, VA, PA). Up to 10 drafts an hour; the rest wait with Write draft.' },
   { to: '/stories', label: 'Stories', icon: Layers, desc: 'Multi-outlet story clusters and cross-source composition.' },
   { to: '/write', label: 'From transcript', icon: ScrollText, desc: 'Turn meeting transcripts and photos into a ready-to-review draft.' },
   { to: '/record', label: 'Record & transcribe', icon: Mic, live: true, desc: 'Record or upload audio, get a clean transcript, polish it with AI and save it.' },
@@ -40,7 +42,8 @@ type NavItem = {
   icon: typeof Settings
   desc: string
   end?: boolean
-  badge?: 'draft'
+  /** draft: Potomac24 drafts waiting (+ stories being written); general: General News drafts waiting */
+  badge?: 'draft' | 'general'
   live?: boolean
   /** Menu group; items without one belong to the newsroom group at the top. */
   section?: 'intel' | 'community' | 'publish' | 'setup'
@@ -52,9 +55,14 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
   const [palette, setPalette] = useState(false)
   const [mobileNav, setMobileNav] = useState(false)
   const location = useLocation()
-  const counts = useQuery({ queryKey: ['article-counts'], queryFn: () => api.articles({ size: 1 }), refetchInterval: 30_000 })
-  const drafts = counts.data?.counts.draft ?? 0
-  const writing = (useDraftJobs().data ?? []).filter(isActive).length
+  const counts = useQuery({ queryKey: ['article-counts', 'p24'], queryFn: () => api.articles({ size: 1, stream: 'p24' }), refetchInterval: 30_000 })
+  const generalCounts = useQuery({ queryKey: ['article-counts', 'general'], queryFn: () => api.articles({ size: 1, stream: 'general' }), refetchInterval: 30_000 })
+  const allWriting = (useDraftJobs().data ?? []).filter(isWriting).length
+  // Each review page's badge: its own drafts waiting; stories being written show on the Potomac24 one.
+  const badgeCounts = (item: NavItem) =>
+    item.badge === 'general'
+      ? { drafts: generalCounts.data?.counts.draft ?? 0, writing: 0 }
+      : { drafts: counts.data?.counts.draft ?? 0, writing: allWriting }
   const recorder = useRecorder()
   const micLive = recorder.status === 'recording' || recorder.status === 'paused'
   const micBusy = recorder.parts.some((p) => p.status === 'waiting' || p.status === 'transcribing')
@@ -62,7 +70,9 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
   const navTipDesc = (item: NavItem) => {
     if (item.live && micLive) return `${item.desc} (${recorder.status === 'paused' ? 'recording paused' : 'recording now'})`
     if (item.live && micBusy) return `${item.desc} (transcribing the recording)`
-    if (!item.badge || (writing === 0 && drafts === 0)) return item.desc
+    if (!item.badge) return item.desc
+    const { drafts, writing } = badgeCounts(item)
+    if (writing === 0 && drafts === 0) return item.desc
     const parts: string[] = []
     if (drafts > 0) parts.push(`${drafts} waiting for review`)
     if (writing > 0) parts.push(`${writing} being written`)
@@ -92,7 +102,9 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
               )
             }
           >
-            {({ isActive }) => (
+            {({ isActive }) => {
+              const { drafts, writing } = item.badge ? badgeCounts(item) : { drafts: 0, writing: 0 }
+              return (
               <>
                 {isActive && <span className="absolute inset-y-2 -left-3 w-[3px] rounded-r bg-accent" />}
                 <item.icon className={clsx('size-[18px]', isActive ? 'text-accent' : 'text-faint group-hover:text-muted')} />
@@ -117,7 +129,8 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
                   </span>
                 )}
               </>
-            )}
+              )
+            }}
           </NavLink>
         </Tip>
         </Fragment>

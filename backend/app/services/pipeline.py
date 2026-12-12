@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import PipelineRun, RawArticle, Source, StoryCluster, as_utc
+from app.models import DeskItem, PipelineRun, RawArticle, Source, StoryCluster, as_utc
 from app.services import daily_desk, opportunity_story, pubdate
 from app.services.cluster import cluster_new_articles, mark_ready_clusters
 from app.services.extract import content_hash, fetch_and_extract
@@ -30,8 +30,10 @@ from app.services.writer import generate_for_cluster
 
 log = logging.getLogger(__name__)
 DESK_STEPS = ["scan", "write", "cards"]  # cards: stories from approved Funding / Pitch / Events cards
+# General News (regional news websites, DC / MD / VA / PA): after the Potomac24 list, capped per run.
+GENERAL_STEPS = ["general_scan", "general_write"]
 FREE_SOURCE_STEPS = ["fetch", "extract", "cluster", "generate"]
-STEPS = DESK_STEPS + FREE_SOURCE_STEPS
+STEPS = DESK_STEPS + GENERAL_STEPS + FREE_SOURCE_STEPS
 MAX_EXTRACT_PER_RUN = 80
 MIN_SUMMARY_CHARS = 200
 STALE_RUN = timedelta(minutes=45)
@@ -210,7 +212,11 @@ def execute(run_id: int, *, force_fetch: bool = False) -> PipelineRun:
     stats: dict = {}
     reset_breakers()
     try:
-        steps = DESK_STEPS + (FREE_SOURCE_STEPS if daily_desk.free_sources_enabled(db) else [])
+        steps = (
+            DESK_STEPS
+            + (GENERAL_STEPS if s.general_news_enabled else [])
+            + (FREE_SOURCE_STEPS if daily_desk.free_sources_enabled(db) else [])
+        )
         for step in steps:
             run.current_step = step
             db.commit()
@@ -218,6 +224,15 @@ def execute(run_id: int, *, force_fetch: bool = False) -> PipelineRun:
                 stats["scan"] = daily_desk.step_scan(db, errors)
             elif step == "write":
                 stats["write"] = daily_desk.step_write(db, errors, s.desk_max_drafts_per_run)
+            elif step == "general_scan":
+                stats["general_scan"] = daily_desk.step_scan_general(db, errors)
+            elif step == "general_write":
+                if (stats.get("write") or {}).get("ai_busy"):
+                    # The AI is rate-limited already: Potomac24 drafts go first, general news waits for the next run.
+                    stats["general_write"] = {"written": 0, "skipped": 0, "failed": 0, "ai_busy": True, "waiting":
+                                              db.query(DeskItem).filter(DeskItem.stream == "general", DeskItem.status == "queued").count()}
+                else:
+                    stats["general_write"] = daily_desk.step_write(db, errors, s.general_max_drafts_per_run, stream="general")
             elif step == "cards":
                 stats["cards"] = opportunity_story.step_cards(db, errors)
             elif step == "fetch":

@@ -189,7 +189,88 @@ def test_ai_failure_is_reported_in_plain_words(api, monkeypatch, jobs_inline):
     monkeypatch.setattr(jobs_inline, "generate_from_sources", boom)
     api.post("/api/stories/compose-picked", json={"items": [{"url": "https://a.test/x", "title": "X", "outlet": "A"}]})
     job = api.get("/api/draft-jobs").json()[0]
-    assert job["status"] == "failed" and "busy" in job["error"]
+    # A rate limit isn't a failure: the job waits and starts again by itself.
+    assert job["status"] == "waiting" and "rate-limited" in job["error"] and "by itself" in job["error"]
+    assert job["ai_waits"] == 1 and job["retry_at"].endswith(("Z", "+00:00"))
+
+
+def _rate_limited_job(api, monkeypatch, jobs_inline, url="https://a.test/x"):
+    import app.services.picked as picked
+    from app.services.llm.router import LLMError
+
+    monkeypatch.setattr(picked, "fetch_and_extract", _fake_doc)
+
+    def busy(*a, **k):
+        raise LLMError("All providers failed: gemini: rate limited (all 2 key(s) are rate-limited) | groq: 429")
+
+    monkeypatch.setattr(jobs_inline, "generate_from_sources", busy)
+    return api.post("/api/stories/compose-picked", json={"items": [{"url": url, "title": "X", "outlet": "A"}]}).json()["id"]
+
+
+def test_waiting_job_starts_again_when_the_others_are_done_and_the_ai_is_back(api, db, monkeypatch, jobs_inline):
+    from app.models import DraftJob
+
+    job_id = _rate_limited_job(api, monkeypatch, jobs_inline)
+    monkeypatch.setattr(jobs_inline, "ai_ready", lambda: True)
+    assert jobs_inline.resume_waiting(db) == 0  # not before its time
+    assert api.post("/api/stories/compose-picked", json={"items": [{"url": "https://a.test/x", "title": "X", "outlet": "A"}]}).status_code == 409
+
+    job = db.get(DraftJob, job_id)
+    job.retry_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    other = DraftJob(title="Other", status="running", request={"items": []}, used=0, dismissed=False, started_at=datetime.now(timezone.utc))
+    db.add(other)
+    db.commit()
+    assert jobs_inline.resume_waiting(db) == 0  # another story is still being written: it goes first
+    other.status = "done"
+    db.commit()
+    monkeypatch.setattr(jobs_inline, "ai_ready", lambda: False)
+    assert jobs_inline.resume_waiting(db) == 0  # every AI key is still resting
+
+    monkeypatch.setattr(jobs_inline, "ai_ready", lambda: True)
+    seen = {}
+    monkeypatch.setattr(jobs_inline, "generate_from_sources", _fake_generate_factory(seen))
+    assert jobs_inline.resume_waiting(db) == 1
+    db.expire_all()
+    job = db.get(DraftJob, job_id)
+    assert job.status == "done" and job.article_id and job.error is None and job.retry_at is None
+
+
+def test_waiting_longer_each_time_then_giving_up(api, db, monkeypatch, jobs_inline):
+    from app.models import DraftJob
+
+    job_id = _rate_limited_job(api, monkeypatch, jobs_inline)
+    assert [jobs_inline.wait_minutes(n) for n in (1, 2, 3, 4, 5, 9)] == [2, 4, 8, 15, 30, 30]
+    monkeypatch.setattr(jobs_inline, "ai_ready", lambda: True)
+    for _ in range(jobs_inline.MAX_AI_WAITS):
+        job = db.get(DraftJob, job_id)
+        job.retry_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.commit()
+        assert jobs_inline.resume_waiting(db) == 1
+        db.expire_all()
+    job = db.get(DraftJob, job_id)
+    assert job.status == "failed" and "stayed busy" in job.error and job.ai_waits == jobs_inline.MAX_AI_WAITS + 1
+
+
+def test_waiting_job_can_start_now_or_be_removed(api, db, monkeypatch, jobs_inline):
+    from app.models import DraftJob
+
+    job_id = _rate_limited_job(api, monkeypatch, jobs_inline)
+    seen = {}
+    monkeypatch.setattr(jobs_inline, "generate_from_sources", _fake_generate_factory(seen))
+    r = api.post(f"/api/draft-jobs/{job_id}/retry")  # Start now: same job, no timer
+    assert r.status_code == 202 and r.json()["id"] == job_id
+    db.expire_all()
+    assert db.get(DraftJob, job_id).status == "done"
+
+    job_id = _rate_limited_job(api, monkeypatch, jobs_inline, url="https://a.test/y")
+    assert api.post(f"/api/draft-jobs/{job_id}/dismiss").status_code == 204
+    db.expire_all()
+    job = db.get(DraftJob, job_id)
+    assert job.status == "failed" and job.dismissed
+    monkeypatch.setattr(jobs_inline, "ai_ready", lambda: True)
+    job.retry_at = None
+    db.commit()
+    assert jobs_inline.resume_waiting(db) == 0  # removed: it never starts again
 
 
 def test_unfinished_jobs_are_marked_interrupted_at_startup(db):
@@ -200,10 +281,12 @@ def test_unfinished_jobs_are_marked_interrupted_at_startup(db):
         DraftJob(title="Q", status="queued", request={"items": []}, used=0, dismissed=False),
         DraftJob(title="R", status="running", request={"items": []}, used=0, dismissed=False),
         DraftJob(title="D", status="done", request={"items": []}, used=1, dismissed=False),
+        DraftJob(title="W", status="waiting", request={"items": []}, used=0, dismissed=False),
     ])
     db.commit()
     assert draft_jobs.recover_interrupted(db) == 2
-    assert {j.title: j.status for j in db.query(DraftJob)} == {"Q": "failed", "R": "failed", "D": "done"}
+    # A job waiting for the AI belongs to no thread: it carries on after the restart.
+    assert {j.title: j.status for j in db.query(DraftJob)} == {"Q": "failed", "R": "failed", "D": "done", "W": "waiting"}
 
 
 def test_running_job_cannot_be_dismissed(api, db):

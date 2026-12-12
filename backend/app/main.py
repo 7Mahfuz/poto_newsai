@@ -26,11 +26,13 @@ async def lifespan(_: FastAPI):
         log.warning("Insecure setting (fine for local dev, never in production): %s", p)
     init_db()
     from app.db import SessionLocal
-    from app.services.draft_jobs import recover_interrupted
+    from app.services.draft_jobs import recover_interrupted, start_resumer
 
     with SessionLocal() as db:
         if n := recover_interrupted(db):
             log.warning("Marked %s interrupted story-writing job(s) as failed", n)
+    start_resumer()  # stories waiting for the AI (rate-limited) start again by themselves, also after a restart
+    with SessionLocal() as db:
         from app.services import inbox as inbox_svc
 
         if n := inbox_svc.recover(db):

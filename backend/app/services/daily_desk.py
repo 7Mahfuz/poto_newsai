@@ -134,14 +134,20 @@ def main_list(db: Session) -> list[dict]:
     return [o for o in p24.load(db)["organizations"] if (o.get("group") or "core") == "core" and o.get("feeds")]
 
 
-def collect(db: Session, scan_result: dict, now: datetime | None = None) -> dict:
+def collect(db: Session, scan_result: dict, now: datetime | None = None, *, stream: str = "p24",
+            regions: dict[str, str] | None = None) -> dict:
     """Store every item not seen before. Returns counts. Website news that a LinkedIn/Facebook post on the desk
-    already covered joins that post's item (one story, both badges) instead of becoming a second item."""
+    already covered joins that post's item (one story, both badges) instead of becoming a second item.
+
+    stream "general": regional news websites (General Daily Desk); `regions` maps an outlet's org_id to its state.
+    A general story whose headline is already on the desk (from either stream) is kept as a duplicate."""
     from app.services import social_posts
 
     s = get_settings()
     now = now or _now()
-    lookback = timedelta(hours=s.desk_lookback_hours)
+    general = stream == "general"
+    lookback = timedelta(hours=s.general_lookback_hours if general else s.desk_lookback_hours)
+    regions = regions or {}
     items = list(scan_result.get("items") or []) + list(scan_result.get("events") or [])
     stats = {"found": len(items), "new": 0, "queued": 0, "older": 0, "duplicates": 0, "joined_posts": 0}
     if not items:
@@ -160,7 +166,7 @@ def collect(db: Session, scan_result: dict, now: datetime | None = None) -> dict
         known.add(url)
         key = title_key(item.get("title") or url)
         # A post on the desk with the same story first: its headline is often the post's first line too.
-        post_item = social_posts.match_post_item(db, item, now)
+        post_item = None if general else social_posts.match_post_item(db, item, now)
         if post_item is not None and post_item.article_id and not social_posts.join_page_to_written_post(
             db, post_item, url, (item.get("title") or "")[:300]
         ):
@@ -194,7 +200,9 @@ def collect(db: Session, scan_result: dict, now: datetime | None = None) -> dict
                 title_key=key,
                 summary=item.get("summary"),
                 org_id=item.get("org_id"),
-                org_name=(item.get("org_name") or "Potomac24 list")[:300],
+                org_name=(item.get("org_name") or ("General news" if general else "Potomac24 list"))[:300],
+                stream=stream,
+                region=regions.get(item.get("org_id") or ""),
                 feed_url=(item.get("feed_url") or None) and item["feed_url"][:1500],
                 channel=item.get("channel"),
                 section=classify(item),
@@ -227,6 +235,24 @@ def step_scan(db: Session, run_errors: list) -> dict:
     for f in failing[:10]:
         run_errors.append({"step": "scan", "source": f"{f['org_name']}: {f['label']}", "error": f["error"]})
     stats = collect(db, result)
+    stats["orgs"] = len(orgs)
+    stats["feeds"] = len(result["feeds"])
+    return stats
+
+
+def step_scan_general(db: Session, run_errors: list) -> dict:
+    """The General News websites (DC, MD, VA, PA), after the Potomac24 list."""
+    from app.services import general_news, potomac24_scan
+
+    orgs = general_news.organizations()
+    if not orgs:
+        return {"orgs": 0, "found": 0, "new": 0, "queued": 0, "older": 0, "duplicates": 0}
+    result = potomac24_scan.scan(orgs)
+    result["items"] = [i for i in result.get("items") or [] if general_news.is_story(i)]
+    failing = [f for f in result["feeds"] if not f["ok"] and f.get("error") and "no items" not in f["error"]]
+    for f in failing[:10]:
+        run_errors.append({"step": "general_scan", "source": f["org_name"], "error": f["error"]})
+    stats = collect(db, result, stream="general", regions=general_news.regions_by_org())
     stats["orgs"] = len(orgs)
     stats["feeds"] = len(result["feeds"])
     return stats
@@ -317,6 +343,9 @@ def write_item(db: Session, item: DeskItem, cats: list[dict] | None = None, base
         sources += posts
     db.commit()  # keep the stored page even if the AI fails, so a retry doesn't download it again
     gen = generate_from_sources(db, sources, style_note=social_posts.style_note(sources))
+    if (item.stream or "p24") != "p24":  # General News Review, filtered by state
+        gen.stream, gen.region = item.stream, item.region
+        db.commit()
     if source_check["left_out"] or source_check["found_on_web"]:
         # Shown on the Review page: what the double checks left out, and a page found on the web.
         gen.fact_check = {**(gen.fact_check or {}), "source_check": source_check}
@@ -491,10 +520,17 @@ def add_candidate(gen: GeneratedArticle, cand: dict, *, select_if_empty: bool = 
         gen.image_url, gen.image_credit = cand["url"], cand["credit"]
 
 
-def _due(db: Session, limit: int, now: datetime) -> list[DeskItem]:
+def _due(db: Session, limit: int, now: datetime, stream: str = "p24") -> list[DeskItem]:
     retry = (DeskItem.status == "failed") & (DeskItem.attempts < MAX_ATTEMPTS) & (DeskItem.updated_at < now - timedelta(hours=1))
     stuck = (DeskItem.status == "writing") & (DeskItem.updated_at < now - STUCK_AFTER)
-    rows = list(db.scalars(select(DeskItem).where(or_(DeskItem.status == "queued", retry, stuck))))
+    rows = list(db.scalars(select(DeskItem).where(DeskItem.stream == stream, or_(DeskItem.status == "queued", retry, stuck))))
+    if any(d.status == "writing" for d in rows):
+        # A "writing" item whose draft job is still queued or waiting for the AI isn't stuck: leave it to that job.
+        from app.models import DraftJob
+        from app.services.draft_jobs import UNFINISHED
+
+        busy = {(j.request or {}).get("desk_item_id") for j in db.scalars(select(DraftJob).where(DraftJob.status.in_(UNFINISHED)))}
+        rows = [d for d in rows if not (d.status == "writing" and d.id in busy)]
     oldest = datetime.min.replace(tzinfo=timezone.utc)
     # Newest news first, then the soonest events: the most time-sensitive stories get written first.
     rows.sort(key=lambda d: (d.event_start is not None, -(as_utc(d.published_at or d.found_at or oldest).timestamp())))
@@ -511,15 +547,34 @@ def friendly_error(e: Exception) -> str:
     return f"{type(e).__name__}: {msg}"[:500]
 
 
-def step_write(db: Session, run_errors: list, limit: int) -> dict:
+def _expire_general(db: Session, now: datetime) -> int:
+    """General news not written within its lookback stays listed as "older" (Write draft), so the capped queue
+    always works on the newest stories instead of a backlog."""
+    cutoff = now - timedelta(hours=get_settings().general_lookback_hours)
+    rows = [d for d in db.scalars(select(DeskItem).where(DeskItem.stream == "general", DeskItem.status == "queued"))
+            if d.event_start is None and (d.published_at is None or as_utc(d.published_at) < cutoff)]
+    for d in rows:
+        d.status = "older"
+    if rows:
+        db.commit()
+    return len(rows)
+
+
+def step_write(db: Session, run_errors: list, limit: int, stream: str = "p24") -> dict:
+    from app.services.draft_jobs import is_ai_busy
+
+    step = "write" if stream == "p24" else f"{stream}_write"
     stats = {"written": 0, "skipped": 0, "failed": 0, "waiting": 0}
     now = _now()
+    queued = lambda: db.query(DeskItem).filter(DeskItem.stream == stream, DeskItem.status == "queued").count()  # noqa: E731
     if not any(p.available() for p in get_router().providers.values()):
-        run_errors.append({"step": "write", "error": "No AI keys configured (GEMINI_WEB_KEY / GEMINI_API_KEY / GROQ_API_KEY). Items are waiting."})
-        stats["waiting"] = db.query(DeskItem).filter(DeskItem.status == "queued").count()
+        run_errors.append({"step": step, "error": "No AI keys configured (GEMINI_WEB_KEY / GEMINI_API_KEY / GROQ_API_KEY). Items are waiting."})
+        stats["waiting"] = queued()
         return stats
+    if stream == "general":
+        stats["expired"] = _expire_general(db, now)
     cats, _ = p24_categories.load(db)
-    for item in _due(db, limit, now):
+    for item in _due(db, limit, now, stream):
         item_id = item.id
         item.status, item.error = "writing", None
         db.commit()
@@ -539,19 +594,24 @@ def step_write(db: Session, run_errors: list, limit: int) -> dict:
             item.status, item.error = "failed", friendly_error(e)
             db.commit()
             stats["failed"] += 1
-            run_errors.append({"step": "write", "source": item.title[:120], "error": item.error})
+            run_errors.append({"step": step, "source": item.title[:120], "error": item.error})
+            if is_ai_busy(e):
+                # The AI is rate-limited: the rest stay queued for the next run instead of failing one by one.
+                stats["ai_busy"] = True
+                break
             continue
         item = db.get(DeskItem, item_id)
         item.status, item.article_id, item.error = "drafted", gen.id, None
         db.commit()
         stats["written"] += 1
-    stats["waiting"] = db.query(DeskItem).filter(DeskItem.status == "queued").count()
+    stats["waiting"] = queued()
     return stats
 
 
 # ---- Refresh chosen days (Review queue "Refresh news") ------------------------------------------------------
 REFRESH_KEY = "desk_refresh"
 MAX_REFRESH_DRAFTS = 30  # drafts started by one refresh; the rest stay on the desk under "Not written"
+MAX_GENERAL_REFRESH_DRAFTS = 15  # General News: fewer, the free AI is shared with Potomac24
 REFRESH_STUCK = timedelta(minutes=20)  # a refresh "running" this long was lost (the API restarted)
 WRITABLE = ("queued", "older", "skipped", "failed")
 
@@ -560,24 +620,28 @@ class RefreshBusy(Exception):
     pass
 
 
-def refresh_state(db: Session) -> dict | None:
-    row = db.get(AppSetting, REFRESH_KEY)
+def _refresh_key(stream: str) -> str:
+    return REFRESH_KEY if stream == "p24" else f"{REFRESH_KEY}_{stream}"
+
+
+def refresh_state(db: Session, stream: str = "p24") -> dict | None:
+    row = db.get(AppSetting, _refresh_key(stream))
     return row.value if row is not None and isinstance(row.value, dict) else None
 
 
-def _set_refresh(db: Session, state: dict) -> dict:
-    row = db.get(AppSetting, REFRESH_KEY)
+def _set_refresh(db: Session, state: dict, stream: str = "p24") -> dict:
+    row = db.get(AppSetting, _refresh_key(stream))
     if row is None:
-        db.add(AppSetting(key=REFRESH_KEY, value=state))
+        db.add(AppSetting(key=_refresh_key(stream), value=state))
     else:
         row.value = state
     db.commit()
     return state
 
 
-def begin_refresh(db: Session, date_from, date_to, mode: str) -> dict:
-    """Mark a refresh as running (one at a time). Raises RefreshBusy while another one runs."""
-    cur = refresh_state(db)
+def begin_refresh(db: Session, date_from, date_to, mode: str, stream: str = "p24") -> dict:
+    """Mark a refresh as running (one at a time per stream). Raises RefreshBusy while another one runs."""
+    cur = refresh_state(db, stream)
     if cur and cur.get("status") == "running":
         started = datetime.fromisoformat(cur["started_at"])
         if _now() - started < REFRESH_STUCK:
@@ -585,7 +649,8 @@ def begin_refresh(db: Session, date_from, date_to, mode: str) -> dict:
     return _set_refresh(db, {
         "status": "running", "step": "scan", "mode": mode, "date_from": date_from.isoformat(),
         "date_to": date_to.isoformat(), "started_at": _now().isoformat(), "finished_at": None, "stats": {}, "error": None,
-    })
+        "stream": stream,
+    }, stream)
 
 
 def _in_days(item: DeskItem, start: datetime, end: datetime) -> bool:
@@ -594,7 +659,7 @@ def _in_days(item: DeskItem, start: datetime, end: datetime) -> bool:
     return item.published_at is not None and start <= as_utc(item.published_at) < end
 
 
-def run_refresh(db: Session, date_from, date_to, mode: str, base_url: str | None = None) -> dict:
+def run_refresh(db: Session, date_from, date_to, mode: str, base_url: str | None = None, stream: str = "p24") -> dict:
     """Read the list again, then write drafts for the chosen days' news.
 
     mode "new": only news on those days without a draft yet.
@@ -602,13 +667,14 @@ def run_refresh(db: Session, date_from, date_to, mode: str, base_url: str | None
     published and rejected stories are kept)."""
     from app.services import draft_jobs, scan_store
 
-    state = refresh_state(db) or {}
+    state = refresh_state(db, stream) or {}
     try:
         errors: list = []
-        scan = step_scan(db, errors)
-        state = _set_refresh(db, {**state, "step": "write", "stats": {"found": scan.get("found", 0), "new": scan.get("new", 0)}})
+        scan = step_scan_general(db, errors) if stream == "general" else step_scan(db, errors)
+        state = _set_refresh(db, {**state, "step": "write", "stats": {"found": scan.get("found", 0), "new": scan.get("new", 0)}}, stream)
         start, end = day_bounds(date_from)[0], day_bounds(date_to)[1]
-        rows = [d for d in db.scalars(select(DeskItem).where(DeskItem.status.notin_(("dismissed", "duplicate", "writing"))))
+        rows = [d for d in db.scalars(select(DeskItem).where(
+                    DeskItem.stream == stream, DeskItem.status.notin_(("dismissed", "duplicate", "writing"))))
                 if _in_days(d, start, end)]
         removed = kept = 0
         todo: list[DeskItem] = []
@@ -631,16 +697,17 @@ def run_refresh(db: Session, date_from, date_to, mode: str, base_url: str | None
         oldest = datetime.min.replace(tzinfo=timezone.utc)
         todo.sort(key=lambda d: as_utc(d.published_at or oldest), reverse=True)
         started = 0
-        for d in todo[:MAX_REFRESH_DRAFTS]:
+        cap = MAX_REFRESH_DRAFTS if stream == "p24" else MAX_GENERAL_REFRESH_DRAFTS
+        for d in todo[:cap]:
             d.status, d.error = "writing", None
             db.commit()
             draft_jobs.create(db, {"desk_item_id": d.id, "items": [{"title": d.title, "url": d.url}], "base_url": base_url}, title=d.title)
             started += 1
         stats = {**state["stats"], "in_days": len(rows), "removed": removed, "kept": kept, "writing": started,
                  "left": max(0, len(todo) - started), "feed_errors": len(errors)}
-        return _set_refresh(db, {**state, "status": "done", "step": None, "finished_at": _now().isoformat(), "stats": stats})
+        return _set_refresh(db, {**state, "status": "done", "step": None, "finished_at": _now().isoformat(), "stats": stats}, stream)
     except Exception as e:  # noqa: BLE001 - reported on the page
         log.exception("Refresh failed")
         db.rollback()
         return _set_refresh(db, {**state, "status": "failed", "step": None, "finished_at": _now().isoformat(),
-                                 "error": friendly_error(e)})
+                                 "error": friendly_error(e)}, stream)

@@ -369,7 +369,7 @@ function Guide() {
   const steps = [
     { icon: Newspaper, title: 'Browse', body: 'Pick an organization or a date. Click a headline to read the whole article.' },
     { icon: CheckSquare, title: 'Choose', body: `Press "Write a story from this" on one article, or tick up to ${MAX_PICK} about the same topic.` },
-    { icon: Sparkles, title: 'Get a draft', body: 'The AI writes an original story in the background (1–2 min). It lands in the Review queue for you to check.' },
+    { icon: Sparkles, title: 'Get a draft', body: 'The AI writes an original story in the background (1–2 min). It lands in the Potomac24 News Review for you to check.' },
   ]
   return (
     <ol className="grid gap-px border-b border-line-soft bg-line-soft sm:grid-cols-3">
@@ -704,7 +704,7 @@ function WriteDialog({
       }),
     onSuccess: () => {
       toast.success('Writing started. Carry on with anything else.', {
-        description: "It takes 1–2 minutes. You'll get a message when it's ready, and the Review queue shows its progress.",
+        description: "It takes 1–2 minutes. You'll get a message when it's ready, and the Potomac24 News Review shows its progress.",
         action: { label: 'See progress', onClick: () => navigate('/queue') },
         duration: 8000,
       })
@@ -844,7 +844,7 @@ function WriteDialog({
                 variant="outline"
                 loading={write.isPending}
                 icon={<Sparkles className="size-4" />}
-                tip={{ title: 'Write again', description: 'Pay the AI to write a new version anyway. The existing draft stays in the Review queue.', effect: 'ai' }}
+                tip={{ title: 'Write again', description: 'Pay the AI to write a new version anyway. The existing draft stays in the Potomac24 News Review.', effect: 'ai' }}
                 onClick={() => write.mutate(true)}
               >
                 {write.isPending ? 'Starting…' : 'Write again'}

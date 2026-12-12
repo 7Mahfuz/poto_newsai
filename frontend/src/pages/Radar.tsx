@@ -171,7 +171,7 @@ function SignalCard({
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line-soft pt-3">
         {s.status === 'new' && (
-          <Button size="sm" variant="primary" icon={<FilePenLine className="size-3.5" />} onClick={onWrite} tip={{ title: 'Write a news brief', description: 'The AI writes a short story from this record only, attributed to the filing or award. It lands in the Review queue.', effect: 'ai' }}>
+          <Button size="sm" variant="primary" icon={<FilePenLine className="size-3.5" />} onClick={onWrite} tip={{ title: 'Write a news brief', description: 'The AI writes a short story from this record only, attributed to the filing or award. It lands in the Potomac24 News Review.', effect: 'ai' }}>
             Write story
           </Button>
         )}
@@ -261,7 +261,7 @@ function WriteDialog({ signals, onClose, onDone }: { signals: Signal[]; onClose:
     mutationFn: () => radarApi.write(signals.map((s) => s.id), tone, note.trim() || null),
     onSuccess: () => {
       toast.success('Writing started. Carry on with anything else.', {
-        description: "It takes about a minute. You'll get a message when the draft is in the Review queue.",
+        description: "It takes about a minute. You'll get a message when the draft is in the Potomac24 News Review.",
         action: { label: 'See progress', onClick: () => navigate('/queue') },
         duration: 8000,
       })

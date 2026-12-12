@@ -1,11 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { CircleAlert, CircleCheck, Clock, FilePenLine, LoaderCircle, RotateCcw, X } from 'lucide-react'
+import { CircleAlert, CircleCheck, Clock, FilePenLine, Hourglass, LoaderCircle, Play, RotateCcw, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api } from '../lib/api'
-import { isActive, useDraftJobs } from '../lib/draftJobs'
+import { useConfirm } from '../lib/confirm'
+import { isActive, isWaiting, isWriting, useDraftJobs } from '../lib/draftJobs'
 import { plural } from '../lib/format'
 import type { DraftJob } from '../lib/types'
 import { Tip } from './Tooltip'
@@ -36,7 +37,7 @@ export function DraftJobsWatcher() {
     let changed = false
     for (const j of jobs.data) {
       const was = before.get(j.id)
-      if (!was || !['queued', 'running'].includes(was) || isActive(j)) continue
+      if (!was || !['queued', 'running', 'waiting'].includes(was) || isActive(j)) continue
       changed = true
       if (j.status === 'done') {
         toast.success('A story is ready for review', {
@@ -61,7 +62,28 @@ export function DraftJobsWatcher() {
 /** Header indicator: visible on every page while stories are being written. */
 export function WritingPill() {
   const jobs = useDraftJobs()
-  const active = (jobs.data ?? []).filter(isActive).length
+  const active = (jobs.data ?? []).filter(isWriting).length
+  const waiting = (jobs.data ?? []).filter(isWaiting).length
+  if (!active && waiting) {
+    return (
+      <Tip
+        tip={{
+          title: `${plural(waiting, 'story', 'stories')} waiting for the AI`,
+          description: 'The AI providers were busy (rate-limited). These start again by themselves once the AI is free. Click to see them.',
+          tone: 'info',
+        }}
+      >
+        <Link
+          to="/queue"
+          className="flex h-9 shrink-0 items-center gap-2 rounded-lg border border-line-soft bg-panel-2 px-3 text-sm text-muted transition-colors hover:text-ink"
+        >
+          <Hourglass className="size-4" />
+          <span className="hidden sm:inline">{plural(waiting, 'story', 'stories')} waiting for AI</span>
+          <span className="font-mono text-xs sm:hidden">{waiting}</span>
+        </Link>
+      </Tip>
+    )
+  }
   if (!active) return null
   return (
     <Tip
@@ -84,7 +106,7 @@ export function WritingPill() {
   )
 }
 
-/** "Being written" list at the top of the Review queue. */
+/** "Being written" list at the top of the Potomac24 News Review. */
 export function DraftJobsPanel() {
   const jobs = useDraftJobs()
   const refresh = useRefreshDrafts()
@@ -99,8 +121,12 @@ export function DraftJobsPanel() {
   })
 
   if (!list.length) return null
-  const active = list.filter(isActive).length
-  const finished = list.length - active
+  const active = list.filter(isWriting).length
+  const waiting = list.filter(isWaiting).length
+  const finished = list.length - active - waiting
+  const waitNote = waiting
+    ? `${plural(waiting, 'story is', 'stories are')} waiting for the AI (it was rate-limited) and will start again by ${waiting === 1 ? 'itself' : 'themselves'} once the AI is free.`
+    : ''
 
   return (
     <Card className="mb-8 overflow-hidden">
@@ -110,8 +136,8 @@ export function DraftJobsPanel() {
           <h2 className="text-base font-semibold">Being written</h2>
           <p className="text-xs text-faint">
             {active
-              ? `The AI is working on ${plural(active, 'story', 'stories')}. You can leave this page; you'll get a message when each one is ready.`
-              : 'Recent stories written from your picks and cards. Open one to review it.'}
+              ? `The AI is working on ${plural(active, 'story', 'stories')}. You can leave this page; you'll get a message when each one is ready.${waitNote ? ` ${waitNote}` : ''}`
+              : waitNote || 'Recent stories written from your picks and cards. Open one to review it.'}
           </p>
         </div>
         {finished > 0 && (
@@ -140,17 +166,39 @@ function JobRow({ job, onChange }: { job: DraftJob; onChange: () => void }) {
     onError: (e: Error) => toast.error("It didn't restart", { description: e.message }),
     onSettled: onChange,
   })
+  const startNow = useMutation({
+    mutationFn: () => api.retryDraftJob(job.id),
+    onSuccess: () => toast.success('Starting it now', { description: `${job.title.slice(0, 80)}. If the AI is still busy, it goes back to waiting.` }),
+    onError: (e: Error) => toast.error("It didn't start", { description: e.message }),
+    onSettled: onChange,
+  })
   const dismiss = useMutation({
     mutationFn: () => api.dismissDraftJob(job.id),
     onError: (e: Error) => toast.error("It wasn't removed", { description: e.message }),
     onSettled: onChange,
   })
+  const confirm = useConfirm()
+  const remove = async () => {
+    if (
+      isWaiting(job) &&
+      !(await confirm({
+        title: 'Stop waiting for this story?',
+        body: "It won't be written when the AI is free. You can still write it later from where you picked it.",
+        confirmLabel: 'Stop and remove',
+        cancelLabel: 'Keep waiting',
+        tone: 'danger',
+      }))
+    )
+      return
+    dismiss.mutate()
+  }
 
   const more = job.origin === 'workspace' ? ' (workspace)' : job.picked > 1 ? ` + ${plural(job.picked - 1, job.origin === 'cards' ? 'more card' : job.origin === 'signals' ? 'more record' : 'more article')}` : ''
   const icon =
     job.status === 'done' ? <CircleCheck className="size-5 text-success" />
     : job.status === 'failed' ? <CircleAlert className="size-5 text-danger" />
     : job.status === 'queued' ? <Clock className="size-5 text-faint" />
+    : job.status === 'waiting' ? <Hourglass className="size-5 text-accent" />
     : <LoaderCircle className="size-5 animate-spin text-accent" />
 
   return (
@@ -194,14 +242,28 @@ function JobRow({ job, onChange }: { job: DraftJob; onChange: () => void }) {
             Try again
           </Button>
         )}
-        {!isActive(job) && (
+        {job.status === 'waiting' && (
           <Button
             size="sm"
             variant="ghost"
-            aria-label="Remove from this list"
-            tip={{ title: 'Remove from list', description: 'Dismiss this job entry from the status panel.' }}
+            icon={<Play className="size-3.5" />}
+            loading={startNow.isPending}
+            tip={{ title: 'Start now', description: "Don't wait for the timer: try writing it right away. If the AI is still busy, it goes back to waiting.", effect: 'ai' }}
+            onClick={() => startNow.mutate()}
+          >
+            Start now
+          </Button>
+        )}
+        {(!isActive(job) || isWaiting(job)) && (
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={isWaiting(job) ? 'Stop waiting and remove' : 'Remove from this list'}
+            tip={isWaiting(job)
+              ? { title: 'Stop waiting', description: "Remove it from the list; it won't be written when the AI is free." }
+              : { title: 'Remove from list', description: 'Dismiss this job entry from the status panel.' }}
             loading={dismiss.isPending}
-            onClick={() => dismiss.mutate()}
+            onClick={remove}
             icon={<X className="size-4" />}
           />
         )}
@@ -217,6 +279,7 @@ function StatusLine({ job }: { job: DraftJob }) {
     return job.step === 'writing'
       ? <>AI is writing from {plural(job.used, noun)}… · <Since iso={job.started_at ?? job.created_at} /></>
       : <>Reading {job.origin === 'workspace' ? plural(job.used, 'part of material', 'parts of material') : `${plural(job.picked, 'article')} in full`}… · <Since iso={job.started_at ?? job.created_at} /></>
+  if (job.status === 'waiting') return <WaitingLine job={job} />
   if (job.status === 'failed') return <>{job.error ?? "It couldn't be written."}</>
   return <>Ready · written from {plural(job.used, noun, job.origin === 'workspace' ? 'parts of material' : undefined)} in {took(job)}</>
 }
@@ -226,6 +289,25 @@ function took(job: DraftJob): string {
   const end = job.finished_at ? new Date(job.finished_at).getTime() : Date.now()
   const s = Math.max(0, Math.round((end - start) / 1000))
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
+}
+
+/** "Waiting for the AI … starts again in 3m 10s": counts down to retry_at, then says what it waits for. */
+function WaitingLine({ job }: { job: DraftJob }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const left = job.retry_at ? Math.round((new Date(job.retry_at).getTime() - now) / 1000) : 0
+  const tries = job.ai_waits > 1 ? ` (it has waited ${job.ai_waits} times; the gaps grow)` : ''
+  return (
+    <>
+      The AI was busy (rate-limited), so this story is waiting{tries}.{' '}
+      {left > 0
+        ? <>It starts again by itself in {left < 60 ? `${left}s` : `${Math.floor(left / 60)}m ${left % 60}s`}, once the other stories are done.</>
+        : <>It starts again by itself as soon as the other stories are done and the AI is free.</>}
+    </>
+  )
 }
 
 /** Live "1m 12s" counter. */

@@ -255,7 +255,7 @@ function StoryPanel({ wsId, itemId, starred }: { wsId: number; itemId: number; s
       <Eyebrow>Write the story now</Eyebrow>
       <p className="mt-1 text-sm text-muted">
         {starred ? `The AI leads with your ${plural(starred, 'starred moment')}` : 'Star moments to tell the AI what to lead with'}, uses the full transcript and the workspace's
-        material, and follows the house style. The draft goes to the Review queue.
+        material, and follows the house style. The draft goes to the Potomac24 News Review.
       </p>
       <div className="mt-3 grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)]">
         <Select value={tone} onChange={(e) => setTone(e.target.value as Tone)} aria-label="Style">

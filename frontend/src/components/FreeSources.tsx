@@ -28,7 +28,7 @@ export function FreeSourcesCard() {
     <Card className="p-5">
       <Eyebrow>Hourly check</Eyebrow>
       <p className="mt-2 text-sm text-muted">
-        Every hour NewsAI reads the Potomac24 list and writes drafts on the <Link to="/desk" className="text-accent hover:underline">Daily desk</Link>.
+        Every hour NewsAI reads the Potomac24 list and writes drafts on the <Link to="/desk" className="text-accent hover:underline">Potomac24 Daily Desk</Link>.
       </p>
       <label className="mt-4 flex items-start gap-3 text-sm">
         <Toggle checked={on} onChange={(v) => set.mutate(v)} label="Also read the free public sources" />
@@ -52,7 +52,7 @@ export function FreeSourcesPaused() {
       <PauseCircle className="mt-0.5 size-4 shrink-0 text-accent" />
       <span>
         <span className="font-medium text-ink">Paused in the hourly check.</span> NewsAI now works from the Potomac24 list: see the{' '}
-        <Link to="/desk" className="text-accent hover:underline">Daily desk</Link>. You can still scan and write by hand here. To have these
+        <Link to="/desk" className="text-accent hover:underline">Potomac24 Daily Desk</Link>. You can still scan and write by hand here. To have these
         feeds read every hour again, switch them on in <Link to="/settings" className="text-accent hover:underline">Settings</Link>.
       </span>
     </Card>

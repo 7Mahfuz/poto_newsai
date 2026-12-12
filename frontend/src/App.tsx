@@ -49,8 +49,10 @@ export default function App() {
         <Routes>
           <Route element={<Layout onLogout={logout} />}>
             <Route index element={<Dashboard />} />
-            <Route path="desk" element={<DailyDesk />} />
-            <Route path="queue" element={<Queue />} />
+            <Route path="desk" element={<DailyDesk key="p24" />} />
+            <Route path="queue" element={<Queue key="p24" />} />
+            <Route path="general" element={<Queue key="general" stream="general" />} />
+            <Route path="general/desk" element={<DailyDesk key="general" stream="general" />} />
             <Route path="review/:id" element={<Review />} />
             <Route path="stories" element={<Stories />} />
             <Route path="write" element={<Transcript />} />

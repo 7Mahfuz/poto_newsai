@@ -549,6 +549,56 @@ Code: `services/links.py` (`action_kind`, `page_action_links`, `text_links`, `st
 `draft_info.post_links_from_text`, `api/articles.py` (`POST /{id}/action-box`); `frontend/src/pages/Review.tsx`
 (`DatesAndLinks`), `components/StoryType.tsx`, `lib/storyTypes.ts`, `lib/types.ts`, `lib/api.ts`.
 
+## 32. Stories that hit an AI rate limit wait and start again by themselves (2026-12-11)
+Before, a story the AI couldn't write because every provider was rate-limited showed up under "Being written" as
+failed with a Try again button. Now it doesn't fail. It goes **waiting**, with an hourglass and a countdown:
+- It starts again by itself once **no other story is being written** and at least one AI key has cooled down.
+  Two start at a time, oldest first. If the AI is still busy, it waits again, a little longer each time
+  (2, 4, 8, 15, then every 30 minutes). After 24 waits (about ten hours) it gives up and shows Try again.
+- **Start now** skips the timer. **X** asks first, then stops waiting and removes it. A Daily desk item goes back to
+  the desk with Write draft.
+- A waiting job lives in the database, so it carries on after a restart (queued and running jobs are still marked
+  interrupted). The hourly Daily desk run leaves an item alone while its job is waiting, so nothing is written twice.
+- When nothing is being written, the header shows "N stories waiting for AI".
+
+Also: a queued job is now marked lost only after 12 hours, not 20 minutes, because a big Refresh news queues dozens
+of stories behind two workers. A running job is still marked lost after 20 minutes from when it started.
+
+Migration `0012_draft_job_ai_wait` adds `draft_jobs.retry_at` and `draft_jobs.ai_waits`.
+
+Code: `services/draft_jobs.py` (`is_ai_busy`, `_wait_for_ai`, `resume_waiting`, `start_resumer`, `start_now`,
+`cancel_waiting`), `daily_desk._due`, `scan_store.ACTIVE`, `api/stories.py` (retry = Start now, dismiss = stop
+waiting), `main.py`; `frontend/src/components/DraftJobs.tsx`, `lib/draftJobs.ts` (`isWriting`, `isWaiting`).
+
+## 33. General News: regional news websites beside Potomac24; source-date sorting; menu renames (2026-12-12)
+- **Menu:** Review queue → **Potomac24 News Review**, Daily desk → **Potomac24 Daily Desk**, plus **General News
+  Review** (`/general`) and **General Daily Desk** (`/general/desk`). Each review page has its own badge count.
+- **General News:** 40 free regional news websites (DC 8, MD 11, VA 12, PA 9) in `data/general_news_sources.json`.
+  Each feed was checked with our own fetcher (robots.txt respected), and one article page per outlet was read in full.
+  Sites that refuse our requests were left out (Maryland Matters, Virginia Mercury, Capital-Star, Cardinal News,
+  bizjournals, Technical.ly, among others), as were paywalled ones.
+- **Hourly run:** after the Potomac24 steps, `general_scan` then `general_write`. Up to 10 drafts per run, only from
+  the last 12 hours; older stories stay on the General Daily Desk with Write draft. If the AI was rate-limited during
+  the Potomac24 write, the General write waits for the next run. Wire round-ups (e.g. the Inquirer's
+  "AP Top News at …", `/wires/`) are dropped. Refresh news works on both review pages (General: up to 15 drafts).
+- **State pills** (DC / MD / VA / PA) on General News Review and the General Daily Desk; the state is shown on cards.
+- **Sort:** both review pages open on **Newest source** (the newest source article's publish date). **Newest written**
+  is one click away.
+- **Fix:** Gemini calls now time out after 4 minutes (`GEMINI_TIMEOUT`). Without a limit, a hung request had stalled
+  a write for over 30 minutes.
+
+Migration `0013_general_news` adds `stream` and `region` to `desk_items` and `generated_articles`. Existing rows
+become `p24`.
+
+Checked locally on scratch SQLite: a real scan found 629 stories from all 40 sites in 26 s (one site timed out once).
+One real General draft was written end to end in about 4 minutes: DC, filed "Virginia News", AI picture added.
+Backend `pytest` 429 passed; frontend `tsc -b` and `oxlint` are clean.
+
+Code: `services/general_news.py`, `daily_desk.py` (`collect(stream=…)`, `step_scan_general`, `step_write(stream=…)`,
+`_expire_general`, refresh per stream), `pipeline.py`, `api/desk.py`, `api/articles.py` (`stream`, `region`, `sort`,
+`region_counts`), `llm/gemini.py`; `frontend/src/pages/Queue.tsx` and `DailyDesk.tsx` (`stream` prop),
+`components/RefreshNews.tsx`, `Layout.tsx`, `PipelineStepper.tsx`, `App.tsx`.
+
 ## Ideas for later
 - Mark the old published article as "superseded" when its update is published.
 - Quick edits on a selected paragraph only, not just the whole draft.

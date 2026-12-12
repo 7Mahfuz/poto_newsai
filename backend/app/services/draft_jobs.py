@@ -3,15 +3,22 @@
 Each job is a row in draft_jobs that the UI polls. Jobs run in a small thread pool inside the API
 process: two at a time (the AI providers rate-limit), the rest wait as "queued". A restart loses the
 threads, so jobs left queued/running at startup are marked failed with a "Try again" hint.
+
+When the AI providers are rate-limited, a job doesn't fail: it goes "waiting" and a small background loop
+starts it again by itself once every other story has finished and the AI keys have cooled down, waiting a
+little longer each time (2, 4, 8, 15, then 30 minutes). Waiting jobs survive a restart. After about ten
+hours of waiting it gives up and shows Try again.
 """
 
 from __future__ import annotations
 
 import logging
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
@@ -25,7 +32,14 @@ log = logging.getLogger(__name__)
 
 WORKERS = 2
 STALE_AFTER = timedelta(minutes=20)  # a job "running" longer than this was lost (e.g. the server restarted)
+QUEUED_STALE_AFTER = timedelta(hours=12)  # queued this long (counted from creation, so waits included): lost
 INTERRUPTED = "Interrupted because the server restarted. Press Try again."
+WAITING = "waiting"
+UNFINISHED = ("queued", "running", WAITING)
+WAIT_STEPS_MIN = (2, 4, 8, 15, 30)  # gap before the 1st, 2nd, ... retry; the last one repeats
+MAX_AI_WAITS = 24  # about ten hours of waiting, then it gives up and shows Try again
+RESUME_EVERY_S = 30
+GAVE_UP = "The AI providers stayed busy (rate-limited) for hours, so it stopped waiting. Press Try again later."
 
 _pool = ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="draft-job")
 session_factory = SessionLocal  # tests point this at their own database
@@ -51,10 +65,17 @@ def start(job_id: int) -> None:
     _pool.submit(run, job_id)
 
 
+def is_ai_busy(e: BaseException) -> bool:
+    """The AI providers turned us away for now (rate limit / quota): worth waiting for, not a real failure."""
+    msg = str(e)
+    low = msg.lower()
+    return ("rate" in low and "limit" in low) or "429" in msg or "quota" in low or "resource_exhausted" in low
+
+
 def _friendly(e: Exception) -> str:
     msg = str(e)
     low = msg.lower()
-    if ("rate" in low and "limit" in low) or "429" in msg or "quota" in low:
+    if is_ai_busy(e):
         return "The AI providers are busy (rate-limited). Wait a minute, then press Try again."
     if "not configured" in low or "no ai keys" in low:
         return "No AI provider is configured on the server, so nothing can be written."
@@ -106,13 +127,16 @@ def run(job_id: int) -> None:
             job.status, job.step, job.finished_at = "done", None, _now()
             job.article_id, job.headline = gen.id, gen.headline[:500]
             db.commit()
-        except LLMError as e:
-            db.rollback()
-            _fail(db, db.get(DraftJob, job_id), _friendly(e))
         except Exception as e:  # noqa: BLE001 - a job must always end, or the UI spins forever
-            log.exception("Draft job %s failed", job_id)
             db.rollback()
-            _fail(db, db.get(DraftJob, job_id), _unexpected(e))
+            if is_ai_busy(e):
+                log.info("Draft job %s: AI rate-limited, waiting to start again (%s)", job_id, str(e)[:200])
+                _wait_for_ai(db, db.get(DraftJob, job_id))
+            elif isinstance(e, LLMError):
+                _fail(db, db.get(DraftJob, job_id), _friendly(e))
+            else:
+                log.exception("Draft job %s failed", job_id)
+                _fail(db, db.get(DraftJob, job_id), _unexpected(e))
 
 
 def _unexpected(e: Exception) -> str:
@@ -165,7 +189,10 @@ def _run_desk(db: Session, job_id: int, req: dict) -> None:
         db.rollback()
         item = db.get(DeskItem, item_id)
         if item is not None:
-            item.status, item.error = "failed", daily_desk.friendly_error(e)
+            if is_ai_busy(e):  # the job waits for the AI; the item stays "writing" so the hourly run leaves it alone
+                item.status, item.error = "writing", "Waiting for the AI (rate-limited); it starts again by itself."
+            else:
+                item.status, item.error = "failed", daily_desk.friendly_error(e)
             db.commit()
         raise
     item = db.get(DeskItem, item_id)
@@ -254,8 +281,124 @@ def _run_workspace(db: Session, job_id: int, req: dict) -> None:
 
 
 def _fail(db: Session, job: DraftJob, error: str) -> None:
-    job.status, job.step, job.error, job.finished_at = "failed", None, error, _now()
+    job.status, job.step, job.error, job.finished_at, job.retry_at = "failed", None, error, _now(), None
     db.commit()
+
+
+def _release_desk_item(db: Session, job: DraftJob, error: str) -> None:
+    """A desk job that stopped waiting: hand its item back to the desk (Write draft), not auto-retried."""
+    from app.models import DeskItem
+
+    item_id = (job.request or {}).get("desk_item_id")
+    item = db.get(DeskItem, item_id) if item_id else None
+    if item is not None and item.status == "writing":
+        item.status, item.error = "older", error
+
+
+def wait_minutes(waits: int) -> int:
+    return WAIT_STEPS_MIN[min(max(waits, 1), len(WAIT_STEPS_MIN)) - 1]
+
+
+def _wait_for_ai(db: Session, job: DraftJob) -> None:
+    """The AI was rate-limited: park the job; resume_waiting() starts it again later."""
+    job.ai_waits = (job.ai_waits or 0) + 1
+    if job.ai_waits > MAX_AI_WAITS:
+        _release_desk_item(db, job, GAVE_UP)
+        _fail(db, job, GAVE_UP)
+        return
+    minutes = wait_minutes(job.ai_waits)
+    job.status, job.step, job.finished_at = WAITING, None, None
+    job.retry_at = _now() + timedelta(minutes=minutes)
+    job.error = (
+        f"Waiting for the AI (rate-limited). It starts again by itself in about {minutes} min, "
+        "once the other stories are done."
+    )
+    db.commit()
+
+
+def ai_ready() -> bool:
+    """At least one AI provider has a key that isn't resting after a 429 (as far as this process knows)."""
+    from app.services.llm.router import get_router
+
+    for p in get_router().providers.values():
+        if not p.available():
+            continue
+        pool = getattr(p, "pool", None)
+        if pool is None or not pool.all_resting():
+            return True
+    return False
+
+
+def resume_waiting(db: Session, *, force: bool = False) -> int:
+    """Start waiting jobs again once every other story has finished and the AI has cooled down.
+
+    Releases at most WORKERS jobs at a time (oldest first); if the AI is still busy they simply wait
+    again, a little longer. Returns how many were started."""
+    if db.scalar(select(func.count()).select_from(DraftJob).where(DraftJob.status.in_(["queued", "running"]))):
+        return 0  # the others go first: "after all ends"
+    if not force and not ai_ready():
+        return 0
+    now = _now()
+    due = [
+        j for j in db.scalars(
+            select(DraftJob).where(DraftJob.status == WAITING, DraftJob.dismissed.is_(False)).order_by(DraftJob.id)
+        )
+        if j.retry_at is None or _aware(j.retry_at) <= now
+    ][:WORKERS]
+    for job in due:
+        _requeue(job)
+    db.commit()
+    for job in due:
+        start(job.id)
+    return len(due)
+
+
+def start_now(db: Session, job: DraftJob) -> DraftJob:
+    """An editor pressed Start now on a waiting job: queue it at once (it may wait again if the AI is still busy)."""
+    _requeue(job)
+    db.commit()
+    start(job.id)
+    return job
+
+
+def cancel_waiting(db: Session, job: DraftJob) -> None:
+    """An editor removed a waiting job from the list: it won't start again."""
+    msg = "Stopped waiting for the AI (removed from Being written)."
+    _release_desk_item(db, job, msg)
+    job.status, job.error, job.retry_at, job.finished_at, job.dismissed = "failed", msg, None, _now(), True
+    db.commit()
+
+
+def _requeue(job: DraftJob) -> None:
+    job.status, job.step, job.retry_at, job.started_at, job.finished_at = "queued", None, None, None, None
+    job.error = None
+
+
+def _aware(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt  # SQLite hands back naive datetimes
+
+
+_resumer_started = False
+
+
+def start_resumer() -> None:
+    """Background loop (one per process) that restarts waiting jobs; see resume_waiting()."""
+    global _resumer_started
+    if _resumer_started:
+        return
+    _resumer_started = True
+
+    def loop() -> None:
+        while True:
+            time.sleep(RESUME_EVERY_S)
+            try:
+                with session_factory() as db:
+                    if n := resume_waiting(db):
+                        log.info("Started %s story job(s) again that were waiting for the AI", n)
+            except Exception:  # noqa: BLE001 - never let the loop die
+                log.exception("Resuming waiting story jobs failed; trying again shortly")
+
+    threading.Thread(target=loop, name="draft-job-resumer", daemon=True).start()
 
 
 def recover_interrupted(db: Session) -> int:
@@ -270,8 +413,16 @@ def recover_interrupted(db: Session) -> int:
 
 
 def mark_stale(db: Session) -> None:
-    """Safety net for a job whose thread died without ending it (shown as failed, not spinning forever)."""
-    cutoff = _now() - STALE_AFTER
-    stale = db.scalars(select(DraftJob).where(DraftJob.status.in_(["queued", "running"]), DraftJob.created_at < cutoff)).all()
+    """Safety net for a job whose thread died without ending it (shown as failed, not spinning forever).
+
+    Running: started over STALE_AFTER ago. Queued: a big refresh queues dozens behind two workers, so only
+    after QUEUED_STALE_AFTER. Waiting jobs belong to no thread, so they are never stale."""
+    now = _now()
+    stale = db.scalars(
+        select(DraftJob).where(
+            ((DraftJob.status == "running") & (func.coalesce(DraftJob.started_at, DraftJob.created_at) < now - STALE_AFTER))
+            | ((DraftJob.status == "queued") & (DraftJob.created_at < now - QUEUED_STALE_AFTER))
+        )
+    ).all()
     for job in stale:
         _fail(db, job, INTERRUPTED)

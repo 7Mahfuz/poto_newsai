@@ -83,6 +83,9 @@ def list_articles(
     date_from: date | None = Query(None, description="First day (Eastern time) the draft was written"),
     date_to: date | None = Query(None, description="Last day (Eastern time), inclusive"),
     hide: list[str] = Query([], description="Hide drafts from these outlets (e.g. eventbrite): a word in the source name or URL"),
+    stream: str | None = Query(None, description="p24 (Potomac24 News Review) | general (General News Review); none = all"),
+    region: str | None = Query(None, description="General news: DC | MD | VA | PA"),
+    sort: str = Query("source", description="source: newest source article first | written: newest draft first"),
     page: int = Query(1, ge=1),
     size: int = Query(24, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -100,6 +103,8 @@ def list_articles(
         day_filters.append(GeneratedArticle.created_at >= daily_desk.day_bounds(date_from)[0])
     if date_to:
         day_filters.append(GeneratedArticle.created_at < daily_desk.day_bounds(date_to)[1])
+    if stream:  # the two review pages never mix: drafts made before streams existed are Potomac24 ("p24")
+        day_filters.append(GeneratedArticle.stream == stream)
     # How many drafts each hidden outlet keeps out of these days (before hiding), and the outlets in these days,
     # for the "hide another outlet" menu.
     words = list(dict.fromkeys(w.strip() for w in hide if w and w.strip()))[:20]
@@ -127,19 +132,37 @@ def list_articles(
         filters.append(or_(GeneratedArticle.headline.ilike(like), GeneratedArticle.summary.ilike(like)))
     # Topic counts respect the other filters but not the topic filter itself; type counts (the badges' filter)
     # likewise ignore the type filter.
+    # Each pill row's counts respect the other filters but not its own (state pills likewise).
     by_topic = GeneratedArticle.category == category if category else None
     by_type = GeneratedArticle.story_type == story_type if story_type else None
+    by_region = GeneratedArticle.region == region.upper() if region else None
     cat_stmt = select(GeneratedArticle.category, func.count()).group_by(GeneratedArticle.category)
     type_stmt = select(GeneratedArticle.story_type, func.count()).group_by(GeneratedArticle.story_type)
-    for f in filters + ([by_type] if by_type is not None else []):
+    region_stmt = select(GeneratedArticle.region, func.count()).where(GeneratedArticle.region.is_not(None)).group_by(GeneratedArticle.region)
+    for f in filters + [x for x in (by_type, by_region) if x is not None]:
         cat_stmt = cat_stmt.where(f)
-    for f in filters + ([by_topic] if by_topic is not None else []):
+    for f in filters + [x for x in (by_topic, by_region) if x is not None]:
         type_stmt = type_stmt.where(f)
-    filters += [f for f in (by_topic, by_type) if f is not None]
+    for f in filters + [x for x in (by_topic, by_type) if x is not None]:
+        region_stmt = region_stmt.where(f)
+    filters += [f for f in (by_topic, by_type, by_region) if f is not None]
     for f in filters:
         stmt, count_stmt = stmt.where(f), count_stmt.where(f)
     total = db.scalar(count_stmt) or 0
-    rows = db.scalars(stmt.order_by(GeneratedArticle.created_at.desc()).offset((page - 1) * size).limit(size)).all()
+    if sort == "written":
+        order = [GeneratedArticle.created_at.desc()]
+    else:
+        # Newest source first: when the outlet published the newest article behind the draft (the draft's own
+        # date when no source has a date, e.g. a transcript).
+        newest_source = (
+            select(func.max(RawArticle.published_at))
+            .join(GeneratedArticleSource, GeneratedArticleSource.raw_article_id == RawArticle.id)
+            .where(GeneratedArticleSource.generated_article_id == GeneratedArticle.id)
+            .correlate(GeneratedArticle)
+            .scalar_subquery()
+        )
+        order = [func.coalesce(newest_source, GeneratedArticle.created_at).desc(), GeneratedArticle.id.desc()]
+    rows = db.scalars(stmt.order_by(*order).offset((page - 1) * size).limit(size)).all()
     count_by_status = select(GeneratedArticle.status, func.count()).group_by(GeneratedArticle.status)
     for f in day_filters:
         count_by_status = count_by_status.where(f)
@@ -153,6 +176,7 @@ def list_articles(
         "counts": counts,
         "category_counts": dict(db.execute(cat_stmt).all()),
         "type_counts": dict(db.execute(type_stmt).all()),
+        "region_counts": dict(db.execute(region_stmt).all()),
         "hidden_counts": hidden_counts,
         "source_counts": dict(db.execute(outlets).all()),
     }

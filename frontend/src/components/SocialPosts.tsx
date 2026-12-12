@@ -1,5 +1,5 @@
 /**
- * Review queue "Get social posts": reads the chosen days' LinkedIn and Facebook posts from the Potomac24 list through
+ * Potomac24 News Review "Get social posts": reads the chosen days' LinkedIn and Facebook posts from the Potomac24 list through
  * Apify, merges posts about stories the desk already has, and writes drafts for the new ones.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -124,7 +124,7 @@ function SocialDialog({ pages, from, to, rangeText, onClose }: { pages: { linked
         <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-muted">
           <li>Reads posts published <b className="text-ink">{rangeText === 'today' ? 'today' : `on ${rangeText}`}</b> (Eastern time) from the Potomac24 list, through Apify. Change the dates on the queue to read other days.</li>
           <li>A post about a story the desk already has is added to that story as a source, so you get one draft, not two.</li>
-          <li>New posts get a draft from the post and the article it links to. Short posts with no link wait on the Daily desk.</li>
+          <li>New posts get a draft from the post and the article it links to. Short posts with no link wait on the Potomac24 Daily Desk.</li>
           <li>Posts already read are skipped, so pressing it again later only picks up new ones.</li>
           {days > 1 && <li>Reading {days} days costs about {days} times as much as one day.</li>}
         </ul>
@@ -179,7 +179,7 @@ function summary(run: SocialRun): string {
     s.posts ? `${plural(s.posts, 'post')} ${fromRange}` : `No new posts ${fromRange}`,
     s.merged ? `${s.merged} added to stories the desk already had` : null,
     s.writing ? `${plural(s.writing, 'draft')} being written` : null,
-    s.short ? `${s.short} short ${s.short === 1 ? 'post waits' : 'posts wait'} on the Daily desk` : null,
+    s.short ? `${s.short} short ${s.short === 1 ? 'post waits' : 'posts wait'} on the Potomac24 Daily Desk` : null,
     s.seen ? `${s.seen} read before` : null,
     s.left ? `${s.left} more next time` : null,
   ].filter(Boolean)

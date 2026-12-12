@@ -230,9 +230,9 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
   return (
     <div>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <Tip tip={{ title: 'Back to review queue', description: 'Return to the drafts queue.' }}>
-          <Link to="/queue" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
-            <ArrowLeft className="size-4" /> Review queue
+        <Tip tip={{ title: `Back to ${article.stream === 'general' ? 'General News Review' : 'Potomac24 News Review'}`, description: 'Return to the drafts.' }}>
+          <Link to={article.stream === 'general' ? '/general' : '/queue'} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+            <ArrowLeft className="size-4" /> {article.stream === 'general' ? 'General News Review' : 'Potomac24 News Review'}
           </Link>
         </Tip>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 font-mono text-[0.6875rem] text-faint">
@@ -462,7 +462,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
 function StoryTypePicker({ value, onChange }: { value: StoryType; onChange: (v: StoryType) => void }) {
   const m = storyTypeMeta(value)
   return (
-    <Tip tip={{ title: 'Change type', description: `${m.desc} Pick News, Event, Funding or Pitch competition: it sets the badge and the Review queue filter.` }}>
+    <Tip tip={{ title: 'Change type', description: `${m.desc} Pick News, Event, Funding or Pitch competition: it sets the badge and the Potomac24 News Review filter.` }}>
       <label className={clsx('relative inline-flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5 text-[0.6875rem] font-semibold', m.chip)}>
         <m.icon className="size-3" strokeWidth={2.25} />
         {m.label}
@@ -900,7 +900,7 @@ function Decision({
             className="w-full"
             loading={pending}
             disabled={locked}
-            tip={{ title: 'Move back to review', description: 'Reopen this story in the Review queue.' }}
+            tip={{ title: 'Move back to review', description: 'Reopen this story in the Potomac24 News Review.' }}
             disabledReason={lockedReason}
             onClick={() => onReview('reopen')}
           >
@@ -1348,7 +1348,7 @@ function SourceCheck({ check }: { check: NonNullable<FactCheck['source_check']> 
                   {l.title || l.url}
                 </a>
                 <p className="mt-1 text-faint">{l.why}</p>
-                {l.own_story && <p className="mt-1 text-muted">Kept on the Daily desk as its own story; the next hourly run writes it.</p>}
+                {l.own_story && <p className="mt-1 text-muted">Kept on the Potomac24 Daily Desk as its own story; the next hourly run writes it.</p>}
               </li>
             ))}
           </ul>

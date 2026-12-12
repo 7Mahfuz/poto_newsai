@@ -192,7 +192,7 @@ export function Potomac24() {
                     <p className="font-medium">Follow automatically (optional)</p>
                     <p className="mt-0.5 text-sm text-muted">
                       Instead of picking by hand, NewsAI can check these organizations every hour, save new articles, and draft
-                      stories by itself when several outlets report the same news. Those drafts also land in the Review queue.
+                      stories by itself when several outlets report the same news. Those drafts also land in the Potomac24 News Review.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">

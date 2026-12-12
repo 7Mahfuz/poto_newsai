@@ -246,20 +246,38 @@ def test_free_sources_are_paused_unless_switched_on(db, monkeypatch, sqlite_sess
     ran = []
     monkeypatch.setattr(pipeline, "SessionLocal", sqlite_session_factory)
     monkeypatch.setattr(daily_desk, "step_scan", lambda db, e: ran.append("scan") or {})
-    monkeypatch.setattr(daily_desk, "step_write", lambda db, e, n: ran.append("write") or {})
+    monkeypatch.setattr(daily_desk, "step_scan_general", lambda db, e: ran.append("general_scan") or {})
+    monkeypatch.setattr(daily_desk, "step_write", lambda db, e, n, stream="p24": ran.append(
+        "write" if stream == "p24" else f"{stream}_write:{n}") or {})
     monkeypatch.setattr(pipeline, "step_fetch", lambda *a, **k: ran.append("fetch") or {})
     monkeypatch.setattr(pipeline, "step_extract", lambda *a, **k: ran.append("extract") or {})
     monkeypatch.setattr(pipeline, "cluster_new_articles", lambda *a, **k: ran.append("cluster") or {})
     monkeypatch.setattr(pipeline, "step_generate", lambda *a, **k: ran.append("generate") or {})
 
     pipeline.run_pipeline("cron")
-    assert ran == ["scan", "write"]
+    # General News runs after the Potomac24 list, capped per run.
+    assert ran == ["scan", "write", "general_scan", "general_write:10"]
 
     ran.clear()
     with sqlite_session_factory() as s:
         daily_desk.set_free_sources(s, True)
     pipeline.run_pipeline("cron")
-    assert ran == ["scan", "write", "fetch", "extract", "cluster", "generate"]
+    assert ran == ["scan", "write", "general_scan", "general_write:10", "fetch", "extract", "cluster", "generate"]
+
+
+def test_general_news_waits_when_the_ai_is_busy_with_potomac24(db, monkeypatch, sqlite_session_factory):
+    from app.models import PipelineRun
+    from app.services import pipeline
+
+    ran = []
+    monkeypatch.setattr(pipeline, "SessionLocal", sqlite_session_factory)
+    monkeypatch.setattr(daily_desk, "step_scan", lambda db, e: {})
+    monkeypatch.setattr(daily_desk, "step_scan_general", lambda db, e: {})
+    monkeypatch.setattr(daily_desk, "step_write", lambda db, e, n, stream="p24": ran.append(stream) or {"ai_busy": True})
+    run = pipeline.run_pipeline("cron")
+    assert ran == ["p24"]  # general news was not written: Potomac24 drafts go first
+    with sqlite_session_factory() as s:
+        assert s.get(PipelineRun, run.id).stats["general_write"]["ai_busy"] is True
 
 
 # ---- categories --------------------------------------------------------------------------------------------
@@ -325,6 +343,29 @@ def test_desk_api_lists_today_by_section_and_edits_items(api, db, fake):
 def test_desk_settings_switch_free_sources(api):
     assert api.get("/api/desk/settings").json() == {"free_sources": False}
     assert api.put("/api/desk/settings", json={"free_sources": True}).json() == {"free_sources": True}
+
+
+def test_desk_item_waiting_for_the_ai_is_left_to_its_job(api, db, fake, stored_page, monkeypatch, sqlite_session_factory):
+    from app.models import DraftJob
+    from app.services import draft_jobs, writer
+
+    monkeypatch.setattr(draft_jobs, "session_factory", sqlite_session_factory)
+    monkeypatch.setattr(draft_jobs, "start", draft_jobs.run)
+    monkeypatch.setattr(daily_desk, "generate_from_sources", lambda *a, **k: (_ for _ in ()).throw(writer.LLMError("429 rate limit")))
+    item = _queued(db)
+    item.status = "older"
+    db.commit()
+    assert api.post(f"/api/desk/items/{item.id}/write").status_code == 202
+    job = api.get("/api/draft-jobs").json()[0]
+    assert job["status"] == "waiting"
+    db.expire_all()
+    item = db.get(DeskItem, item.id)
+    assert item.status == "writing" and "Waiting for the AI" in item.error
+    assert daily_desk._due(db, 5, NOW + timedelta(hours=3)) == []  # not "stuck": its job is waiting
+    assert api.post(f"/api/draft-jobs/{job['id']}/dismiss").status_code == 204
+    db.expire_all()
+    assert db.get(DeskItem, item.id).status == "older"  # back on the desk with Write draft
+    assert db.get(DraftJob, job["id"]).status == "failed"
 
 
 def test_write_an_older_item_on_request(api, db, fake, stored_page, ai_images, monkeypatch, sqlite_session_factory):

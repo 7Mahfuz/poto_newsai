@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { CalendarDays, DownloadCloud, Eye, EyeOff, LayoutGrid, Link2, Newspaper, Search, ShieldAlert, ShieldCheck, Trash2, X } from 'lucide-react'
+import { ArrowDownWideNarrow, CalendarDays, DownloadCloud, Eye, EyeOff, LayoutGrid, Link2, MapPin, Newspaper, Search, ShieldAlert, ShieldCheck, Trash2, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -19,7 +19,29 @@ import { toast } from 'sonner'
 import { CATEGORIES, categoryMeta } from '../lib/categories'
 import { ago, easternDate, isDateOnly } from '../lib/format'
 import { inkForName } from '../lib/ink'
-import type { ArticleCard, ArticleStatus, StoryType } from '../lib/types'
+import type { ArticleCard, ArticleStatus, NewsStream, Region, StoryType } from '../lib/types'
+
+/** General News states, in the order of the pills. */
+const REGIONS: { key: Region; name: string }[] = [
+  { key: 'DC', name: 'Washington, DC' },
+  { key: 'MD', name: 'Maryland' },
+  { key: 'VA', name: 'Virginia' },
+  { key: 'PA', name: 'Pennsylvania' },
+]
+
+/** The two review pages: same queue, different news. */
+const STREAM_PAGE: Record<NewsStream, { name: string; intro: string; emptyHint: string }> = {
+  p24: {
+    name: 'Potomac24 News Review',
+    intro: 'AI-written stories from the Potomac24 list wait here until you approve them. Nothing is published automatically.',
+    emptyHint: 'New ones: scan sources and pick headlines (Potomac24 news or Sources page), or wait for the hourly automatic check.',
+  },
+  general: {
+    name: 'General News Review',
+    intro: 'AI-written stories from regional news websites in DC, Maryland, Virginia and Pennsylvania. Nothing is published automatically.',
+    emptyHint: 'New ones: press Refresh news, write one from the General Daily Desk, or wait for the hourly check (up to 10 drafts an hour, after Potomac24).',
+  },
+}
 
 /** Today in the newsroom's time zone (the server counts days in Eastern time too). */
 const easternToday = () =>
@@ -73,8 +95,13 @@ const TABS: { key: ArticleStatus | ''; label: string; desc: string }[] = [
   { key: '', label: 'All', desc: 'Every story across all editorial statuses.' },
 ]
 
-export function Queue() {
+export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
+  const page_ = STREAM_PAGE[stream]
+  const general = stream === 'general'
   const [params, setParams] = useSearchParams()
+  const region = (general ? (params.get('region') ?? '').toUpperCase() : '') as Region | ''
+  // Newest source story first (when the outlet published it); "written" = newest draft first.
+  const sort: 'source' | 'written' = params.get('sort') === 'written' ? 'written' : 'source'
   const status = (params.get('status') ?? 'draft') as ArticleStatus | ''
   const category = params.get('category') ?? ''
   const storyType = (params.get('type') ?? '') as StoryType | ''
@@ -117,12 +144,15 @@ export function Queue() {
     return () => clearTimeout(t)
   }, [search, q, setParams])
 
-  const go = (next: { status?: string; category?: string; type?: string; page?: number }) => {
+  const go = (next: { status?: string; category?: string; type?: string; region?: string; sort?: string; page?: number }) => {
     const p: Record<string, string> = { status: next.status ?? status }
     const c = next.category ?? category
     if (c) p.category = c
     const t = next.type ?? storyType
     if (t) p.type = t
+    const r = next.region ?? region
+    if (r) p.region = r
+    if ((next.sort ?? sort) === 'written') p.sort = 'written'
     if (q) p.q = q
     if (from !== yesterday) p.from = from
     if (to !== today) p.to = to
@@ -151,15 +181,20 @@ export function Queue() {
 
   const hidden = useHiddenOutlets()
   const list = useQuery({
-    queryKey: ['articles', status, category, storyType, q, page, from, to, hidden.hide],
+    queryKey: ['articles', stream, status, category, storyType, region, sort, q, page, from, to, hidden.hide],
     queryFn: () =>
-      api.articles({ status: status || undefined, category: category || undefined, story_type: storyType || undefined, q, page, size: 24, date_from: from, date_to: to, hide: hidden.hide }),
+      api.articles({
+        stream, status: status || undefined, category: category || undefined, story_type: storyType || undefined, region: region || undefined,
+        sort, q, page, size: 24, date_from: from, date_to: to, hide: hidden.hide,
+      }),
     placeholderData: keepPreviousData,
     enabled: loaded,
   })
   const counts = loaded ? list.data?.counts ?? {} : {}
   const catCounts = loaded ? list.data?.category_counts ?? {} : {}
   const typeCounts = loaded ? list.data?.type_counts ?? {} : {}
+  const regionCounts = loaded ? list.data?.region_counts ?? {} : {}
+  const inRegions = Object.values(regionCounts).reduce((a, b) => a + (b ?? 0), 0)
   const titleBits = [storyType ? storyTypeMeta(storyType).plural : '', category].filter(Boolean)
   const inTypes = Object.values(typeCounts).reduce((a, b) => a + (b ?? 0), 0)
   const total = Object.values(counts).reduce((a, b) => a + (b ?? 0), 0)
@@ -175,12 +210,16 @@ export function Queue() {
 
   return (
     <div>
-      <PageHeader eyebrow="Review queue" title={titleBits.length ? `${titleBits.join(' · ')} drafts` : 'Drafts'} actions={<div className="flex flex-wrap gap-2"><SocialPostsButton from={from} to={to} /><RefreshNewsButton from={from} to={to} rangeText={rangeText} /></div>}>
-        AI-written stories wait here until you approve them. Nothing is published automatically.
+      <PageHeader
+        eyebrow={page_.name}
+        title={titleBits.length || region ? `${[region && REGIONS.find((r) => r.key === region)?.name, ...titleBits].filter(Boolean).join(' · ')} drafts` : 'Drafts'}
+        actions={<div className="flex flex-wrap gap-2">{!general && <SocialPostsButton from={from} to={to} />}<RefreshNewsButton from={from} to={to} rangeText={rangeText} stream={stream} /></div>}
+      >
+        {page_.intro}
       </PageHeader>
 
-      <RefreshStatus />
-      <SocialStatusCard />
+      <RefreshStatus stream={stream} />
+      {!general && <SocialStatusCard />}
       <DraftJobsPanel />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -228,7 +267,28 @@ export function Queue() {
         </div>
       </div>
 
-      <DayRange today={today} yesterday={yesterday} from={from} to={to} onChange={setDays} />
+      <div className="flex flex-wrap items-start justify-between gap-x-4">
+        <DayRange today={today} yesterday={yesterday} from={from} to={to} onChange={setDays} />
+        <SortToggle sort={sort} onChange={(next) => go({ sort: next })} />
+      </div>
+
+      {/* General News: state pills (DC / MD / VA / PA) */}
+      {general && (
+        <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Filter by state">
+          <TopicChip label="All states" icon={MapPin} count={inRegions} active={!region} onClick={() => go({ region: '' })} desc={`Show drafts from all four states (${inRegions}).`} />
+          {REGIONS.map((r) => (
+            <TopicChip
+              key={r.key}
+              label={r.name}
+              icon={MapPin}
+              count={regionCounts[r.key] ?? 0}
+              active={region === r.key}
+              onClick={() => go({ region: region === r.key ? '' : r.key })}
+              desc={regionCounts[r.key] ? `Only drafts from ${r.name} news websites (${regionCounts[r.key]}).` : `No ${r.name} drafts in this view.`}
+            />
+          ))}
+        </div>
+      )}
 
       {/* Type filter (the badges): News / Events / Funding / Pitch competitions */}
       <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Filter by type">
@@ -301,7 +361,7 @@ export function Queue() {
       ) : list.data && list.data.items.length === 0 ? (
         <Empty
           icon={<Newspaper className="size-6" />}
-          title={q ? 'No drafts match that search' : storyType ? `No ${storyTypeMeta(storyType).plural.toLowerCase()} drafts here` : category ? `No ${category} drafts here` : status === 'draft' ? `No drafts waiting from ${rangeText}` : `Nothing here from ${rangeText}`}
+          title={q ? 'No drafts match that search' : storyType ? `No ${storyTypeMeta(storyType).plural.toLowerCase()} drafts here` : category ? `No ${category} drafts here` : region ? `No ${REGIONS.find((r) => r.key === region)?.name} drafts here` : status === 'draft' ? `No drafts waiting from ${rangeText}` : `Nothing here from ${rangeText}`}
           action={
             hiddenTotal > 0 && !storyType && !category && !q ? (
               <Button tip={{ title: 'Show hidden outlets', description: `Show the ${hiddenTotal} draft${hiddenTotal === 1 ? '' : 's'} from ${hidden.hide.join(', ')}.` }} onClick={() => changeHidden(hidden.showAll)}>
@@ -315,17 +375,21 @@ export function Queue() {
               <Button tip={{ title: 'Show all topics', description: 'Clear the active topic filter.' }} onClick={() => go({ category: '' })}>
                 Show all topics
               </Button>
-            ) : status === 'draft' && !q ? (
+            ) : region ? (
+              <Button tip={{ title: 'Show all states', description: 'Clear the state filter.' }} onClick={() => go({ region: '' })}>
+                Show all states
+              </Button>
+            ) : status === 'draft' && !q && !general ? (
               <RunButton />
             ) : undefined
           }
         >
           {hiddenTotal > 0 && !storyType && !category && !q
             ? `${hiddenTotal} draft${hiddenTotal === 1 ? ' is' : 's are'} hidden because ${hiddenTotal === 1 ? 'it comes' : 'they come'} from ${hidden.hide.join(', ')}.`
-            : category || storyType
-            ? 'Try another type, topic or status tab.'
+            : category || storyType || region
+            ? `Try another ${general ? 'state, ' : ''}type, topic or status tab.`
             : status === 'draft' && !q
-              ? `Earlier drafts: pick other dates above. New ones: scan sources and pick headlines (Potomac24 news or Sources page), or wait for the hourly automatic check.`
+              ? `Earlier drafts: pick other dates above. ${page_.emptyHint}`
               : 'Try another tab, search term or dates.'}
         </Empty>
       ) : (
@@ -509,12 +573,12 @@ function TypeChip({ label, icon: Icon, tone, count, active, onClick, desc }: { l
   )
 }
 
-function TopicChip({ label, icon: Icon, count, active, onClick }: { label: string; icon: typeof LayoutGrid; count: number; active: boolean; onClick: () => void }) {
+function TopicChip({ label, icon: Icon, count, active, onClick, desc }: { label: string; icon: typeof LayoutGrid; count: number; active: boolean; onClick: () => void; desc?: string }) {
   return (
     <Tip
       tip={{
-        title: label === 'All topics' ? 'All topics' : `Topic: ${label}`,
-        description: label === 'All topics' ? `Show drafts across every topic (${count}).` : count ? `Filter to ${count} ${label} item${count === 1 ? '' : 's'}.` : `No ${label} drafts in this view.`,
+        title: desc ? label : label === 'All topics' ? 'All topics' : `Topic: ${label}`,
+        description: desc ?? (label === 'All topics' ? `Show drafts across every topic (${count}).` : count ? `Filter to ${count} ${label} item${count === 1 ? '' : 's'}.` : `No ${label} drafts in this view.`),
       }}
     >
       <button
@@ -531,6 +595,33 @@ function TopicChip({ label, icon: Icon, count, active, onClick }: { label: strin
         <span className={clsx('font-mono text-[0.6875rem]', active ? 'opacity-80' : 'text-faint')}>{count}</span>
       </button>
     </Tip>
+  )
+}
+
+/** Order of the drafts: newest source story first (default), or newest draft first. */
+function SortToggle({ sort, onChange }: { sort: 'source' | 'written'; onChange: (s: 'source' | 'written') => void }) {
+  const options = [
+    { key: 'source' as const, label: 'Newest source', desc: 'Drafts whose source story was published most recently come first (when the outlet published it).' },
+    { key: 'written' as const, label: 'Newest written', desc: 'Drafts NewsAI wrote most recently come first.' },
+  ]
+  return (
+    <div className="mb-4 flex items-center gap-2 text-[0.8125rem]" role="group" aria-label="Sort drafts">
+      <ArrowDownWideNarrow className="size-4 text-faint" aria-hidden />
+      <div className="flex gap-1 rounded-lg border border-line-soft bg-panel p-0.5">
+        {options.map((o) => (
+          <Tip key={o.key} tip={{ title: `Sort: ${o.label}`, description: o.desc }}>
+            <button
+              type="button"
+              aria-pressed={sort === o.key}
+              onClick={() => onChange(o.key)}
+              className={clsx('rounded-md px-2.5 py-1 transition-colors', sort === o.key ? 'bg-panel-2 font-medium text-ink' : 'text-muted hover:text-ink')}
+            >
+              {o.label}
+            </button>
+          </Tip>
+        ))}
+      </div>
+    </div>
   )
 }
 
@@ -551,7 +642,7 @@ function DeleteDraft({ a }: { a: ArticleCard }) {
       body: (
         <>
           <span className="font-medium text-ink">{a.headline}</span> will be removed for good. The news it came from stays on the
-          Daily desk, where you can have it written again.
+          {a.stream === 'general' ? 'General Daily Desk' : 'Potomac24 Daily Desk'}, where you can have it written again.
         </>
       ),
       confirmLabel: 'Delete draft',
@@ -599,6 +690,11 @@ function DraftCard({ a, i }: { a: ArticleCard; i: number }) {
         <div className="flex flex-1 flex-col p-5">
           <span className="flex items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-[0.14em] text-accent">
             <topic.icon className="size-3.5" /> {a.category}
+            {a.region && (
+              <span className="ml-1 inline-flex items-center gap-1 rounded border border-line-soft px-1.5 py-px text-muted">
+                <MapPin className="size-3" /> {a.region}
+              </span>
+            )}
           </span>
           <h3 className="display mt-2 text-xl font-semibold leading-tight group-hover:text-accent">{a.headline}</h3>
           {a.summary && <p className="mt-2 line-clamp-2 text-sm text-muted">{a.summary}</p>}

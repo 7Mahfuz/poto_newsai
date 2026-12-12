@@ -376,7 +376,7 @@ function StoryBar({ count, onClear, onWrite }: { count: number; onClear: () => v
           variant="primary"
           icon={<Sparkles className="size-3.5" />}
           onClick={onWrite}
-          tip={{ title: count === 1 ? 'Write a story' : 'Write a roundup', description: 'Choose a style, then the AI writes a draft for the Review queue.', effect: 'ai' }}
+          tip={{ title: count === 1 ? 'Write a story' : 'Write a roundup', description: 'Choose a style, then the AI writes a draft for the Potomac24 News Review.', effect: 'ai' }}
         >
           {count === 1 ? 'Write story' : 'Write roundup'}
         </Button>
@@ -516,7 +516,7 @@ function OpportunityCard({
                 disabled={!canWrite(o)}
                 disabledReason={o.kind === 'event' ? "It's over, so a story would send readers to a past event." : 'It has closed, so a story would send readers to a closed program.'}
                 onClick={onWrite}
-                tip={{ title: 'Write story', description: 'The AI writes a news story from this card and puts it in the Review queue.', effect: 'ai' }}
+                tip={{ title: 'Write story', description: 'The AI writes a news story from this card and puts it in the Potomac24 News Review.', effect: 'ai' }}
               >
                 Write story
               </Button>

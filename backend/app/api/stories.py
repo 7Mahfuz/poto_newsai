@@ -237,8 +237,10 @@ def _get_job(db: Session, job_id: int) -> DraftJob:
 @router.post("/draft-jobs/{job_id}/retry", response_model=DraftJobOut, status_code=202)
 def retry_draft_job(job_id: int, db: Session = Depends(get_db)):
     old = _get_job(db, job_id)
+    if old.status == draft_jobs.WAITING:  # Start now: don't wait for the timer (it waits again if the AI is still busy)
+        return _job_out(draft_jobs.start_now(db, old))
     if old.status != "failed":
-        raise HTTPException(409, "Only a failed job can be tried again")
+        raise HTTPException(409, "Only a failed or waiting job can be tried again")
     old.dismissed = True
     return _job_out(draft_jobs.create(db, old.request, title=old.title))
 
@@ -248,6 +250,9 @@ def dismiss_draft_job(job_id: int, db: Session = Depends(get_db)):
     job = _get_job(db, job_id)
     if job.status in ("queued", "running"):
         raise HTTPException(409, "This story is still being written; it can be cleared once it finishes")
+    if job.status == draft_jobs.WAITING:  # stop waiting: it won't start again
+        draft_jobs.cancel_waiting(db, job)
+        return
     job.dismissed = True
     db.commit()
 

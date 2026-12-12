@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     embedding_dim: int = 768
     # Free-tier pacing (requests per minute)
     gemini_rpm: int = 10
+    # A Gemini call that hasn't answered by then is dropped and the router moves on to the next provider. A long
+    # story can take over 3 minutes; without a limit one hung request stalled the hourly run for half an hour.
+    gemini_timeout: float = 240.0
     groq_rpm: int = 30
 
     # Images (optional free APIs)
@@ -149,6 +152,11 @@ class Settings(BaseSettings):
     desk_max_drafts_per_run: int = 6
     desk_lookback_hours: int = 36
     desk_web_search: bool = True  # a post with no readable link: look its headline up on Bing News
+    # General News (regional news websites in DC, MD, VA, PA): the same hourly run, after the Potomac24 list.
+    # Capped, because the free AI is shared: Potomac24 drafts go first and general news never crowds them out.
+    general_news_enabled: bool = True
+    general_max_drafts_per_run: int = 10
+    general_lookback_hours: int = 12  # only news this recent is written automatically; the rest waits listed
 
     @property
     def is_production(self) -> bool:

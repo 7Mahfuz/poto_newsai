@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.models import AppSetting, DraftJob, GeneratedArticle, GeneratedArticleSource, RawArticle
 
 KEY_PREFIX = "scan:"
-ACTIVE = ("queued", "running")
+ACTIVE = ("queued", "running", "waiting")  # "waiting": rate-limited, starts again by itself
 
 
 def save(db: Session, name: str, result: dict) -> None:

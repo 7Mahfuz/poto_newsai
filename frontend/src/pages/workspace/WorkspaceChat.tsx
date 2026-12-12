@@ -133,7 +133,7 @@ export function WorkspaceChat({ w, onFindSpeakers, onChanged }: { w: Workspace; 
           <Chip icon={<MessageSquareQuote className="size-3.5" />} onClick={() => setQuotesOpen(true)} tip="The strongest quotes, word for word, each checked against the transcript." disabled={busy || transcripts === 0} disabledReason={transcripts === 0 ? 'Add a recording or transcript first.' : 'Wait for the answer first.'}>
             Pull quotes
           </Chip>
-          <Chip icon={<FileSignature className="size-3.5" />} onClick={() => setArticleOpen(true)} tip="Write a full draft in the Potomac24 house style from everything switched on. It also lands in the Review queue." disabled={materials === 0} disabledReason={noMaterialReason} primary>
+          <Chip icon={<FileSignature className="size-3.5" />} onClick={() => setArticleOpen(true)} tip="Write a full draft in the Potomac24 house style from everything switched on. It also lands in the Potomac24 News Review." disabled={materials === 0} disabledReason={noMaterialReason} primary>
             Write article
           </Chip>
           {w.message_list.length > 0 && (
@@ -503,7 +503,7 @@ function ArticleDialog({ open, w, materials, onClose, onStarted }: { open: boole
   const start = useMutation({
     mutationFn: () => api.writeArticle(w.id, { tone, note: note.trim() || null }),
     onSuccess: () => {
-      toast.success('Writing the article', { description: 'It takes a minute or two. It appears in this chat and in the Review queue when ready.' })
+      toast.success('Writing the article', { description: 'It takes a minute or two. It appears in this chat and in the Potomac24 News Review when ready.' })
       setNote('')
       onStarted()
       onClose()

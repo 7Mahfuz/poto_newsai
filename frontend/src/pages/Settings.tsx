@@ -21,7 +21,7 @@ const PROMPT_INFO: Record<string, { title: string; desc: string }> = {
   transcript_writer: { title: 'Transcript writer', desc: 'Writes the story on the From transcript page, from the transcript fact sheets only.' },
   transcript_polish: { title: 'Transcript polish', desc: 'Cleans up a recorded transcript on the Record & transcribe page: punctuation, filler words, paragraphs. Keeps every statement.' },
   transcript_revise: { title: 'Transcript edits', desc: 'Makes the change an editor asks for in their own words on the Record & transcribe page.' },
-  desk_tags: { title: 'Daily desk filing', desc: 'Files each automatic Daily desk draft under potomac24.com categories, picks News, Events or Funding, and describes the AI picture.' },
+  desk_tags: { title: 'Potomac24 Daily Desk filing', desc: 'Files each automatic Potomac24 Daily Desk draft under potomac24.com categories, picks News, Events or Funding, and describes the AI picture.' },
   image_keywords: { title: 'Image search', desc: 'Suggests stock-photo searches for the story.' },
   opportunity_extract: { title: 'Funding & pitch reader', desc: 'Reads a page or news item and fills in a funding program or pitch competition: amount, deadline, who can apply, apply link. Never guesses.' },
   opportunity_writer: { title: 'Funding & pitch story writer', desc: 'Writes a story (or a roundup) from Live cards on the Funding and Pitch competitions pages, using only the card details.' },

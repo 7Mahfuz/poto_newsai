@@ -85,7 +85,7 @@ export interface RawArticleDetail extends RawArticle {
   links?: SourceLink[] | null
 }
 
-/** What a draft is about: its badge on the Review queue, Review page and Daily desk. */
+/** What a draft is about: its badge on the Potomac24 News Review, Review page and Potomac24 Daily Desk. */
 export type StoryType = 'news' | 'event' | 'funding' | 'pitch'
 
 /** What a reader can do with a link: apply, register, donate, volunteer, or take part (survey, vote, petition). */
@@ -100,7 +100,7 @@ export interface SourceLink {
   in?: 'page'
 }
 
-/** An application deadline or an event / pitch day, from the cards or the Daily desk event behind a draft. */
+/** An application deadline or an event / pitch day, from the cards or the Potomac24 Daily Desk event behind a draft. */
 export interface KeyDate {
   label: string
   /** YYYY-MM-DD when date_only, else a full timestamp. */
@@ -111,6 +111,11 @@ export interface KeyDate {
   /** The program or event it belongs to (roundups have several). */
   what: string
 }
+
+/** Which review page a draft belongs to. */
+export type NewsStream = 'p24' | 'general'
+/** General News states. */
+export type Region = 'DC' | 'MD' | 'VA' | 'PA'
 
 export interface ArticleCard {
   id: number
@@ -132,6 +137,10 @@ export interface ArticleCard {
   /** Newest publish time among the sources, or null when no source gave one. */
   source_published_at: string | null
   story_type: StoryType
+  /** p24 = Potomac24 News Review; general = General News Review (regional news websites). */
+  stream: NewsStream
+  /** General news: the state the outlet covers. */
+  region: Region | null
   /** How to apply / register, from the sources. */
   apply_links: SourceLink[]
   /** Source pages plus the links found in them. */
@@ -179,10 +188,10 @@ export interface FactCheck {
   /** The text was edited after this check ran. */
   stale?: boolean
   overrides?: { action: string; risks: ReviewRisk[]; by: string; at: string }[]
-  /** Daily desk drafts from social posts: pages (or posts) the same-story double checks kept out of the draft,
+  /** Potomac24 Daily Desk drafts from social posts: pages (or posts) the same-story double checks kept out of the draft,
    *  and a page found on the web for a post that had no readable link. */
   source_check?: {
-    /** own_story: it had been merged into this story; now it's a story of its own on the Daily desk. */
+    /** own_story: it had been merged into this story; now it's a story of its own on the Potomac24 Daily Desk. */
     left_out: { url: string; title: string; why: string; own_story?: boolean }[]
     /** Same-story sources that arrived after the draft was written (kind: linkedin / facebook / website). */
     added_later?: { url: string; title: string; kind: string }[]
@@ -244,6 +253,9 @@ export type ArticlePatch = Partial<ArticleDetail> & { image_rights_confirmed?: b
 export interface ArticleDetail {
   id: number
   cluster_id: number | null
+  /** Which review page it belongs to. */
+  stream: NewsStream
+  region: Region | null
   headline: string
   slug: string
   dek: string | null
@@ -282,6 +294,8 @@ export interface ArticleList {
   counts: Partial<Record<ArticleStatus, number>>
   category_counts: Record<string, number>
   type_counts: Partial<Record<StoryType, number>>
+  /** General news drafts by state (respects the other filters, not the state filter itself). */
+  region_counts: Partial<Record<Region, number>>
   /** For each hidden outlet word, how many drafts in these days it keeps out of view */
   hidden_counts: Record<string, number>
   /** Outlets (source names) with drafts in these days, before hiding: for the "Hide an outlet" menu */
@@ -520,8 +534,13 @@ export interface DraftJob {
   id: number
   /** The first picked headline. */
   title: string
-  status: 'queued' | 'running' | 'done' | 'failed'
+  /** waiting = the AI was rate-limited; it starts again by itself once the other stories are done. */
+  status: 'queued' | 'running' | 'waiting' | 'done' | 'failed'
   step: 'reading' | 'writing' | null
+  /** While waiting: it starts again after this (and once no other story is being written). */
+  retry_at: string | null
+  /** How many times it has had to wait for the AI. */
+  ai_waits: number
   article_id: number | null
   headline: string | null
   /** Articles read in full and used. */
@@ -798,7 +817,7 @@ export interface CoverAIResult {
   model: string
 }
 
-// ---- Daily desk ------------------------------------------------------------------------------------------------
+// ---- Potomac24 Daily Desk ------------------------------------------------------------------------------------------------
 
 export type DeskSection = 'news' | 'events' | 'funding'
 /** queued (written next run) · writing · drafted · older (not written automatically) · skipped · failed · dismissed · duplicate */
@@ -825,6 +844,9 @@ export interface DeskItem {
   org_name: string
   channel: string | null
   section: DeskSection
+  stream: NewsStream
+  /** General news: the state the outlet covers. */
+  region: Region | null
   /** The badge: the draft's type once written, else the section's. */
   story_type: StoryType
   status: DeskStatus
@@ -844,7 +866,7 @@ export interface DeskItem {
 /** "new": only news without a draft; "full": also rewrite the days' drafts still in review. */
 export type RefreshMode = 'new' | 'full'
 
-/** Review queue "Refresh news" for chosen days. */
+/** Potomac24 News Review "Refresh news" for chosen days. */
 export interface DeskRefresh {
   status: 'running' | 'done' | 'failed'
   step: 'scan' | 'write' | null
@@ -857,7 +879,7 @@ export interface DeskRefresh {
   stats: { found?: number; new?: number; in_days?: number; removed?: number; kept?: number; writing?: number; left?: number; feed_errors?: number }
 }
 
-/** Review queue "Get social posts": today's LinkedIn and Facebook posts through Apify. */
+/** Potomac24 News Review "Get social posts": today's LinkedIn and Facebook posts through Apify. */
 export type SocialPlatform = 'linkedin' | 'facebook'
 
 export interface SocialRun {
@@ -916,9 +938,18 @@ export interface DeskDay {
     current_step: string | null
     started_at: string
     finished_at: string | null
-    stats: { scan?: Record<string, number>; write?: Record<string, number>; cards?: Record<string, number> }
+    stats: {
+      scan?: Record<string, number>
+      write?: Record<string, number>
+      cards?: Record<string, number>
+      general_scan?: Record<string, number>
+      general_write?: Record<string, number | boolean>
+    }
   } | null
-  auto: { max_per_run: number; lookback_hours: number; cron_minute: number; ai_images: boolean; orgs: number }
+  stream: NewsStream
+  auto: { max_per_run: number; lookback_hours: number; cron_minute: number; ai_images: boolean; orgs: number; enabled: boolean }
+  /** General News: the outlets read, by state. Empty for Potomac24. */
+  regions: { key: Region; name: string; outlets: string[] }[]
 }
 
 export interface P24Category {
