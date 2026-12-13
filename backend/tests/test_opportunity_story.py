@@ -51,7 +51,7 @@ def fake_llm(monkeypatch):
 
     fake = FakeProvider()
     monkeypatch.setattr(writer, "get_router", lambda: LLMRouter({"gemini": fake}, {}))
-    monkeypatch.setattr(writer.images, "find_candidates", lambda q, refs: [
+    monkeypatch.setattr(writer.images, "find_candidates", lambda q, refs, people=(): [
         {"url": "https://images.example/stock.jpg", "thumb": "", "credit": "Pexels", "link": "", "provider": "pexels", "license": "Pexels", "safe": True}
     ])
     return fake

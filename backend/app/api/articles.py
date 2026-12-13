@@ -19,6 +19,7 @@ from app.schemas import (
     ImageRemakeIn,
     ImageUploadIn,
     ImageSearchIn,
+    ImageTextIn,
     PolishIn,
     PolishOut,
     RegenerateIn,
@@ -26,7 +27,7 @@ from app.schemas import (
 )
 from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
-from app.services import daily_desk, draft_info, editorial, image_edit, images, p24_categories, pdf_export, radar, social, social_posts
+from app.services import daily_desk, draft_info, editorial, image_edit, images, p24_categories, pdf_export, photo_text, radar, social, social_posts
 from app.services import opportunity_story
 from app.services import links as link_tools
 from app.services.opportunity_story import is_card_source, regenerate_note, regenerate_prompt
@@ -368,15 +369,16 @@ def polish_article(article_id: int, body: PolishIn, db: Session = Depends(get_db
 
 @router.post("/{article_id}/images/search", response_model=ArticleDetail)
 def search_images(article_id: int, body: ImageSearchIn, db: Session = Depends(get_db)):
-    """Search the free image libraries with the editor's own words and add the results to the picker."""
+    """Search the free image libraries with the editor's own words and add the results to the picker. A public
+    figure's full name also finds their free portrait (official Congress photo; Wikidata with BOT_CONTACT)."""
     a = _get(db, article_id)
-    found = images.find_candidates([body.query], [])
+    # The words may be a public figure's name: their portrait (if any) comes first.
+    found = images.find_candidates([body.query], [], [body.query])
     if not found:
         raise HTTPException(
             404,
-            f'No free images found for "{body.query}". Try simpler words (a place, an object or a setting).'
-            if images.any_provider() else
-            "No image library is connected. Set PEXELS_API_KEY, UNSPLASH_ACCESS_KEY or BOT_CONTACT on the server.",
+            f'No free images found for "{body.query}". Try simpler words (a place, an object or a setting), or a '
+            "public figure's full name.",
         )
     existing = a.image_candidates or []
     known = {c["url"] for c in existing}
@@ -445,6 +447,29 @@ def remake_image(article_id: int, body: ImageRemakeIn, request: Request, db: Ses
     remade = daily_desk.remake_candidate(db, orig, out, body.instruction, _public_base(request))
     a.image_candidates = [remade, *(a.image_candidates or [])]
     a.image_url, a.image_credit = remade["url"], remade["credit"]
+    db.commit()
+    return _get(db, article_id)
+
+
+@router.post("/{article_id}/images/text", response_model=ArticleDetail)
+def add_text_to_image(article_id: int, body: ImageTextIn, request: Request, db: Session = Depends(get_db)):
+    """Put the editor's exact words (and the photo's credit) on one of the draft's pictures. Instant, no AI. The
+    result goes first in the image list and becomes the draft's image; the original stays in the list."""
+    a = _get(db, article_id)
+    orig = next((c for c in a.image_candidates or [] if c.get("url") == body.source_url), None)
+    if orig is None:
+        raise HTTPException(404, "That picture isn't in this draft's image list. Pick one from the Image panel.")
+    try:
+        photo_text.check_allowed(orig)
+        data = daily_desk.photo_bytes(db, photo_text.base_picture(orig))
+        credit = photo_text.credit_for(orig) if body.show_credit else None
+        out = photo_text.render(data, body.text, body.position, credit)
+    except photo_text.PhotoTextError as e:
+        raise HTTPException(409, str(e)) from e
+    except image_edit.ImageEditError as e:
+        raise HTTPException(404 if "no longer exists" in str(e) else 502, str(e)) from e
+    cand = photo_text.text_candidate(db, orig, out, body.text, _public_base(request))
+    daily_desk.add_candidate(a, cand, select=True)
     db.commit()
     return _get(db, article_id)
 

@@ -671,19 +671,106 @@ def _in_days(item: DeskItem, start: datetime, end: datetime) -> bool:
     return item.published_at is not None and start <= as_utc(item.published_at) < end
 
 
-def run_refresh(db: Session, date_from, date_to, mode: str, base_url: str | None = None, stream: str = "p24") -> dict:
+KEPT_STORY = ("approved", "published", "rejected")
+
+
+def wipe_days(db: Session, date_from, date_to, stream: str = "p24", social_from=None) -> dict:
+    """Full refresh, first step, done at once so the Review queue clears: delete the chosen days' news and the
+    drafts written from it that are still in review. The refresh then reads everything again.
+
+    Deleted: drafts in review written on those days from website news or social posts (the page lists drafts by
+    the day they were written), and the desk items published on those days or behind those drafts. LinkedIn and
+    Facebook posts are deleted only from `social_from` on (the days they are read again); with None they stay.
+    Kept: approved, published and rejected stories and their news, dismissed items, items being written right
+    now, and drafts not made from news (transcripts, recordings, Scoop Radar). Returns counts."""
+    from sqlalchemy.orm import selectinload
+
+    from app.services import social_posts
+
+    start, end = day_bounds(date_from)[0], day_bounds(date_to)[1]
+    social_start = day_bounds(social_from)[0] if social_from else None
+    items = list(db.scalars(select(DeskItem).where(DeskItem.stream == stream)))
+    by_url = {d.url: d for d in items}
+    linked = {d.article_id for d in items if d.article_id}
+    drafts = db.scalars(
+        select(GeneratedArticle).options(selectinload(GeneratedArticle.sources)).where(
+            GeneratedArticle.stream == stream, GeneratedArticle.status == "draft",
+            GeneratedArticle.created_at >= start, GeneratedArticle.created_at < end)
+    ).all()
+    # Only drafts made from the desk's news: linked to an item, or written from an item's page or post.
+    drop = {a.id: a for a in drafts if a.id in linked or any(s.url in by_url for s in a.sources)}
+    behind = {s.url for a in drop.values() for s in a.sources}
+
+    def kept_story(d: DeskItem) -> bool:
+        art = db.get(GeneratedArticle, d.article_id) if d.article_id else None
+        return art is not None and art.status in KEPT_STORY
+
+    def can_go(d: DeskItem) -> bool:
+        if d.status in ("writing", "dismissed") or kept_story(d):
+            return False
+        if d.channel in social_posts.PLATFORMS:  # only when it is read again
+            return social_start is not None and d.published_at is not None and social_start <= as_utc(d.published_at) < end
+        return True
+
+    gone: set[int] = set()
+    reset: list[DeskItem] = []
+    for d in items:
+        if not (_in_days(d, start, end) or d.article_id in drop or d.url in behind):
+            continue
+        if d.status in ("duplicate", "writing", "dismissed"):
+            continue  # a duplicate is decided with the item it was merged into, below
+        art = db.get(GeneratedArticle, d.article_id) if d.article_id else None
+        if art is not None and art.status == "draft" and _in_days(d, start, end):
+            drop[art.id] = art  # the day's news written later: its draft goes too (written again)
+        if can_go(d):
+            gone.add(d.id)
+        elif d.article_id in drop or (art is None and d.status == "drafted"):
+            reset.append(d)  # a post that isn't read again: written again from what the desk has
+    for d in items:
+        if d.status != "duplicate" or not (_in_days(d, start, end) or d.url in behind or (d.extra or {}).get("merged_into") in gone):
+            continue
+        target = (d.extra or {}).get("merged_into")
+        if target is not None and target not in gone:
+            continue  # merged into a story that stays: stays with it
+        if can_go(d):
+            gone.add(d.id)
+        else:  # the item it joined is gone, but it can't be read again: a story of its own
+            d.extra = {k: v for k, v in (d.extra or {}).items() if k != "merged_into"} or None
+            d.status = "older"
+    for d in reset:
+        d.article_id, d.status, d.error = None, "older", None
+    for d in items:
+        if d.id in gone:
+            db.delete(d)
+        elif d.article_id in drop:
+            d.article_id = None
+    for a in drop.values():
+        db.delete(a)
+    db.commit()
+    return {"removed": len(drop), "cleared": len(gone)}
+
+
+def run_refresh(db: Session, date_from, date_to, mode: str, base_url: str | None = None, stream: str = "p24",
+                reread_social: bool = False) -> dict:
     """Read the list again, then write drafts for the chosen days' news.
 
     mode "new": only news on those days without a draft yet.
-    mode "full": also delete those days' drafts still waiting for review and write them again (approved,
-    published and rejected stories are kept)."""
-    from app.services import draft_jobs, scan_store
+    mode "full": wipe_days already deleted those days' news and drafts still in review; everything is read and
+    written again (approved, published and rejected stories are kept). reread_social: the LinkedIn/Facebook
+    posts were deleted too and social_posts.begin was called for them: read them again after the websites."""
+    from app.services import draft_jobs, scan_store, social_posts
 
     state = refresh_state(db, stream) or {}
     try:
         errors: list = []
         scan = step_scan_general(db, errors) if stream == "general" else step_scan(db, errors)
-        state = _set_refresh(db, {**state, "step": "write", "stats": {"found": scan.get("found", 0), "new": scan.get("new", 0)}}, stream)
+        pre = state.get("stats") or {}
+        state = _set_refresh(db, {**state, "step": "write", "stats": {**pre, "found": scan.get("found", 0), "new": scan.get("new", 0)}}, stream)
+        if reread_social:
+            state = _set_refresh(db, {**state, "step": "social"}, stream)
+            social = social_posts.run(db, base_url)  # stores the posts and starts their drafts
+            extra = {"posts": (social.get("stats") or {}).get("posts", 0)} if social.get("status") == "done" else {"social_error": social.get("error")}
+            state = _set_refresh(db, {**state, "step": "write", "stats": {**state["stats"], **extra}}, stream)
         start, end = day_bounds(date_from)[0], day_bounds(date_to)[1]
         rows = [d for d in db.scalars(select(DeskItem).where(
                     DeskItem.stream == stream, DeskItem.status.notin_(("dismissed", "duplicate", "writing"))))
@@ -715,11 +802,16 @@ def run_refresh(db: Session, date_from, date_to, mode: str, base_url: str | None
             db.commit()
             draft_jobs.create(db, {"desk_item_id": d.id, "items": [{"title": d.title, "url": d.url}], "base_url": base_url}, title=d.title)
             started += 1
+        removed += state["stats"].get("removed", 0)
         stats = {**state["stats"], "in_days": len(rows), "removed": removed, "kept": kept, "writing": started,
                  "left": max(0, len(todo) - started), "feed_errors": len(errors)}
         return _set_refresh(db, {**state, "status": "done", "step": None, "finished_at": _now().isoformat(), "stats": stats}, stream)
     except Exception as e:  # noqa: BLE001 - reported on the page
         log.exception("Refresh failed")
         db.rollback()
+        social = social_posts.state(db) if reread_social else None
+        if social and social.get("status") == "running":  # it never got to read them: don't leave it spinning
+            social_posts._set(db, {**social, "status": "failed", "step": None, "finished_at": _now().isoformat(),
+                                   "error": "The full refresh stopped before reading the posts. Press Get social posts."})
         return _set_refresh(db, {**state, "status": "failed", "step": None, "finished_at": _now().isoformat(),
                                  "error": friendly_error(e)}, stream)

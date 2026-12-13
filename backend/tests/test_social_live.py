@@ -71,7 +71,7 @@ def fake(monkeypatch):
 
     for mod in (social, live, writer, transcript):
         monkeypatch.setattr(mod, "get_router", lambda: router)
-    monkeypatch.setattr(writer.images, "find_candidates", lambda q, refs: [])
+    monkeypatch.setattr(writer.images, "find_candidates", lambda q, refs, people=(): [])
     return f
 
 

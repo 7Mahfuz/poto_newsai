@@ -24,9 +24,14 @@ const modes = (stream: NewsStream): { key: RefreshMode; title: string; body: str
   {
     key: 'full',
     title: 'Full refresh',
-    body: 'Reads the news again, deletes these days’ drafts that are still waiting for review, and writes every story again from scratch. Approved, published and rejected stories are kept. Uses the most AI.',
+    body:
+      stream === 'general'
+        ? 'Clears these days at once: their website news and the drafts still waiting for review. Then reads the websites again and writes every story from scratch. Approved, published and rejected stories are kept. Uses the most AI.'
+        : `Clears these days at once: their website news, LinkedIn and Facebook posts, and the drafts still waiting for review. Then reads the websites and the posts again (posts: the last ${SOCIAL_DAYS} days at most, uses Apify credit) and writes every story from scratch. Approved, published and rejected stories are kept. Uses the most AI.`,
   },
 ]
+
+const SOCIAL_DAYS = 7 // the server reads at most a week of posts per press (Apify cost)
 
 const useRefreshStatus = (stream: NewsStream) =>
   useQuery({
@@ -75,9 +80,24 @@ function RefreshDialog({ from, to, rangeText, stream, onClose }: { from: string;
     mutationFn: () => api.deskRefresh({ date_from: from, date_to: to, mode, stream }),
     onSuccess: (state) => {
       qc.setQueryData(['desk-refresh', stream], state)
-      toast.success(mode === 'full' ? 'Full refresh started' : 'Looking for new stories', {
-        description: 'Reading the list takes about a minute, then the drafts appear under Being written. You can keep working.',
-      })
+      if (mode === 'full') {
+        // The days were cleared on the server already: show the emptied page now.
+        for (const key of ['articles', 'article-counts', 'draft-jobs', 'desk', 'desk-social']) qc.invalidateQueries({ queryKey: [key] })
+        const s = state.stats
+        toast.success(`Cleared ${rangeText}`, {
+          description: [
+            `${plural(s.removed ?? 0, 'draft')} and ${plural(s.cleared ?? 0, 'news item')} deleted.`,
+            s.social_kept ? `Social posts were kept: ${s.social_kept}` : null,
+            'Reading the news again takes about a minute, then the new drafts appear under Being written.',
+          ]
+            .filter(Boolean)
+            .join(' '),
+        })
+      } else {
+        toast.success('Looking for new stories', {
+          description: 'Reading the list takes about a minute, then the drafts appear under Being written. You can keep working.',
+        })
+      }
       onClose()
     },
     onError: (e: Error) => toast.error("The refresh didn't start", { description: e.message }),
@@ -125,7 +145,8 @@ function RefreshDialog({ from, to, rangeText, stream, onClose }: { from: string;
         </div>
         {mode === 'full' && (
           <p className="mt-3 flex gap-2 text-xs text-danger">
-            <CircleAlert className="mt-px size-3.5 shrink-0" /> Edits you made to drafts still in review for {rangeText} will be lost.
+            <CircleAlert className="mt-px size-3.5 shrink-0" /> The page clears as soon as you press the button. Edits you made to drafts still in review for{' '}
+            {rangeText} will be lost. Drafts being written right now, and ones not made from news (recordings, transcripts, Scoop Radar), are kept.
           </p>
         )}
         <div className="mt-6 flex justify-end gap-2">
@@ -177,11 +198,21 @@ export function RefreshStatus({ stream = 'p24' }: { stream?: NewsStream }) {
   const s = data.stats
   let text: string
   if (data.status === 'running')
-    text = data.step === 'scan' ? `Refreshing ${days}: reading ${stream === 'general' ? 'the General News websites' : 'the Potomac24 list'} (about a minute)…` : `Refreshing ${days}: starting the drafts…`
+    text =
+      (data.mode === 'full' ? `Cleared ${days} (${plural(s.removed ?? 0, 'draft')}, ${plural(s.cleared ?? 0, 'news item')}). ` : '') +
+      (data.step === 'scan'
+        ? `Refreshing ${days}: reading ${stream === 'general' ? 'the General News websites' : 'the Potomac24 list'} (about a minute)…`
+        : data.step === 'social'
+          ? `Refreshing ${days}: reading the LinkedIn and Facebook posts again…`
+          : `Refreshing ${days}: starting the drafts…`)
   else if (data.status === 'failed') text = `The refresh of ${days} failed: ${data.error ?? 'unknown error'}`
   else {
     const parts = [
+      s.cleared ? `${plural(s.cleared, 'news item')} cleared` : null,
       `${plural(s.new ?? 0, 'new item')} found`,
+      s.posts !== undefined ? `${plural(s.posts, 'social post')} read again` : null,
+      s.social_error ? `social posts failed: ${s.social_error}` : null,
+      s.social_kept ? `social posts kept (${s.social_kept.replace(/\.$/, '')})` : null,
       s.removed ? `${plural(s.removed, 'draft')} deleted` : null,
       `${plural(s.writing ?? 0, 'draft')} being written`,
       s.kept ? `${s.kept} already had a draft` : null,

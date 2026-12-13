@@ -344,6 +344,15 @@ class ImageUploadIn(BaseModel):
     credit: str | None = Field(None, max_length=300)
 
 
+class ImageTextIn(BaseModel):
+    """Put the editor's exact words on one of the draft's pictures (no AI)."""
+
+    source_url: str = Field(min_length=1, max_length=1500)  # must be in the draft's image list
+    text: str = Field(min_length=1, max_length=120)
+    position: str = Field("bottom", pattern="^(top|bottom)$")
+    show_credit: bool = True  # also print the photo's credit in a corner
+
+
 class ImageRemakeIn(BaseModel):
     """Remake one of the draft's photos with AI, following the editor's instruction."""
 

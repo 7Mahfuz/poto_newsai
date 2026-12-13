@@ -20,6 +20,7 @@ import {
   ShieldQuestion,
   ThumbsDown,
   ThumbsUp,
+  Type,
   Upload,
   X,
 } from 'lucide-react'
@@ -1431,6 +1432,9 @@ function HeroImage({ article, onConfirmRights, confirming }: { article: ArticleD
 
 /** What kind of picture a candidate is, for its label in the picker. */
 function kindOf(c: ImageCandidate): string {
+  if (c.text_added) return 'With text'
+  if (c.provider === 'congress') return 'Official portrait'
+  if (c.person) return 'Portrait'
   if (c.ai_edited) return 'AI remake'
   if (c.ai_generated) return 'AI picture'
   if (c.provider === 'source') return 'Source photo'
@@ -1470,7 +1474,7 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search free images, e.g. Baltimore harbor"
+          placeholder="A place, object or public figure, e.g. Chris Van Hollen"
           aria-label="Search free images"
           maxLength={100}
           className="h-9"
@@ -1481,7 +1485,12 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
           className="h-9"
           loading={search.isPending}
           disabled={q.length < 2}
-          tip={{ title: 'Search free photos', description: 'Search Pexels, Unsplash, and Wikimedia Commons for article photos.', effect: 'ai' }}
+          tip={{
+            title: 'Search free photos',
+            description:
+              "Searches Pexels, Unsplash, Openverse and Wikimedia Commons. A public figure's full name finds their free portrait first (official photos of members of Congress, and Wikidata photos).",
+            effect: 'ai',
+          }}
           disabledReason={q.length < 2 ? 'Type at least 2 characters.' : undefined}
           icon={<Search className="size-4" />}
         >
@@ -1489,7 +1498,7 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
         </Button>
       </form>
       {candidates.length === 0 ? (
-        <p className="mt-2 text-sm text-muted">No images yet. Search above with a place, object or setting from the story.</p>
+        <p className="mt-2 text-sm text-muted">No images yet. Search above with a place, object or setting from the story, or the full name of a public figure in it.</p>
       ) : (
         <>
           <div className="mt-3 grid grid-cols-2 gap-2">
@@ -1502,13 +1511,15 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
                   tip={{
                     title: creditOf(c) || 'Candidate photo',
                     description: [
+                      c.person ? `${c.person}${c.person_about ? `, ${c.person_about}` : ''}` : null,
+                      c.text_added ? `Text: “${c.text_added}”` : null,
                       c.ai_edited && c.instruction ? `AI remake: “${c.instruction}”` : null,
                       c.ai_generated && c.instruction ? `AI picture of: “${c.instruction}”` : null,
                       caution
                         ? `${ownerOf(c)}'s photo: rights not confirmed. You can use it, but confirm rights before approving.`
                         : !c.safe
                           ? 'Rights confirmed. Click to select.'
-                          : `${c.license ? `${c.license}. ` : ''}Free to use with this credit. Click to select.`,
+                          : `${c.license ? `${c.license}. ` : ''}Free to use with this credit.${noDerivatives(c.license) ? ' Use it unchanged: no text or remakes.' : ''} Click to select.`,
                     ]
                       .filter(Boolean)
                       .join(' · '),
@@ -1546,10 +1557,98 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
           </p>
         </>
       )}
+      <AddImageText article={article} onUpdated={onUpdated} />
       <UploadImage article={article} onUpdated={onUpdated} />
       <GenerateImage article={article} onUpdated={onUpdated} />
       <RemakeImage article={article} onUpdated={onUpdated} />
     </Card>
+  )
+}
+
+/** Mirrors backend images.no_derivatives / share_alike: CC BY-ND pictures can't be changed; CC BY-SA changes keep the licence. */
+const noDerivatives = (lic?: string) => /(^|[^a-z])nd([^a-z]|$)|no ?deriv/i.test(lic ?? '')
+const shareAlike = (lic?: string) => /(^|[^a-z])sa([^a-z]|$)|share/i.test(lic ?? '')
+
+/** Put the editor's exact words on the selected picture: drawn by the server, instant, no AI. */
+function AddImageText({ article, onUpdated }: { article: ArticleDetail; onUpdated: (d: ArticleDetail) => void }) {
+  const current = chosenImage(article)
+  const [text, setText] = useState('')
+  const [position, setPosition] = useState<'top' | 'bottom'>('bottom')
+  const [showCredit, setShowCredit] = useState(true)
+  const t = text.trim()
+  const add = useMutation({
+    mutationFn: () => api.addImageText(article.id, current!.url, t, position, showCredit),
+    onSuccess: (d) => {
+      onUpdated(d)
+      setText('')
+      toast.success('Text added', { description: 'The picture with your text is now the article image. The original stays in the list.' })
+    },
+    onError: (e: Error) => toast.error("The text wasn't added", { description: e.message }),
+  })
+  const disabledReason = !current
+    ? 'Pick an image above first: the text goes on it.'
+    : noDerivatives(current.license)
+      ? `This picture's licence (${current.license}) doesn't allow changed versions. Use it as it is, or pick another picture.`
+      : !t
+        ? 'Type the words to put on the picture first.'
+        : undefined
+  return (
+    <div className="mt-4 border-t border-line-soft pt-4">
+      <p className="flex items-center gap-1.5 text-sm font-medium">
+        <Type className="size-4 text-accent" /> Add text to the picture
+      </p>
+      <p className="mt-1 text-xs text-muted">Your exact words in a dark band on the selected picture. Instant, no AI.</p>
+      <Input
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        maxLength={120}
+        disabled={add.isPending}
+        placeholder="e.g. Port of Baltimore traffic climbs"
+        aria-label="Text to put on the picture"
+        className="mt-2 h-9"
+      />
+      {!t && article.headline && (
+        <button type="button" onClick={() => setText(article.headline.slice(0, 120))} className="mt-1 text-[0.6875rem] text-accent hover:underline">
+          Use the headline
+        </button>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+        <div role="radiogroup" aria-label="Where the text goes" className="inline-flex rounded-md bg-panel-2 p-0.5">
+          {(['top', 'bottom'] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              role="radio"
+              aria-checked={position === p}
+              onClick={() => setPosition(p)}
+              className={clsx('rounded px-2.5 py-0.5 capitalize transition-colors', position === p ? 'bg-canvas text-ink shadow-sm' : 'text-muted hover:text-ink')}
+            >
+              {p}
+            </button>
+          ))}
+        </div>
+        <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted">
+          <input type="checkbox" checked={showCredit} onChange={(e) => setShowCredit(e.target.checked)} className="accent-[var(--c-accent)]" />
+          Show the credit on the picture
+        </label>
+      </div>
+      {current?.text_added && <p className="mt-2 text-[0.6875rem] text-faint">This replaces the text already on it (“{current.text_added}”).</p>}
+      {current && shareAlike(current.license) && (
+        <p className="mt-2 text-[0.6875rem] text-faint">{current.license}: the version with text stays under the same licence and keeps the credit.</p>
+      )}
+      <Button
+        className="mt-3 w-full"
+        size="sm"
+        loading={add.isPending}
+        disabled={Boolean(disabledReason)}
+        disabledReason={disabledReason}
+        tip={{ title: 'Add text', description: 'Makes a copy of the selected picture with your words on it. The credit gets “text added”, as free licences ask.' }}
+        icon={<Type className="size-4" />}
+        onClick={() => add.mutate()}
+      >
+        {add.isPending ? 'Adding text…' : 'Add text'}
+      </Button>
+    </div>
   )
 }
 

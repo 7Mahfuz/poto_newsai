@@ -246,6 +246,9 @@ export const api = {
     }),
   searchImages: (id: number, query: string) =>
     request<ArticleDetail>(`/api/articles/${id}/images/search`, { method: 'POST', body: json({ query }) }),
+  /** Put exact words (and the photo's credit) on one of the draft's pictures. Instant, no AI. */
+  addImageText: (id: number, source_url: string, text: string, position: 'top' | 'bottom', show_credit: boolean) =>
+    request<ArticleDetail>(`/api/articles/${id}/images/text`, { method: 'POST', body: json({ source_url, text, position, show_credit }) }),
   /** `image_text`: words to letter onto the picture; leave out for no text. */
   remakeImage: (id: number, source_url: string, instruction: string, image_text?: string) =>
     request<ArticleDetail>(`/api/articles/${id}/images/remake`, { method: 'POST', body: json({ source_url, instruction, image_text }) }),

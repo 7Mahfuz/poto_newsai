@@ -160,7 +160,8 @@ export interface ImageCandidate {
   thumb?: string
   credit: string
   link?: string
-  /** upload | listing | published | source (the outlet's own photo) | pexels | unsplash | wikimedia | ai_edit | ai_generated */
+  /** upload | listing | published | source (the outlet's own photo) | pexels | unsplash | openverse | wikimedia |
+   *  congress (official portrait) | ai_edit | ai_generated | text (a picture with the editor's text on it) */
   provider: string
   license?: string
   /** Free-licensed or provided to us. False: rights must be confirmed before approving. */
@@ -178,6 +179,12 @@ export interface ImageCandidate {
   original_credit?: string
   /** A new picture the AI made from a description (not based on any photo). */
   ai_generated?: boolean
+  /** A public figure's portrait: who it shows, and who they are ("U.S. Senator from MD (Democrat)"). */
+  person?: string
+  person_about?: string
+  /** The editor's exact words drawn on the picture (no AI), and the picture they were drawn on. */
+  text_added?: string
+  text_base?: string
 }
 
 export interface FactCheck {
@@ -869,14 +876,31 @@ export type RefreshMode = 'new' | 'full'
 /** Potomac24 News Review "Refresh news" for chosen days. */
 export interface DeskRefresh {
   status: 'running' | 'done' | 'failed'
-  step: 'scan' | 'write' | null
+  step: 'scan' | 'social' | 'write' | null
   mode: RefreshMode
   date_from: string
   date_to: string
   started_at: string
   finished_at: string | null
   error: string | null
-  stats: { found?: number; new?: number; in_days?: number; removed?: number; kept?: number; writing?: number; left?: number; feed_errors?: number }
+  stats: {
+    found?: number
+    new?: number
+    in_days?: number
+    removed?: number
+    kept?: number
+    writing?: number
+    left?: number
+    feed_errors?: number
+    /** Full refresh: news items (website news and social posts) deleted before reading again */
+    cleared?: number
+    /** Full refresh: first day whose LinkedIn/Facebook posts were deleted and read again */
+    social_from?: string
+    /** Full refresh: why the social posts were kept (Apify not set up, already running…) */
+    social_kept?: string
+    posts?: number
+    social_error?: string | null
+  }
 }
 
 /** Potomac24 News Review "Get social posts": today's LinkedIn and Facebook posts through Apify. */

@@ -43,6 +43,7 @@ def test_outlet_photos_are_not_crowded_out(monkeypatch):
                                                                         "bot_contact": ""})())
     many = [{**STOCK, "url": f"https://images.test/{i}.jpg"} for i in range(3)]
     monkeypatch.setattr(images, "_pexels", lambda http, q, key: many)
+    monkeypatch.setattr(images, "_openverse", lambda http, q: [])
     found = images.find_candidates(["a", "b", "c", "d"], [(SOURCE["url"], "The Banner", SOURCE["link"])])
     assert found[-1]["url"] == SOURCE["url"] and found[-1]["credit"] == "Photo: The Banner"
 

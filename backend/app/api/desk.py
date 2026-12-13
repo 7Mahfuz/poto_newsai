@@ -218,11 +218,23 @@ class RefreshIn(BaseModel):
     stream: Literal["p24", "general"] = "p24"  # general: the General News websites
 
 
-def _refresh_thread(date_from: date, date_to: date, mode: str, base_url: str, stream: str = "p24") -> None:
+def _refresh_thread(date_from: date, date_to: date, mode: str, base_url: str, stream: str = "p24",
+                    reread_social: bool = False) -> None:
     from app.db import SessionLocal
 
     with SessionLocal() as db:
-        daily_desk.run_refresh(db, date_from, date_to, mode, base_url, stream=stream)
+        daily_desk.run_refresh(db, date_from, date_to, mode, base_url, stream=stream, reread_social=reread_social)
+
+
+def _social_days(db: Session, date_from: date, date_to: date) -> tuple[date | None, str | None]:
+    """Full refresh of Potomac24: the first day whose LinkedIn/Facebook posts are deleted and read again (at most
+    the last MAX_SOCIAL_DAYS of the range, Apify cost), or None and why they are kept."""
+    first = max(date_from, date_to - timedelta(days=social_posts.MAX_SOCIAL_DAYS - 1))
+    try:
+        social_posts.begin(db, social_posts.PLATFORMS, first, date_to)
+    except social_posts.SocialError as e:  # not set up, no pages, or already running (SocialBusy)
+        return None, str(e)
+    return first, None
 
 
 @router.post("/refresh", status_code=202)
@@ -235,12 +247,35 @@ def start_refresh(body: RefreshIn, request: Request, db: Session = Depends(get_d
         raise HTTPException(422, "Those days haven't happened yet. Pick today or earlier.")
     if (date_to - date_from).days > 31:
         raise HTTPException(422, "Refresh at most a month at a time.")
+    date_to = min(date_to, today)
     try:
-        state = daily_desk.begin_refresh(db, date_from, min(date_to, today), body.mode, body.stream)
+        state = daily_desk.begin_refresh(db, date_from, date_to, body.mode, body.stream)
     except daily_desk.RefreshBusy as e:
         raise HTTPException(409, str(e)) from e
+    social_from = None
+    if body.mode == "full":
+        # Cleared now, so the page empties at once; the websites (and posts) are read again in the background.
+        stats: dict = {}
+        if body.stream == "p24":
+            social_from, why = _social_days(db, date_from, date_to)
+            if why:
+                stats["social_kept"] = why
+            else:
+                stats["social_from"] = social_from.isoformat()
+        try:
+            stats |= daily_desk.wipe_days(db, date_from, date_to, body.stream, social_from)
+        except Exception as e:
+            db.rollback()
+            daily_desk._set_refresh(db, {**state, "status": "failed", "step": None, "finished_at": daily_desk._now().isoformat(),
+                                         "error": daily_desk.friendly_error(e)}, body.stream)
+            if social_from:
+                social_posts._set(db, {**(social_posts.state(db) or {}), "status": "failed", "step": None,
+                                       "finished_at": daily_desk._now().isoformat(), "error": "The full refresh couldn't clear the days."})
+            raise HTTPException(500, f"Couldn't clear those days: {daily_desk.friendly_error(e)}") from e
+        state = daily_desk._set_refresh(db, {**state, "stats": stats}, body.stream)
     threading.Thread(
-        target=_refresh_thread, args=(date_from, min(date_to, today), body.mode, _public_base(request), body.stream),
+        target=_refresh_thread,
+        args=(date_from, date_to, body.mode, _public_base(request), body.stream, social_from is not None),
         daemon=True,
     ).start()
     return state

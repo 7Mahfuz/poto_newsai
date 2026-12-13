@@ -61,7 +61,7 @@ def fake(monkeypatch):
     router = LLMRouter({"gemini": f}, {})
     monkeypatch.setattr(writer, "get_router", lambda: router)
     monkeypatch.setattr(daily_desk, "get_router", lambda: router)
-    monkeypatch.setattr(writer.images, "find_candidates", lambda q, refs: [
+    monkeypatch.setattr(writer.images, "find_candidates", lambda q, refs, people=(): [
         writer.images.source_candidate(u, o, l) for u, o, l in refs
     ])
     # the site's category list isn't fetched in tests: the built-in snapshot is used

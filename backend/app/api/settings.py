@@ -75,6 +75,7 @@ def config_view():
             "youtube": bool(s.youtube_api_key),
             "newsletter": bool(s.newsletter_imap_host and s.newsletter_imap_user and s.newsletter_imap_password),
             "wikimedia": bool(s.bot_contact),
+            "openverse": True,  # no key: Openverse pictures and official Congress portraits
             "github_actions": bool(s.github_token and s.github_repo),
         },
         # How many keys each provider rotates through, and per-key usage since the server started.

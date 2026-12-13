@@ -599,6 +599,48 @@ Code: `services/general_news.py`, `daily_desk.py` (`collect(stream=…)`, `step_
 `region_counts`), `llm/gemini.py`; `frontend/src/pages/Queue.tsx` and `DailyDesk.tsx` (`stream` prop),
 `components/RefreshNews.tsx`, `Layout.tsx`, `PipelineStepper.tsx`, `App.tsx`.
 
+## 34. Full refresh clears the days at once: website news and social posts too (2026-12-13)
+
+- **Full refresh** on the Review queue now deletes the chosen days **as soon as it's pressed**, so the page empties
+  right away: drafts still in review that were written on those days from website news or social posts (the page
+  lists drafts by the day they were written, so drafts written today from older news go too), and the desk items
+  behind them: website news, and LinkedIn/Facebook posts. Then it reads the websites again and, on Potomac24,
+  the posts again (owner's choice: re-read, uses Apify credit; the last 7 days of the range at most; the Get social
+  posts strip shows it), and writes every story from scratch.
+- Kept: approved, published and rejected stories and their news; dismissed items; drafts being written right now;
+  drafts not made from news (recordings, transcripts, Scoop Radar). When the posts can't be read again (Apify not
+  set up, or Get social posts already running) they are kept, and their drafts are rewritten from what the desk has.
+- A post merged into a story that is cleared goes with it; one merged into a kept story stays.
+
+Code: `daily_desk.wipe_days`, `run_refresh(reread_social=…)`, `api/desk.py` (`start_refresh`, `_social_days`),
+`tests/test_refresh.py`; `frontend/src/components/RefreshNews.tsx`, `lib/types.ts`.
+
+## 35. Free photos of the people in a story, Openverse, and exact text on a picture (2026-12-13) ✅ 👀 🔑
+When the outlet's photo can't be used, find a free one of the same person, place or object, and put words on it.
+- **Portraits of public figures.** The Image panel search finds a public figure's own free portrait when the words
+  are their full name: members of Congress get their official portrait (U.S. government work, public domain;
+  open data from the unitedstates project, no setup), and anyone with a photo on Wikidata gets that Wikimedia
+  Commons file with its licence (needs `BOT_CONTACT`). New drafts look up up to two public figures the AI names
+  from the article (only names the article contains; never private people, suspects, victims or minors). An
+  unedited "image keywords" prompt moves to the new version on start; an edited one is left alone.
+- **No strangers' faces.** When a search turns out to be a person's name, the Pexels and Unsplash results for it
+  are dropped: stock models must never pass for that person.
+- **Openverse** (no key): openly licensed pictures from Flickr, museums and Commons, only licences that allow
+  commercial use and changes (CC0, public domain, CC BY, CC BY-SA). All libraries are searched at once.
+- **Add text to the picture.** Exact words in a dark band (top or bottom) and, optionally, the credit in a corner.
+  Drawn by the server: instant, no AI. A copy goes first in the list and becomes the article image; the credit
+  ends "· text added" (free licences ask to say a picture was changed). New text replaces earlier text. Refused
+  for no-derivatives licences (CC BY-ND); CC BY-SA keeps its licence; an outlet's photo keeps its rights check.
+- Wikimedia refuses apps whose User-Agent has no contact, so Commons search and Wikidata portraits stay off until
+  `BOT_CONTACT` is set (an email or web address). Congress portraits and Openverse work without it. Set locally
+  2026-12-13 (a Wikitech user page) and verified: Wes Moore, Glenn Youngkin, Muriel Bowser portraits found. 🔑 Add
+  `BOT_CONTACT` and `UNSPLASH_ACCESS_KEY` on Render too. Results take turns between libraries, so each shows up.
+
+Code: `services/images.py` (`_portraits`, `_congress_members`, `_find_people`, `_openverse`, `no_derivatives`,
+`share_alike`), `services/photo_text.py`, `api/articles.py` (`/images/text`), `prompts_store.PREVIOUS_DEFAULTS`,
+`writer.image_candidates`, `tests/test_free_images.py`; `frontend/src/pages/Review.tsx` (`AddImageText`),
+`lib/api.ts`, `lib/types.ts`, `components/ConnectionsCard.tsx`.
+
 ## Ideas for later
 - Mark the old published article as "superseded" when its update is published.
 - Quick edits on a selected paragraph only, not just the whole draft.

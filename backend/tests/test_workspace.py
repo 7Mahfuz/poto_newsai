@@ -87,7 +87,7 @@ def ai(monkeypatch):
     router = LLMRouter({"gemini": fake}, {})
     for mod in (svc, transcript, writer):
         monkeypatch.setattr(mod, "get_router", lambda: router)
-    monkeypatch.setattr(writer.images, "find_candidates", lambda q, refs: [])
+    monkeypatch.setattr(writer.images, "find_candidates", lambda q, refs, people=(): [])
     return fake
 
 

@@ -53,7 +53,7 @@ def fake(monkeypatch):
 
     f = Fake()
     monkeypatch.setattr(writer, "get_router", lambda: LLMRouter({"gemini": f}, {}))
-    monkeypatch.setattr(writer.images, "find_candidates", lambda q, refs: [])
+    monkeypatch.setattr(writer.images, "find_candidates", lambda q, refs, people=(): [])
     return f
 
 
@@ -115,7 +115,7 @@ def test_image_search_adds_new_candidates_first(api, db, published, monkeypatch)
     art.image_candidates = [{"url": "https://images.test/old.jpg", "safe": True}]
     db.commit()
     found = [{"url": "https://images.test/harbor.jpg", "safe": True}, {"url": "https://images.test/old.jpg", "safe": True}]
-    monkeypatch.setattr(articles.images, "find_candidates", lambda q, refs: found if q == ["Baltimore harbor"] else [])
+    monkeypatch.setattr(articles.images, "find_candidates", lambda q, refs, people=(): found if q == ["Baltimore harbor"] else [])
 
     r = api.post(f"/api/articles/{art.id}/images/search", json={"query": "Baltimore harbor"})
     assert r.status_code == 200, r.text

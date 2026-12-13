@@ -259,19 +259,24 @@ def fact_check(db: Session, body_md: str, sources: list[RawArticle]) -> dict:
 def image_candidates(
     db: Session, article: dict, sources: list[RawArticle], provided: list[dict] | None = None
 ) -> list[dict]:
-    """Stock-photo candidates. Photos the editor `provided` (uploaded with a transcript) come first."""
+    """Free-photo candidates: portraits of the public figures the story is about, stock photos, then the outlets'
+    own photos. Photos the editor `provided` (uploaded with a transcript) come first."""
     queries: list[str] = []
+    people: list[str] = []
     try:
         prompt = get_active(db, "image_keywords")
         user = f"HEADLINE: {article['headline']}\nSUMMARY: {article.get('summary') or ''}\nTAGS: {', '.join(article['tags'])}"
         data, _ = get_router().complete_json("image_keywords", prompt.system, user)
         queries = [str(q) for q in data.get("queries") or [] if q]
+        # Only names the article itself contains: the AI must not bring in anyone else.
+        text = f"{article['headline']} {article.get('summary') or ''} {article.get('body_md') or ''}".lower()
+        people = [str(p).strip() for p in data.get("people") or [] if p and str(p).strip().lower() in text][:2]
     except LLMError:
         pass
     if not queries:
         queries = article["tags"][:2] or [article["category"]]
     refs = [(a.image_url, a.source.name if a.source else None, a.url) for a in sources if a.image_url]
-    found = images.find_candidates(queries, refs)
+    found = images.find_candidates(queries, refs, people)
     return (provided or []) + [c for c in found if c["url"] not in {p["url"] for p in provided or []}]
 
 

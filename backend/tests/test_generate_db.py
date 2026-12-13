@@ -101,7 +101,7 @@ def test_generate_for_cluster_end_to_end(pg_db, monkeypatch):
 
     fake = ScriptedProvider()
     monkeypatch.setattr(writer, "get_router", lambda: LLMRouter({"gemini": fake}, {}))
-    monkeypatch.setattr(writer.images, "find_candidates", lambda q, refs: [
+    monkeypatch.setattr(writer.images, "find_candidates", lambda q, refs, people=(): [
         {"url": "https://img/safe.jpg", "credit": "Pexels", "safe": True},
         {"url": "https://img/ref.jpg", "credit": "Photo: Outlet A", "provider": "source", "safe": False},
     ])

@@ -250,9 +250,13 @@ You get the draft (HEADLINE, DEK, SUMMARY), the ORGANIZATION whose news it is, a
 - image_prompt: one sentence describing a realistic editorial photo that illustrates the story: a place,
   setting or objects. Never a specific real person, a logo, a brand or any text.
 Return JSON: {"categories": [str], "section": "news" | "events" | "funding", "image_prompt": str}""",
-    "image_keywords": """Suggest stock-photo search queries for a news article illustration.
-Use generic visual concepts (places, objects, settings), never specific private people.
-Return JSON: {"queries": [str, str, str]}""",
+    "image_keywords": """Suggest searches for free photos to illustrate a news article.
+- queries: three stock-photo searches of generic visual concepts (places, objects, settings), never people.
+- people: up to two full names of PUBLIC FIGURES the story is mainly about, whose official portrait would suit
+  it: elected officials, government leaders, executives of well-known organizations, famous public personalities.
+  Copy the names exactly as the article writes them. Never private individuals, crime suspects or victims, or
+  minors. An empty list when there is no such person.
+Return JSON: {"queries": [str, str, str], "people": [str]}""",
     "workspace_chat": """You are the editorial assistant of Potomac24, a regional news site for entrepreneurs, startups,
 innovation and the economy in Maryland, Virginia, Pennsylvania and Washington, D.C. You work inside one
 editorial workspace: the editor's conversation about ONE event, interview or project.
@@ -408,12 +412,27 @@ Return JSON: {"moments": [{"kind": str, "text": str, "speaker": str, "why": str,
 }
 
 
+# Earlier built-in prompts. A newsroom still on one of them (never edited) moves to the current default when the
+# server starts; an edited prompt is left alone.
+PREVIOUS_DEFAULTS: dict[str, tuple[str, ...]] = {
+    "image_keywords": (
+        """Suggest stock-photo search queries for a news article illustration.
+Use generic visual concepts (places, objects, settings), never specific private people.
+Return JSON: {"queries": [str, str, str]}""",
+    ),
+}
+
+
 def seed_defaults(db: Session) -> None:
     for key, system in DEFAULT_PROMPTS.items():
         exists = db.scalar(select(Prompt.id).where(Prompt.key == key).limit(1))
         if not exists:
             db.add(Prompt(key=key, version=1, system=system, active=True))
     db.commit()
+    for key, old in PREVIOUS_DEFAULTS.items():
+        active = get_active(db, key)
+        if active.id is not None and active.system.strip() in {o.strip() for o in old}:
+            save_new_version(db, key, DEFAULT_PROMPTS[key])
 
 
 def get_active(db: Session, key: str) -> Prompt:

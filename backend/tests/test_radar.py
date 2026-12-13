@@ -154,7 +154,7 @@ class FakeWriter:
 def test_write_story_from_a_filing(api, offline, monkeypatch, sqlite_session_factory):
     fake = FakeWriter()
     monkeypatch.setattr(writer, "get_router", lambda: LLMRouter({"gemini": fake}, {}))
-    monkeypatch.setattr(writer.images, "find_candidates", lambda q, refs: [])
+    monkeypatch.setattr(writer.images, "find_candidates", lambda q, refs, people=(): [])
     monkeypatch.setattr(draft_jobs, "session_factory", sqlite_session_factory)
     monkeypatch.setattr(draft_jobs, "start", draft_jobs.run)
     api.post("/api/radar/check", json={"days": 7})
