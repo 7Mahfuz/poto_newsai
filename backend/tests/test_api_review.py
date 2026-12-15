@@ -48,6 +48,20 @@ def _set(db, a, **fields):
     db.commit()
 
 
+def test_cards_show_each_source_headline_once(api, db, draft):
+    src = db.query(Source).first()
+    for url, title in [("https://outlet.test/2", "  Council OKs   transit plan "), ("https://outlet.test/3", "transit")]:
+        raw = RawArticle(source_id=src.id, url=url, title=title, text=SOURCE_TEXT)
+        db.add(raw)
+        db.flush()
+        db.add(GeneratedArticleSource(generated_article_id=draft.id, raw_article_id=raw.id))
+    db.commit()
+    [card] = api.get("/api/articles").json()["items"]
+    # spaces tidied; "transit" is the same wording as "Transit", so it is listed once
+    assert sorted(h["title"] for h in card["source_headlines"]) == ["Council OKs transit plan", "Transit"]
+    assert all(h["source"] == "Outlet" for h in card["source_headlines"])
+
+
 def test_publish_requires_approval(api, draft):
     r = api.post(f"/api/articles/{draft.id}/review", json={"action": "publish"})
     assert r.status_code == 409

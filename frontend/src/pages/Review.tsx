@@ -11,6 +11,7 @@ import {
   HandHeart,
   ImageOff,
   Link2,
+  LoaderCircle,
   Pencil,
   RefreshCw,
   Search,
@@ -36,7 +37,7 @@ import { ACTION_BOX_TITLE, ACTION_LINK_KINDS, STORY_TYPES, storyTypeMeta } from 
 import { platformOf, PLATFORM_LABEL } from '../lib/social'
 import { Tip } from '../components/Tooltip'
 import { Button, Card, Chip, Eyebrow, Field, ImageTextOption, imageTextMissing, imageTextToSend, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
-import { api } from '../lib/api'
+import { api, mediaUrl } from '../lib/api'
 import { CATEGORY_NAMES, categoryMeta } from '../lib/categories'
 import { useConfirm } from '../lib/confirm'
 import { prepareImage, toBase64 } from '../lib/files'
@@ -149,6 +150,28 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
     },
     onError: (e: Error) => toast.error("Changes weren't saved", { description: e.message }),
   })
+  // Picking an image: show it at once, save in the background, and put the old one back if the save fails.
+  const lastPick = useRef<string | null>(null)
+  const pickImage = useMutation({
+    mutationFn: (c: ImageCandidate) => api.updateArticle(article.id, { image_url: c.url, image_credit: creditOf(c) }),
+    onMutate: async (c) => {
+      lastPick.current = c.url
+      await qc.cancelQueries({ queryKey: ['article', article.id] })
+      const prev = qc.getQueryData<ArticleDetail>(['article', article.id])
+      if (prev) qc.setQueryData<ArticleDetail>(['article', article.id], { ...prev, image_url: c.url, image_credit: creditOf(c) })
+      return { prev }
+    },
+    onSuccess: (d, c) => {
+      // A quicker second click wins: don't let this older answer switch the picture back.
+      if (lastPick.current !== c.url) return
+      refresh(d)
+      toast.success('Image changed')
+    },
+    onError: (e: Error, c, ctx) => {
+      if (lastPick.current === c.url && ctx?.prev) qc.setQueryData(['article', article.id], ctx.prev)
+      toast.error("Image wasn't changed", { description: `${e.message} The previous image is back.` })
+    },
+  })
   const saveText = useMutation({
     mutationFn: (body: Partial<ArticleDetail>) => api.updateArticle(article.id, body),
     onSuccess: (d) => {
@@ -251,7 +274,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
         {/* LEFT: the draft's image, then the sources, each in its own ink */}
         <aside className="min-w-0 lg:col-span-2 2xl:sticky 2xl:top-20 2xl:col-span-1 2xl:max-h-[calc(100vh-6rem)] 2xl:overflow-y-auto 2xl:pr-1">
           <div className="mb-6 max-w-xl 2xl:max-w-none">
-            <ImagePicker article={article} onPick={(c) => save.mutate({ image_url: c.url, image_credit: creditOf(c) })} onUpdated={refresh} />
+            <ImagePicker article={article} onPick={(c) => pickImage.mutate(c)} onUpdated={refresh} />
           </div>
           <DatesAndLinks article={article} onUpdated={refresh} />
           <div className="mb-3 flex items-baseline justify-between">
@@ -1360,6 +1383,42 @@ function SourceCheck({ check }: { check: NonNullable<FactCheck['source_check']> 
 }
 
 /** The article's main image with its credit, and a rights question while it is someone else's unconfirmed photo. */
+/** The big picture: the small preview (already loaded in the picker) shows at once, and the full-size
+ *  image fades in over it when it has downloaded. Free-photo originals can be several MB. */
+function HeroPicture({ full, thumb }: { full: string; thumb?: string }) {
+  const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading')
+  const preview = thumb && thumb !== full ? thumb : null
+  return (
+    <div className="relative aspect-[16/8] w-full overflow-hidden bg-panel-2">
+      {preview && state !== 'loaded' && <img src={mediaUrl(preview)} alt="" className="absolute inset-0 size-full object-cover" />}
+      {state === 'failed' ? (
+        !preview && (
+          <span className="absolute inset-0 grid place-items-center text-faint">
+            <ImageOff className="size-6" />
+          </span>
+        )
+      ) : (
+        <img
+          src={mediaUrl(full)}
+          alt=""
+          ref={(el) => {
+            // Already in the browser cache: no load event to wait for.
+            if (el?.complete && el.naturalWidth > 0 && state === 'loading') setState('loaded')
+          }}
+          onLoad={() => setState('loaded')}
+          onError={() => setState('failed')}
+          className={clsx('absolute inset-0 size-full object-cover transition-opacity duration-300', state === 'loaded' ? 'opacity-100' : 'opacity-0')}
+        />
+      )}
+      {state === 'loading' && (
+        <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-canvas/90 px-2.5 py-1 font-mono text-[0.625rem] uppercase tracking-wide text-muted shadow-sm">
+          <LoaderCircle className="size-3.5 animate-spin" /> {preview ? 'Loading full size' : 'Loading image'}
+        </span>
+      )}
+    </div>
+  )
+}
+
 function HeroImage({ article, onConfirmRights, confirming }: { article: ArticleDetail; onConfirmRights: () => void; confirming: boolean }) {
   const c = chosenImage(article)
   const unconfirmed = imageRightsUnconfirmed(article)
@@ -1367,7 +1426,7 @@ function HeroImage({ article, onConfirmRights, confirming }: { article: ArticleD
   return (
     <figure>
       <div className="relative">
-        <SafeImg src={article.image_url ?? undefined} alt="" className="aspect-[16/8] w-full object-cover" />
+        <HeroPicture key={article.image_url ?? ''} full={article.image_url ?? ''} thumb={c?.thumb} />
         {unconfirmed && (
           <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-canvas/90 px-2.5 py-1 font-mono text-[0.625rem] uppercase tracking-wide text-accent shadow-sm">
             <ShieldAlert className="size-3.5" /> Rights not confirmed

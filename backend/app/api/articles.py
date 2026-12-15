@@ -50,12 +50,30 @@ def _card(a: GeneratedArticle, dates: list[dict] | None = None) -> ArticleCard:
     card.key_dates = dates or []
     names = sorted({s.source.name for s in a.sources})
     card.source_names, card.source_count = names, len(a.sources)
+    card.source_headlines = _source_headlines(a)
     card.social_posts = social_posts.post_links(s.url for s in a.sources)
     card.website_url = next((s.url for s in a.sources if s.url and not social_posts.platform_of(s.url)), None)
     card.fact_verdict = (a.fact_check or {}).get("verdict")
     published = [s.published_at for s in a.sources if s.published_at]
     card.source_published_at = max(published) if published else None
     return card
+
+
+def _source_headlines(a: GeneratedArticle) -> list[dict]:
+    """The real headlines of the source pages (newest first, one per wording), for "Original headline" on the card.
+    Funding / Pitch / Events cards are left out: they're our own records, not a published headline."""
+    seen, out = set(), []
+    srcs = sorted(a.sources, key=lambda s: s.published_at.timestamp() if s.published_at else 0.0, reverse=True)
+    for s in srcs:
+        title = " ".join((s.title or "").split())
+        if not title or (s.url or "").startswith(opportunity_story.INTERNAL_SOURCE_URL):
+            continue
+        key = title.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"source": s.source.name if s.source else "", "title": title, "url": s.url})
+    return out
 
 
 def _from_source(word: str):

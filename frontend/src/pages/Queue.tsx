@@ -669,6 +669,26 @@ function DeleteDraft({ a }: { a: ArticleCard }) {
   )
 }
 
+/** The source's own headline under ours, in small type; hover shows each source's full headline. */
+function OriginalHeadline({ items }: { items: ArticleCard['source_headlines'] }) {
+  if (items.length === 0) return null
+  const [first] = items
+  const more = items.length - 1
+  const tip = {
+    title: items.length === 1 ? `Original headline · ${first.source}` : `Original headlines · ${items.length} sources`,
+    description: items.length === 1 ? first.title : items.map((h) => `${h.source}: ${h.title}`).join('\n\n'),
+  }
+  return (
+    <Tip tip={tip}>
+      <p className="mt-1.5 line-clamp-2 text-[0.6875rem] leading-snug text-faint">
+        <span className="font-mono uppercase tracking-[0.1em]">Original headline</span>
+        {first.source && <span> · {first.source}</span>}: <span className="italic">{first.title}</span>
+        {more > 0 && <span className="not-italic text-muted"> (+{more} more)</span>}
+      </p>
+    </Tip>
+  )
+}
+
 function DraftCard({ a, i }: { a: ArticleCard; i: number }) {
   const topic = categoryMeta(a.category)
   return (
@@ -697,6 +717,7 @@ function DraftCard({ a, i }: { a: ArticleCard; i: number }) {
             )}
           </span>
           <h3 className="display mt-2 text-xl font-semibold leading-tight group-hover:text-accent">{a.headline}</h3>
+          <OriginalHeadline items={a.source_headlines ?? []} />
           {a.summary && <p className="mt-2 line-clamp-2 text-sm text-muted">{a.summary}</p>}
           {(a.key_dates.length > 0 || a.apply_links.length > 0) && (
             <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">

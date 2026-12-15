@@ -130,6 +130,8 @@ export interface ArticleCard {
   fact_verdict: string | null
   source_names: string[]
   source_count: number
+  /** The source pages' own headlines, newest first (one per wording): "Original headline" on the card. */
+  source_headlines: { source: string; title: string; url: string }[]
   /** Sources that are social media posts (LinkedIn, Facebook, Instagram). */
   social_posts: SocialPostLink[]
   /** A source that is a website page, not a social post: the "Website" badge. */

@@ -435,7 +435,7 @@ function TooltipViewport({
             </div>
 
             {active.spec.description && (
-              <p className="mt-0.5 text-[0.75rem] leading-snug text-muted">{active.spec.description}</p>
+              <p className="mt-0.5 whitespace-pre-line text-[0.75rem] leading-snug text-muted">{active.spec.description}</p>
             )}
 
             {active.spec.disabledReason && (

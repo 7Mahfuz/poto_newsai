@@ -227,6 +227,8 @@ class ArticleCard(ORM):
     fact_verdict: str | None = None
     source_names: list[str] = []
     source_count: int = 0
+    # The source pages' own headlines, newest first: [{"source": outlet, "title", "url"}]
+    source_headlines: list[dict] = []
     # Sources that are LinkedIn/Facebook/Instagram posts: [{"platform": "linkedin", "url": ...}]
     social_posts: list[dict] = []
     website_url: str | None = None  # a source that is a website page, not a social post (badge "Website")

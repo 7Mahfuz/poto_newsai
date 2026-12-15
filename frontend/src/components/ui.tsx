@@ -66,14 +66,16 @@ export function Button({
 
 /** Remote news images break often (hotlink protection, expired URLs): show a quiet placeholder instead. */
 export function SafeImg({ className, ...props }: ImgHTMLAttributes<HTMLImageElement>) {
-  const [broken, setBroken] = useState(false)
+  // Remember which address broke, so a new address (another image picked) gets its own try.
+  const [brokenSrc, setBrokenSrc] = useState<string | null>(null)
+  const broken = brokenSrc !== null && brokenSrc === props.src
   if (broken || !props.src)
     return (
       <span className={clsx('grid place-items-center bg-panel-2 text-faint', className)}>
         <ImageOff className="size-4" />
       </span>
     )
-  return <img alt="" loading="lazy" {...props} src={mediaUrl(props.src as string)} className={className} onError={() => setBroken(true)} />
+  return <img alt="" loading="lazy" {...props} src={mediaUrl(props.src as string)} className={className} onError={() => setBrokenSrc(props.src as string)} />
 }
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
