@@ -444,3 +444,21 @@ def test_generate_explains_when_ai_images_are_not_set_up(api, db, monkeypatch):
 def test_settings_row_is_a_plain_boolean(db):
     daily_desk.set_free_sources(db, True)
     assert db.get(AppSetting, daily_desk.FREE_SOURCES_KEY).value is True
+
+
+def test_a_website_story_without_a_photo_gets_photos_from_other_coverage(db, fake, stored_page, ai_images, monkeypatch):
+    from app.config import get_settings
+    from app.services import web_check
+
+    monkeypatch.setattr(get_settings(), "desk_web_search", True)
+    monkeypatch.setattr(daily_desk, "_quick_searches", lambda: ["bing_news"])
+    asked = []
+    monkeypatch.setattr(web_check, "check", lambda headline, *a, **k: asked.append(k.get("providers")) or {"pages": [
+        {"url": "https://news.test/same", "outlet": "news.test", "verdict": "same", "image_url": "https://news.test/p.jpg"},
+        {"url": "https://news.test/other", "outlet": "news.test", "verdict": "different", "image_url": "https://news.test/x.jpg"}]})
+    item = _queued(db, image_url=None)
+    daily_desk.step_write(db, [], limit=5)
+    gen = db.get(GeneratedArticle, db.get(DeskItem, item.id).article_id)
+    cov = [c for c in gen.image_candidates if c["provider"] == "coverage"]
+    assert [c["url"] for c in cov] == ["https://news.test/p.jpg"] and asked == [["bing_news"]]  # never Google: a minute and credit
+    assert gen.image_credit == "Potomac24"  # offered, not chosen: the card shows until the editor picks

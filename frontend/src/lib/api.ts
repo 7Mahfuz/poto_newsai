@@ -245,6 +245,8 @@ export const api = {
       method: 'POST',
       body: json({ query: query?.trim() || null, providers: providers?.length ? providers : null }),
     }),
+  google: (id: number, query?: string) =>
+    request<ArticleDetail>(`/api/articles/${id}/google`, { method: 'POST', body: json({ query: query?.trim() || null }) }),
   addSource: (id: number, url: string, title?: string) =>
     request<ArticleDetail>(`/api/articles/${id}/sources`, { method: 'POST', body: json({ url, title: title || null }) }),
   redrawCard: (id: number) => request<ArticleDetail>(`/api/articles/${id}/images/card`, { method: 'POST' }),

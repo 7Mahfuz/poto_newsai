@@ -16,7 +16,7 @@ export const PROVIDER_NAME: Record<string, string> = {
 const providerNames = (keys: string[]) => keys.map((p) => PROVIDER_NAME[p] ?? p).join(', ')
 
 /** For comparing addresses: no scheme, no www., no query, no trailing slash (like the backend's norm_url). */
-function norm(url: string): string {
+export function norm(url: string): string {
   try {
     const u = new URL(url)
     return `${u.hostname.toLowerCase().replace(/^www\./, '')}${u.pathname.replace(/\/$/, '')}`
@@ -42,11 +42,8 @@ const WEB_VERDICT: Record<WebVerdict, { label: string; cls: string }> = {
   unreadable: { label: "Couldn't read", cls: 'bg-panel-2 text-muted' },
 }
 
-/** Research on the Review page: how the draft was made (what was searched, what came back, what was combined),
- *  and Search again with the editor's own words and choice of search, adding any page found to the draft. */
-export function ResearchCard({ article, onUpdated }: { article: ArticleDetail; onUpdated: (d: ArticleDetail) => void }) {
-  const sc = article.fact_check?.source_check
-  const wc = article.fact_check?.web_check
+/** The Add button for a page found on the web: reads it and lists it with the draft's sources (no rewrite). */
+export function useAddSource(article: ArticleDetail, onUpdated: (d: ArticleDetail) => void) {
   const sourceKeys = new Set(article.sources.map((s) => norm(s.url)))
   const add = useMutation({
     mutationFn: (p: { url: string; title?: string }) => api.addSource(article.id, p.url, p.title),
@@ -60,8 +57,9 @@ export function ResearchCard({ article, onUpdated }: { article: ArticleDetail; o
     onError: (e: Error) => toast.error("That page wasn't added", { description: e.message }),
   })
   const adding = add.isPending ? add.variables?.url : undefined
-  const addButton = (url: string, title: string, unreadable = false) => {
-    const already = sourceKeys.has(norm(url))
+  const isSource = (url: string) => sourceKeys.has(norm(url))
+  const addButton = (url: string, title: string, unreadable = false, label = 'Add') => {
+    const already = isSource(url)
     const signedOff = article.status === 'approved' || article.status === 'published'
     return (
       <Button
@@ -80,13 +78,31 @@ export function ResearchCard({ article, onUpdated }: { article: ArticleDetail; o
         tip={{ title: 'Add to the draft', description: "Reads the page and lists it with the draft's sources. Then use Rewrite with AI to work it into the story." }}
         onClick={() => add.mutate({ url, title })}
       >
-        Add
+        {label}
       </Button>
     )
   }
+  return { addButton, isSource }
+}
+
+/** Research on the Review page: how the draft was made (what was searched, what came back, what was combined),
+ *  and Search again with the editor's own words and choice of search, adding any page found to the draft. */
+export function ResearchCard({ article, onUpdated, onOpenGoogle }: { article: ArticleDetail; onUpdated: (d: ArticleDetail) => void; onOpenGoogle?: () => void }) {
+  const sc = article.fact_check?.source_check
+  const wc = article.fact_check?.web_check
+  const { addButton } = useAddSource(article, onUpdated)
   return (
     <Card className="p-5">
-      <Eyebrow>Research</Eyebrow>
+      <div className="flex items-center justify-between gap-2">
+        <Eyebrow>Research</Eyebrow>
+        {onOpenGoogle && (
+          <Tip tip={{ title: 'Top news from Google', description: "Google's top results for this story in a side window, with Search again." }}>
+            <button onClick={onOpenGoogle} className="inline-flex items-center gap-1 text-xs text-muted underline-offset-2 hover:text-ink hover:underline">
+              <Search className="size-3.5" /> Google top news
+            </button>
+          </Tip>
+        )}
+      </div>
       <Trail article={article} search={sc?.search} addButton={addButton} />
       <SearchAgain article={article} wc={wc} defaultQuery={wc?.query || sc?.search?.query || article.sources.find((s) => s.title)?.title || article.headline} onUpdated={onUpdated} />
       {wc && <WebCheckResult wc={wc} addButton={addButton} />}

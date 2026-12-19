@@ -220,6 +220,14 @@ export interface FactCheck {
   }
   /** Find this story on the web (no AI): backend app/services/web_check.py. */
   web_check?: WebCheck
+  /** The Review page's Google panel: Google's top results (through Apify) for this story or the editor's words. */
+  google?: GoogleSearch
+}
+
+export interface GoogleSearch {
+  query: string
+  searched_at: string
+  results: { url: string; title: string; snippet: string; outlet: string; published_at: string | null }[]
 }
 
 export type WebVerdict = 'same' | 'maybe' | 'different' | 'unreadable'

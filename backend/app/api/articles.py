@@ -366,7 +366,7 @@ def recheck_article(article_id: int, db: Session = Depends(get_db)):
     editorial.recheck_originality(a)
     old = a.fact_check or {}
     a.fact_check = {**fact_check(db, a.body_md, list(a.sources)), "overrides": old.get("overrides") or []}
-    for keep in ("source_check", "web_check"):  # what the sources' double checks and the web search found stays known
+    for keep in ("source_check", "web_check", "google"):  # what the sources' double checks and the web search found stays known
         if old.get(keep):
             a.fact_check[keep] = old[keep]
     db.commit()
@@ -405,6 +405,56 @@ def web_check_article(article_id: int, body: WebCheckIn | None = None, db: Sessi
     # The same story's photos on other outlets' pages are offered in the picture list (not chosen).
     res["photos_added"] = daily_desk.add_photos(a, web_check.coverage_photos(res, {s.image_url for s in a.sources if s.image_url}))
     a.fact_check = {**(a.fact_check or {}), "web_check": res}
+    db.commit()
+    return _get(db, article_id)
+
+
+class GoogleIn(BaseModel):
+    query: str | None = Field(None, max_length=300)
+
+
+GOOGLE_TOP = 10  # kept; the side panel shows the top 5 and can show the rest
+
+
+def google_query(db: Session, a: GeneratedArticle) -> str:
+    """What the Google panel searches by default: the editor's last Google search, else the words the draft was
+    found with (its post's search), else its source's headline as a news search, else our headline."""
+    fc = a.fact_check or {}
+    last = (fc.get("google") or {}).get("query") or ((fc.get("source_check") or {}).get("search") or {}).get("query")
+    if last:
+        return last
+    real = [s for s in a.sources if s.url and s.url.startswith("http") and (s.title or "").strip()]
+    org = db.scalar(select(DeskItem.org_name).where(DeskItem.article_id == a.id).limit(1))
+    if real:
+        q = social_posts.search_query(real[0].title, org)
+        if len(q.split()) >= 3:
+            return q
+    return " ".join((a.headline or "").split())
+
+
+@router.post("/{article_id}/google", response_model=ArticleDetail)
+def google_search(article_id: int, body: GoogleIn | None = None, db: Session = Depends(get_db)):
+    """Search Google (through Apify: about a minute and a little credit each time) for this story, or for the
+    editor's own words, and keep the top results as fact_check.google for the Review page's Google panel. Nothing
+    is opened or added: the editor adds the pages they want with Add to draft."""
+    from urllib.parse import urlparse
+
+    from app.services import websearch
+
+    a = _get(db, article_id)
+    if not websearch.configured("apify_google"):
+        raise HTTPException(409, "Google search is switched off. Set APIFY_GOOGLE_ENABLED=true (and an APIFY_TOKEN) in .env.")
+    query = " ".join(((body.query if body else None) or "").split()) or google_query(db, a)
+    if len(query.split()) < 2:
+        raise HTTPException(422, "Type at least two words to search for.")
+    try:
+        hits = websearch._apify_google(query, GOOGLE_TOP)
+    except websearch.SearchError as e:
+        raise HTTPException(502, f"Google search didn't work just now: {e}") from e
+    a.fact_check = {**(a.fact_check or {}), "google": {
+        "query": query, "searched_at": datetime.now(timezone.utc).isoformat(),
+        "results": [{"url": h.url, "title": h.title, "snippet": h.snippet, "outlet": (h.source or urlparse(h.url).hostname or "").removeprefix("www."),
+                     "published_at": h.published_at.isoformat() if h.published_at else None} for h in hits]}}
     db.commit()
     return _get(db, article_id)
 

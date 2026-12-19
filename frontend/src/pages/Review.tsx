@@ -36,6 +36,7 @@ import { ActionLinkButton, KeyDateChip, StoryTypeBadge } from '../components/Sto
 import { ACTION_BOX_TITLE, ACTION_LINK_KINDS, STORY_TYPES, storyTypeMeta } from '../lib/storyTypes'
 import { platformOf, PLATFORM_LABEL } from '../lib/social'
 import { Tip } from '../components/Tooltip'
+import { GooglePanel } from '../components/GooglePanel'
 import { ResearchCard } from '../components/ResearchCard'
 import { Button, Card, Chip, Eyebrow, Field, ImageTextOption, imageTextMissing, imageTextToSend, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
 import { api, mediaUrl } from '../lib/api'
@@ -116,6 +117,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
   const [hoverSource, setHoverSource] = useState<number | null>(null)
   const [hoverClaim, setHoverClaim] = useState<number | null>(null)
   const [editing, setEditing] = useState(false)
+  const [googleOpen, setGoogleOpen] = useState(false)
   const [draft, setDraft] = useState<TextDraft>(() => toDraft(article))
   const dirty = editing && JSON.stringify(draft) !== JSON.stringify(toDraft(article))
   const startEditing = () => {
@@ -267,8 +269,20 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
           <StatusPill status={article.status} />
           <span className="whitespace-nowrap">written {ago(article.created_at)}</span>
           {article.model_used && <span className="hidden md:inline">· {article.model_used} · prompt v{article.prompt_version}</span>}
+          <Button
+            size="sm"
+            variant={googleOpen ? 'primary' : 'outline'}
+            className="font-sans"
+            icon={<Search className="size-4" />}
+            aria-expanded={googleOpen}
+            tip={{ title: 'Top news from Google', description: "Opens a side window with Google's top results for this story. Search again with other words and add any page to the draft." }}
+            onClick={() => setGoogleOpen(!googleOpen)}
+          >
+            Google top news
+          </Button>
         </div>
       </div>
+      <GooglePanel article={article} open={googleOpen} onClose={() => setGoogleOpen(false)} onUpdated={refresh} />
 
       {/* Wide screens: sources | proof | desk. Narrower: sources become a row above the proof. */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[300px_minmax(0,1fr)_340px]">
@@ -459,7 +473,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
           />
           <SocialPackCard articleId={article.id} headline={article.headline} />
           <Checks article={article} inks={inks} onRecheck={() => recheck.mutate()} rechecking={recheck.isPending} />
-          <ResearchCard article={article} onUpdated={refresh} />
+          <ResearchCard article={article} onUpdated={refresh} onOpenGoogle={() => setGoogleOpen(true)} />
           <Card className="p-5">
             <Eyebrow>Summary</Eyebrow>
             <p className="mt-2 text-sm leading-relaxed text-muted">{article.summary}</p>

@@ -152,3 +152,34 @@ def test_full_refresh_reads_the_posts_again_after_the_websites(db, quiet, monkey
     state = daily_desk.run_refresh(db, TODAY, TODAY, "full", reread_social=True)
     assert order == ["websites", "posts"]
     assert state["status"] == "done" and state["stats"]["posts"] == 4
+
+
+def test_just_new_ones_for_one_organization_reads_its_posts_too(api, db, monkeypatch):
+    from app.services import social_posts
+
+    started = []
+    monkeypatch.setattr("app.api.desk.threading.Thread", lambda **kw: type("T", (), {"start": lambda self: started.append(kw["args"])})())
+    monkeypatch.setattr(social_posts, "configured", lambda: True)
+    monkeypatch.setattr(social_posts, "pages", lambda db, org_ids=None: {"linkedin": [{"url": "https://www.linkedin.com/company/tedco"}],
+                                                                          "facebook": [{"url": "https://www.facebook.com/MDTEDCO"}]})
+    day = TODAY.isoformat()
+    r = api.post("/api/desk/refresh", json={"date_from": day, "date_to": day, "mode": "new", "social": True})
+    assert r.status_code == 202, r.text
+    assert r.json()["stats"]["social_from"] == day
+    assert started[0][-1] is True  # the background run reads the posts after the websites
+    assert social_posts.state(db)["status"] == "running"
+
+
+def test_just_new_ones_without_posts_or_when_apify_is_not_set_up(api, db, monkeypatch):
+    from app.services import social_posts
+
+    started = []
+    monkeypatch.setattr("app.api.desk.threading.Thread", lambda **kw: type("T", (), {"start": lambda self: started.append(kw["args"])})())
+    day = TODAY.isoformat()
+    r = api.post("/api/desk/refresh", json={"date_from": day, "date_to": day, "mode": "new"})
+    assert r.status_code == 202 and started[-1][-1] is False and social_posts.state(db) is None
+    monkeypatch.setattr(social_posts, "configured", lambda: False)
+    daily_desk._set_refresh(db, {**daily_desk.refresh_state(db), "status": "done"})  # the first one finished
+    r = api.post("/api/desk/refresh", json={"date_from": day, "date_to": day, "mode": "new", "social": True})
+    assert r.status_code == 202 and started[-1][-1] is False
+    assert "Social posts aren't set up" in r.json()["stats"]["social_kept"]  # said, not silently skipped

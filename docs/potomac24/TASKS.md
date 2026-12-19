@@ -730,6 +730,39 @@ Tried live locally (scratch SQLite): TEDCO's Space Phoenix post brought TEDCO's 
 post's photo stayed the default, the trail listed 17 search results with reasons; FLUX.2 [dev] drew a clean
 illustration in 13-14 s.
 
+## 40. Photos from other coverage, pictures by link, one press reads an organization's posts too (2026-12-19) 👀
+- **Photos from other coverage:** every web search of a story (Research > Search again, and the picker's new **Find
+  photos in other coverage**) keeps each opened page's main photo; photos of pages that tell the same story (or
+  maybe do) are added to the picture list as "Other coverage", never chosen on their own, rights to confirm.
+  A Daily Desk website story with no photo of its own searches other coverage while it is written (free searches
+  only, never Google through Apify); a post story offers the photos of same-story pages that block the app when
+  the search result has one (Bing News thumbnails). Sites whose robots.txt refuses programs are not read, photos
+  included: live, citybiz.co, medamd.com and tedcomd.com refused; PR Newswire gave its photo.
+- **Add a picture from a link** (picker): a picture's address, or a page's (its og:image is taken); at least
+  300 x 200; credited to its website unless the editor gives a credit; becomes the image, rights to confirm.
+  `POST /api/articles/{id}/images/link`. (Upload a photo was already there.)
+- **Refresh news > Just new ones** for Potomac24 has **Also read their LinkedIn and Facebook posts**: on by default
+  when some organizations are chosen under News from (one press: website and web news, then the posts), off for the
+  whole list (Apify credit). `RefreshIn.social`; at most the last 7 days of posts; already-read posts are skipped;
+  when Apify isn't set up the status says why.
+
+## 41. Google side window on Review: top news from Google, Search again (2026-12-19) 👀
+- **Google top news** button in the Review header (and a link on the Research card) opens a side window on the
+  right. Wide screens keep the draft usable beside it; phones get it full width. Esc or ✕ closes it.
+- It lists Google's **top 5** for the story laid out like Google's page: site, address, blue headline, date and
+  snippet. **Show N more** reveals the rest (up to 10 are kept). Each result has **Add**, which adds the page to
+  the draft's sources (same as the Research card), or shows **Already a source**.
+- **Search again in Google**: the words can be changed. It runs Google through Apify (past month, US), takes
+  about a minute and uses about $0.005 of Apify credit. A seconds counter runs while it searches, and a search
+  keeps running if the window is closed. Results are saved as `fact_check.google`, and a recheck keeps them.
+  `POST /api/articles/{id}/google {query?}`: 409 if the Google search is off, 422 for fewer than 2 words, 502
+  when Google fails. With no words given it repeats the last search, else the draft's post search, else the
+  source headline.
+- **Open in Google ↗** opens Google's real results page in a new tab, free and instant. Google's own page can't
+  be shown inside the app, because Google refuses to load in other sites' frames.
+- Before the first search, the window shows the Google results the draft's own search kept, titles only.
+- Live check, scratch database: TEDCO / Space Phoenix returned 2 results in 32 s.
+
 ## Ideas for later
 - Mark the old published article as "superseded" when its update is published.
 - Quick edits on a selected paragraph only, not just the whole draft.

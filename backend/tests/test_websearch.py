@@ -308,6 +308,46 @@ def test_web_check_endpoint_explains_when_every_search_failed(api, db, providers
     assert r.status_code == 502 and "DuckDuckGo answered HTTP 503." in r.json()["detail"]
 
 
+def test_google_panel_searches_the_story_and_keeps_the_top_results(api, db, monkeypatch):
+    a = _draft(db)
+    s = get_settings()
+    monkeypatch.setattr(s, "apify_google_enabled", False)
+    off = api.post(f"/api/articles/{a.id}/google")
+    assert off.status_code == 409 and "APIFY_GOOGLE_ENABLED" in off.json()["detail"]
+
+    monkeypatch.setattr(s, "apify_google_enabled", True)
+    monkeypatch.setattr(s, "apify_token", "tok")
+    asked = []
+
+    def google(query, limit):
+        asked.append(query)
+        return [_hit(f"https://www.news{i}.test/oa", f"Ocean Atomics story {i}", NOW if i == 0 else None, "Snippet.")
+                for i in range(7)]
+
+    monkeypatch.setattr(websearch, "_apify_google", google)
+    r = api.post(f"/api/articles/{a.id}/google")
+    assert r.status_code == 200, r.text
+    g = r.json()["fact_check"]["google"]
+    assert asked[0].startswith("Ocean Atomics")  # the source's headline, not our rewrite
+    assert len(g["results"]) == 7 and g["results"][0]["outlet"] == "news0.test" and g["results"][0]["published_at"]
+    assert g["results"][1]["published_at"] is None and g["searched_at"]
+
+    api.post(f"/api/articles/{a.id}/google", json={"query": "  floating   reactor seed "})
+    api.post(f"/api/articles/{a.id}/google")  # searching again repeats the editor's last words
+    assert asked[1:] == ["floating reactor seed", "floating reactor seed"]
+    assert api.post(f"/api/articles/{a.id}/google", json={"query": "x"}).status_code == 422
+
+    monkeypatch.setattr("app.api.articles.fact_check", lambda db, body, sources: {"verdict": "pass", "unsupported": []})
+    assert api.post(f"/api/articles/{a.id}/recheck").json()["fact_check"]["google"]["query"] == "floating reactor seed"
+
+    def broken(query, limit):
+        raise websearch.SearchError("Google (Apify) took more than 120 seconds.")
+
+    monkeypatch.setattr(websearch, "_apify_google", broken)
+    r = api.post(f"/api/articles/{a.id}/google")
+    assert r.status_code == 502 and "120 seconds" in r.json()["detail"]
+
+
 def test_settings_list_and_test_providers(api, providers):
     r = api.get("/api/settings/web-search").json()
     assert [p["key"] for p in r["providers"]][:2] == ["duckduckgo", "bing_news"]
@@ -315,3 +355,55 @@ def test_settings_list_and_test_providers(api, providers):
     t = api.post("/api/settings/web-search/test", json={"query": "ocean atomics", "provider": "bing_news"}).json()
     assert t["used"] == ["bing_news"] and t["hits"][0]["published_at"] == NOW.isoformat()
     assert api.post("/api/settings/web-search/test", json={"query": "ocean atomics", "provider": "brave"}).status_code == 409
+
+
+def test_same_story_pages_photos_are_offered_not_chosen(api, db, providers, monkeypatch):
+    a = _draft(db)
+    a.image_candidates = [{"url": "https://api.test/api/uploads/c", "provider": "card", "safe": True, "credit": "Potomac24"}]
+    a.image_url = "https://api.test/api/uploads/c"
+    db.commit()
+    providers["bing_news"] = [
+        _hit("https://news.test/same", "Ocean Atomics raises $75M seed", NOW),
+        _hit("https://news.test/other", "Ocean Atomics research deal", NOW),
+    ]
+    pages = {"https://news.test/same": ("Ocean Atomics raises $75M", SAME_PAGE, NOW, None, "https://news.test/photo.jpg"),
+             "https://news.test/other": ("Research deal", OTHER_PAGE, NOW, None, "https://news.test/lab.jpg")}
+    monkeypatch.setattr(web_check, "_read", lambda url: pages[url])
+    body = api.post(f"/api/articles/{a.id}/web-check").json()
+    assert body["fact_check"]["web_check"]["photos_added"] == 1
+    cands = body["image_candidates"]
+    assert [c["provider"] for c in cands] == ["coverage", "card"]  # before the card, only the same story's photo
+    assert cands[0]["url"] == "https://news.test/photo.jpg" and cands[0]["safe"] is False  # rights to confirm
+    assert body["image_url"] == "https://api.test/api/uploads/c"  # the editor chooses
+    again = api.post(f"/api/articles/{a.id}/web-check").json()
+    assert again["fact_check"]["web_check"]["photos_added"] == 0
+
+
+def _png(w, h) -> bytes:
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), (10, 20, 30)).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_a_picture_is_added_from_a_link_to_it_or_to_its_page(api, db, monkeypatch):
+    from app.services import image_edit
+
+    a = _draft(db)
+    web = {"https://cdn.test/big.png": _png(1200, 800), "https://cdn.test/icon.png": _png(64, 64),
+           "https://news.test/story": b'<html><head><meta property="og:image" content="/img/hero.png"></head></html>',
+           "https://news.test/img/hero.png": _png(1000, 600), "https://news.test/nophoto": b"<html><p>Text</p></html>"}
+    monkeypatch.setattr(image_edit, "download", lambda url: web[url])
+    r = api.post(f"/api/articles/{a.id}/images/link", json={"url": "https://cdn.test/big.png", "credit": "Photo: TEDCO"})
+    assert r.status_code == 200, r.text
+    assert r.json()["image_url"] == "https://cdn.test/big.png" and r.json()["image_credit"] == "Photo: TEDCO"
+    page = api.post(f"/api/articles/{a.id}/images/link", json={"url": "https://news.test/story"}).json()
+    c = next(c for c in page["image_candidates"] if c["url"] == "https://news.test/img/hero.png")
+    assert c["provider"] == "link" and c["link"] == "https://news.test/story" and c["credit"] == "Photo: news.test" and not c["safe"]
+    small = api.post(f"/api/articles/{a.id}/images/link", json={"url": "https://cdn.test/icon.png"})
+    assert small.status_code == 422 and "too small" in small.json()["detail"]
+    none = api.post(f"/api/articles/{a.id}/images/link", json={"url": "https://news.test/nophoto"})
+    assert none.status_code == 422 and "no main photo" in none.json()["detail"]
