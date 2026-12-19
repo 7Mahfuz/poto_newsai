@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -7,7 +8,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.models import Prompt
 from app.schemas import PromptIn, PromptOut
-from app.services import image_edit, social_posts
+from app.services import image_edit, social_posts, websearch
 from app.services.llm.router import key_status
 from app.services.prompts_store import DEFAULT_PROMPTS, get_active, save_new_version
 
@@ -43,6 +44,28 @@ def apify_tokens():
     this month) or unreachable, with this month's usage. The tokens themselves are never returned."""
     statuses = social_posts.tokens_status()
     return {"tokens": statuses, "summary": social_posts.summary(statuses)}
+
+
+@router.get("/web-search")
+def web_search_status():
+    """The web search providers in the order they're asked, which are on and what each needs (no keys returned)."""
+    return {"providers": websearch.status()}
+
+
+class WebSearchTest(BaseModel):
+    query: str = Field(min_length=3, max_length=200)
+    provider: str | None = None  # one provider only; all that are on when empty
+
+
+@router.post("/web-search/test")
+def web_search_test(body: WebSearchTest):
+    """Try a search, to see which providers work (a new key, a SearXNG server). Nothing is saved."""
+    if body.provider and body.provider not in websearch.PROVIDERS:
+        raise HTTPException(404, "Unknown search provider")
+    if body.provider and not websearch.configured(body.provider):
+        raise HTTPException(409, f"{websearch.LABEL[body.provider]} is not switched on in .env.")
+    res = websearch.search(body.query, [body.provider] if body.provider else None)
+    return {**res, "hits": [h.as_dict() for h in res["hits"]]}
 
 
 @router.get("/config")

@@ -1,6 +1,8 @@
-"""Daily desk: the hourly run over the Potomac24 list.
+"""Daily desk: the news run over the Potomac24 list.
 
-Every hour it scans the list's organizations (the main list, not the covered companies), keeps each new item
+Automatic news is OFF by default (owner's decision 2026-12-18): nothing is read or written by itself. Editors pick
+the organizations and press Refresh news / Get news / Check now. When "Automatic news" is switched on in Settings,
+every hour it scans the list's organizations (the main list, not the covered companies), keeps each new item
 once, and sorts it into News, Events or Funding. Fresh items (published in the last DESK_LOOKBACK_HOURS, or an
 event coming up) get a draft written automatically:
 
@@ -39,6 +41,7 @@ log = logging.getLogger(__name__)
 
 SECTIONS = ("news", "events", "funding")
 FREE_SOURCES_KEY = "free_sources_enabled"
+AUTO_NEWS_KEY = "auto_news_enabled"
 MAX_ATTEMPTS = 3  # automatic tries for an item whose draft failed (AI busy, page down); then it waits for an editor
 EVENT_HORIZON = timedelta(days=60)  # events further out than this are listed but not written yet
 DUPLICATE_WINDOW = timedelta(days=7)  # the same headline from two feeds (own site and Bing mentions) is one story
@@ -88,6 +91,25 @@ def set_free_sources(db: Session, on: bool) -> None:
     db.commit()
 
 
+# ---- The automatic-news switch ------------------------------------------------------------------------------
+def auto_news_enabled(db: Session) -> bool:
+    """Whether news is read and drafts are written by themselves (the hourly run, the GitHub cron, an external cron,
+    Scoop Radar's checks). Off by default: editors choose the organizations and press the buttons."""
+    row = db.get(AppSetting, AUTO_NEWS_KEY)
+    return bool(row and row.value is True)
+
+
+def set_auto_news(db: Session, on: bool) -> None:
+    row = db.get(AppSetting, AUTO_NEWS_KEY)
+    if row is None:
+        db.add(AppSetting(key=AUTO_NEWS_KEY, value=bool(on)))
+    else:
+        row.value = bool(on)
+    db.commit()
+    if not on:
+        park_queued(db)
+
+
 # ---- Sorting ----------------------------------------------------------------------------------------------
 def title_key(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", (title or "").lower())[:200]
@@ -135,12 +157,15 @@ def main_list(db: Session) -> list[dict]:
 
 
 def collect(db: Session, scan_result: dict, now: datetime | None = None, *, stream: str = "p24",
-            regions: dict[str, str] | None = None) -> dict:
+            regions: dict[str, str] | None = None, queue_fresh: bool | None = None) -> dict:
     """Store every item not seen before. Returns counts. Website news that a LinkedIn/Facebook post on the desk
     already covered joins that post's item (one story, both badges) instead of becoming a second item.
 
     stream "general": regional news websites (General Daily Desk); `regions` maps an outlet's org_id to its state.
-    A general story whose headline is already on the desk (from either stream) is kept as a duplicate."""
+    A general story whose headline is already on the desk (from either stream) is kept as a duplicate.
+
+    queue_fresh: fresh items are queued for the next run to write. None = only while automatic news is on; otherwise
+    they are listed as "older" (Write draft), and Refresh news writes the chosen days itself."""
     from app.services import social_posts
 
     s = get_settings()
@@ -148,6 +173,10 @@ def collect(db: Session, scan_result: dict, now: datetime | None = None, *, stre
     general = stream == "general"
     lookback = timedelta(hours=s.general_lookback_hours if general else s.desk_lookback_hours)
     regions = regions or {}
+    if queue_fresh is None:
+        queue_fresh = auto_news_enabled(db)
+    if general and not s.general_auto:
+        queue_fresh = False  # General News: "Get news" writes the chosen days
     items = list(scan_result.get("items") or []) + list(scan_result.get("events") or [])
     stats = {"found": len(items), "new": 0, "queued": 0, "older": 0, "duplicates": 0, "joined_posts": 0}
     if not items:
@@ -186,8 +215,8 @@ def collect(db: Session, scan_result: dict, now: datetime | None = None, *, stre
         elif key and key in recent_titles:
             status = "duplicate"
             stats["duplicates"] += 1
-        elif is_fresh(item, now, lookback) and not (general and not s.general_auto):
-            # General News without the hourly run: listed with Write draft; "Get news" writes the chosen days.
+        elif queue_fresh and is_fresh(item, now, lookback):
+            # Without automatic news: listed with Write draft; Refresh news / Get news writes the chosen days.
             status = "queued"
             stats["queued"] += 1
         else:
@@ -223,29 +252,60 @@ def collect(db: Session, scan_result: dict, now: datetime | None = None, *, stre
     return stats
 
 
-def step_scan(db: Session, run_errors: list) -> dict:
+def org_choices(db: Session, stream: str = "p24") -> list[dict]:
+    """The organizations an editor can choose to read (Refresh news / Get news / Get social posts), by name."""
+    from app.services import general_news, social_posts
+
+    if stream == "general":
+        rows = [{"id": o["id"], "name": o["name"], "region": o["region"], "feeds": 1, "linkedin": False, "facebook": False}
+                for o in general_news.organizations()]
+    else:
+        social = {p: {x["org_id"] for x in v} for p, v in social_posts.pages(db).items()}
+        rows = [{"id": o["id"], "name": o.get("name") or o["id"], "region": None, "feeds": len(o.get("feeds") or []),
+                 "linkedin": o["id"] in social["linkedin"], "facebook": o["id"] in social["facebook"]}
+                for o in p24.load(db)["organizations"]
+                if (o.get("group") or "core") == "core" and o.get("id") and (o.get("feeds") or o["id"] in social["linkedin"] | social["facebook"])]
+    return sorted(rows, key=lambda r: r["name"].lower())
+
+
+def chosen_orgs(db: Session, stream: str, org_ids) -> tuple[set[str] | None, list[str]]:
+    """(the chosen organization ids, their names) or (None, []) for all of them. Unknown ids are ignored; ValueError
+    when none of the chosen ones is on the list any more."""
+    if not org_ids:
+        return None, []
+    known = {o["id"]: o["name"] for o in org_choices(db, stream)}
+    ids = [i for i in dict.fromkeys(org_ids) if i in known]
+    if not ids:
+        raise ValueError("None of the chosen organizations is on the list any more. Pick them again.")
+    return set(ids), [known[i] for i in ids]
+
+
+def step_scan(db: Session, run_errors: list, org_ids: set[str] | None = None, queue_fresh: bool | None = None) -> dict:
     from app.services import potomac24_scan
 
     orgs = main_list(db)
+    if org_ids is not None:
+        orgs = [o for o in orgs if o["id"] in org_ids]
     if not orgs:
-        run_errors.append({"step": "scan", "error": "The Potomac24 list has no organizations with feeds to read."})
+        if org_ids is None:
+            run_errors.append({"step": "scan", "error": "The Potomac24 list has no organizations with feeds to read."})
         return {"orgs": 0, "found": 0, "new": 0, "queued": 0, "older": 0, "duplicates": 0}
     result = potomac24_scan.scan(orgs)
     p24.record_scan(db, result["feeds"])
     failing = [f for f in result["feeds"] if not f["ok"] and f.get("error") and "no items" not in f["error"]]
     for f in failing[:10]:
         run_errors.append({"step": "scan", "source": f"{f['org_name']}: {f['label']}", "error": f["error"]})
-    stats = collect(db, result)
+    stats = collect(db, result, queue_fresh=queue_fresh)
     stats["orgs"] = len(orgs)
     stats["feeds"] = len(result["feeds"])
     return stats
 
 
-def step_scan_general(db: Session, run_errors: list) -> dict:
-    """The General News websites (DC, MD, VA, PA), after the Potomac24 list."""
+def step_scan_general(db: Session, run_errors: list, org_ids: set[str] | None = None) -> dict:
+    """The General News websites (DC, MD, VA, PA), after the Potomac24 list. org_ids: only those outlets."""
     from app.services import general_news, potomac24_scan
 
-    orgs = general_news.organizations()
+    orgs = [o for o in general_news.organizations() if org_ids is None or o["id"] in org_ids]
     if not orgs:
         return {"orgs": 0, "found": 0, "new": 0, "queued": 0, "older": 0, "duplicates": 0}
     result = potomac24_scan.scan(orgs)
@@ -343,11 +403,11 @@ def write_item(db: Session, item: DeskItem, cats: list[dict] | None = None, base
             raise DeskSkip(f"Not written: {reason}.")
         sources += posts
     db.commit()  # keep the stored page even if the AI fails, so a retry doesn't download it again
-    gen = generate_from_sources(db, sources, style_note=social_posts.style_note(sources))
+    gen = generate_from_sources(db, sources, style_note=social_posts.style_note(sources, p24=(item.stream or "p24") == "p24"))
     if (item.stream or "p24") != "p24":  # General News Review, filtered by state
         gen.stream, gen.region = item.stream, item.region
         db.commit()
-    if source_check["left_out"] or source_check["found_on_web"]:
+    if source_check["left_out"] or source_check["found_on_web"] or source_check.get("on_web") or source_check.get("search"):
         # Shown on the Review page: what the double checks left out, and a page found on the web.
         gen.fact_check = {**(gen.fact_check or {}), "source_check": source_check}
         db.commit()
@@ -372,7 +432,8 @@ def _ask_tags(db: Session, gen: GeneratedArticle, item: DeskItem, cats: list[dic
 
 
 def file_article(db: Session, gen: GeneratedArticle, item: DeskItem, cats: list[dict], base_url: str | None = None) -> None:
-    """Categories and section from the AI, then an AI picture next to the outlet's photo."""
+    """Categories and section from the AI, then the story's real pictures and its news card (story_pictures).
+    No AI picture is made on its own: the editor asks for one in Review."""
     tags = _ask_tags(db, gen, item, cats)
     # The filing answer first; if it gave none, what the writer chose while writing.
     categories = p24_categories.normalize(tags.get("categories"), cats) or p24_categories.normalize(gen.p24_categories, cats)
@@ -390,12 +451,89 @@ def file_article(db: Session, gen: GeneratedArticle, item: DeskItem, cats: list[
     gen.story_type = story_type.from_section(section, item.title, gen.headline, categories=categories)
     db.commit()
 
-    if image_edit.available():
-        description = (tags.get("image_prompt") or "").strip() or f"{gen.headline}. {gen.dek or ''}"
-        cand = auto_picture(db, gen, description[:600], base_url, item_id=item.id)
-        if cand:
-            add_candidate(gen, cand, select_if_empty=True)
-            db.commit()
+    story_pictures(db, gen, item, base_url)
+
+
+def _quick_searches() -> list[str]:
+    """The free, fast searches that are on (not Google through Apify: a minute and credit for each draft)."""
+    from app.services import websearch
+
+    return [p for p in websearch.order() if p != "apify_google" and websearch.configured(p)]
+
+
+def org_entry(db: Session, org_id: str | None) -> dict | None:
+    if not org_id:
+        return None
+    return next((o for o in p24.load(db).get("organizations") or [] if o.get("id") == org_id), None)
+
+
+def story_pictures(db: Session, gen: GeneratedArticle, item: DeskItem, base_url: str | None = None) -> None:
+    """A desk draft's real pictures and its news card: the post's other photos, the organization's website
+    photo, and the card redrawn with the organization's logo and the story's category. The card is shown when
+    the story has no photo of its own (or the card was showing). Never fails the draft."""
+    from app.services import images, news_card, org_images
+    from app.services.writer import card_label
+
+    note = (item.extra or {}).get("post") or {}
+    org = org_entry(db, item.org_id)
+    website = ((org or {}).get("links") or {}).get("website")
+    try:
+        pics = org_images.lookup(db, item.org_id, website)
+    except Exception as e:  # noqa: BLE001 - pictures are a bonus
+        log.info("Desk item %s: organization pictures not found (%s)", item.id, e)
+        pics = {"logo": None, "photo": None}
+    cands = list(gen.image_candidates or [])
+    known = {c.get("url") for c in cands}
+    extra = []
+    for url in note.get("images") or []:  # a post can carry several photos; the first is usually there already
+        if url and url not in known:
+            known.add(url)
+            extra.append(images.source_candidate(url, item.org_name, item.url))
+    # The same story on other outlets' pages: their photos are real pictures of it (rights to confirm, not chosen).
+    from app.services import web_check
+
+    search = ((gen.fact_check or {}).get("source_check") or {}).get("search") or {}
+    for r in search.get("results") or []:
+        if r.get("same_story") and r.get("image_url") and r["image_url"] not in known:
+            known.add(r["image_url"])
+            c = images.source_candidate(r["image_url"], r.get("outlet"), r["url"])
+            c.update(provider="coverage", coverage_verdict="same")
+            extra.append(c)
+    has_real = any(c.get("provider") in ("source", "upload", "listing", "published") for c in cands + extra)
+    quick = _quick_searches() if not has_real and not note and get_settings().desk_web_search else []
+    if quick:
+        # A website story with no photo of its own: look for the same story elsewhere and offer its photos.
+        try:
+            src = sorted((s for s in gen.sources if s.url.startswith("http")), key=lambda s: s.published_at is None)
+            headline = next((s.title for s in src if s.title), None) or gen.headline
+            res = web_check.check(headline, item.published_at, item.org_name, own_urls=[s.url for s in src],
+                                  providers=quick)
+            for c in web_check.coverage_photos(res, known):
+                known.add(c["url"])
+                extra.append(c)
+        except Exception as e:  # noqa: BLE001 - pictures are a bonus
+            log.info("Desk item %s: no photos from other coverage (%s)", item.id, e)
+    if pics.get("photo") and pics["photo"] not in known:
+        c = images.source_candidate(pics["photo"], item.org_name, website)
+        c.update(provider="company", credit=f"Photo: {item.org_name} website"[:300])
+        extra.append(c)
+    old_cards = [c for c in cands if c.get("provider") == "card"]
+    showing_card = not gen.image_url or any(c["url"] == gen.image_url for c in old_cards)
+    try:
+        card = news_card.candidate(db, gen.headline, card_label(gen.p24_categories, gen.category),
+                                   (org or {}).get("name") or item.org_name, note.get("logo_url") or pics.get("logo"), base_url)
+    except news_card.CardError as e:
+        log.info("Desk item %s: no news card (%s)", item.id, e)
+        card = None
+    rest = [c for c in cands if c.get("provider") != "card"] if card else cands
+    real = [c for c in rest if not c.get("stock")]
+    stock = [c for c in rest if c.get("stock")]
+    gen.image_candidates = real + extra + ([card] if card else []) + stock
+    if card:
+        news_card.drop_uploads(db, old_cards)
+        if showing_card:
+            gen.image_url, gen.image_credit = card["url"], card["credit"]
+    db.commit()
 
 
 def auto_picture(db: Session, gen: GeneratedArticle, description: str, base_url: str | None = None,
@@ -512,6 +650,19 @@ def ai_image(db: Session, description: str, base_url: str | None = None, text: s
     }
 
 
+def add_photos(gen: GeneratedArticle, cands: list[dict]) -> int:
+    """Offer more real photos (not chosen): after the story's own pictures, before the news card and stock photos.
+    Returns how many were new."""
+    have = list(gen.image_candidates or [])
+    known = {c.get("url") for c in have}
+    new = [c for c in cands if c.get("url") and c["url"] not in known]
+    if not new:
+        return 0
+    at = next((i for i, c in enumerate(have) if c.get("provider") == "card" or c.get("stock")), len(have))
+    gen.image_candidates = have[:at] + new + have[at:]
+    return len(new)
+
+
 def add_candidate(gen: GeneratedArticle, cand: dict, *, select_if_empty: bool = False, select: bool = False) -> None:
     """Put a picture in the draft's image list: right after the outlet's photo when it is the default, else first."""
     existing = [c for c in gen.image_candidates or [] if c.get("url") != cand["url"]]
@@ -564,7 +715,16 @@ def _expire_general(db: Session, now: datetime) -> int:
 def park_general(db: Session) -> int:
     """General News without the hourly run: stories still queued from earlier hourly runs go back to the list
     (Write draft / Get news) instead of waiting under "Being written" for a run that won't write them."""
-    rows = list(db.scalars(select(DeskItem).where(DeskItem.stream == "general", DeskItem.status == "queued")))
+    return park_queued(db, "general")
+
+
+def park_queued(db: Session, stream: str | None = None) -> int:
+    """Without automatic news: items queued for a run that won't come go back to the list (Write draft / Refresh
+    news) instead of waiting under "Being written". stream None: both streams."""
+    q = select(DeskItem).where(DeskItem.status == "queued")
+    if stream:
+        q = q.where(DeskItem.stream == stream)
+    rows = list(db.scalars(q))
     for d in rows:
         d.status = "older"
     if rows:
@@ -651,8 +811,10 @@ def _set_refresh(db: Session, state: dict, stream: str = "p24") -> dict:
     return state
 
 
-def begin_refresh(db: Session, date_from, date_to, mode: str, stream: str = "p24") -> dict:
-    """Mark a refresh as running (one at a time per stream). Raises RefreshBusy while another one runs."""
+def begin_refresh(db: Session, date_from, date_to, mode: str, stream: str = "p24", org_ids: set[str] | None = None,
+                  org_names: list[str] | None = None) -> dict:
+    """Mark a refresh as running (one at a time per stream). Raises RefreshBusy while another one runs.
+    org_ids: only these organizations (None: all of them)."""
     cur = refresh_state(db, stream)
     if cur and cur.get("status") == "running":
         started = datetime.fromisoformat(cur["started_at"])
@@ -661,7 +823,7 @@ def begin_refresh(db: Session, date_from, date_to, mode: str, stream: str = "p24
     return _set_refresh(db, {
         "status": "running", "step": "scan", "mode": mode, "date_from": date_from.isoformat(),
         "date_to": date_to.isoformat(), "started_at": _now().isoformat(), "finished_at": None, "stats": {}, "error": None,
-        "stream": stream,
+        "stream": stream, "org_ids": sorted(org_ids) if org_ids is not None else None, "org_names": org_names or [],
     }, stream)
 
 
@@ -674,7 +836,7 @@ def _in_days(item: DeskItem, start: datetime, end: datetime) -> bool:
 KEPT_STORY = ("approved", "published", "rejected")
 
 
-def wipe_days(db: Session, date_from, date_to, stream: str = "p24", social_from=None) -> dict:
+def wipe_days(db: Session, date_from, date_to, stream: str = "p24", social_from=None, org_ids: set[str] | None = None) -> dict:
     """Full refresh, first step, done at once so the Review queue clears: delete the chosen days' news and the
     drafts written from it that are still in review. The refresh then reads everything again.
 
@@ -682,7 +844,8 @@ def wipe_days(db: Session, date_from, date_to, stream: str = "p24", social_from=
     the day they were written), and the desk items published on those days or behind those drafts. LinkedIn and
     Facebook posts are deleted only from `social_from` on (the days they are read again); with None they stay.
     Kept: approved, published and rejected stories and their news, dismissed items, items being written right
-    now, and drafts not made from news (transcripts, recordings, Scoop Radar). Returns counts."""
+    now, and drafts not made from news (transcripts, recordings, Scoop Radar). org_ids: only those organizations'
+    news and drafts (None: all). Returns counts."""
     from sqlalchemy.orm import selectinload
 
     from app.services import social_posts
@@ -690,6 +853,8 @@ def wipe_days(db: Session, date_from, date_to, stream: str = "p24", social_from=
     start, end = day_bounds(date_from)[0], day_bounds(date_to)[1]
     social_start = day_bounds(social_from)[0] if social_from else None
     items = list(db.scalars(select(DeskItem).where(DeskItem.stream == stream)))
+    if org_ids is not None:
+        items = [d for d in items if d.org_id in org_ids]
     by_url = {d.url: d for d in items}
     linked = {d.article_id for d in items if d.article_id}
     drafts = db.scalars(
@@ -761,9 +926,10 @@ def run_refresh(db: Session, date_from, date_to, mode: str, base_url: str | None
     from app.services import draft_jobs, scan_store, social_posts
 
     state = refresh_state(db, stream) or {}
+    org_ids = set(state["org_ids"]) if state.get("org_ids") is not None else None
     try:
         errors: list = []
-        scan = step_scan_general(db, errors) if stream == "general" else step_scan(db, errors)
+        scan = step_scan_general(db, errors, org_ids) if stream == "general" else step_scan(db, errors, org_ids)
         pre = state.get("stats") or {}
         state = _set_refresh(db, {**state, "step": "write", "stats": {**pre, "found": scan.get("found", 0), "new": scan.get("new", 0)}}, stream)
         if reread_social:
@@ -774,7 +940,7 @@ def run_refresh(db: Session, date_from, date_to, mode: str, base_url: str | None
         start, end = day_bounds(date_from)[0], day_bounds(date_to)[1]
         rows = [d for d in db.scalars(select(DeskItem).where(
                     DeskItem.stream == stream, DeskItem.status.notin_(("dismissed", "duplicate", "writing"))))
-                if _in_days(d, start, end)]
+                if _in_days(d, start, end) and (org_ids is None or d.org_id in org_ids)]
         removed = kept = 0
         todo: list[DeskItem] = []
         for d in rows:
@@ -803,8 +969,10 @@ def run_refresh(db: Session, date_from, date_to, mode: str, base_url: str | None
             draft_jobs.create(db, {"desk_item_id": d.id, "items": [{"title": d.title, "url": d.url}], "base_url": base_url}, title=d.title)
             started += 1
         removed += state["stats"].get("removed", 0)
+        if not auto_news_enabled(db):
+            park_queued(db, stream)  # found by this scan but not in the chosen days: listed, not waiting for a run
         stats = {**state["stats"], "in_days": len(rows), "removed": removed, "kept": kept, "writing": started,
-                 "left": max(0, len(todo) - started), "feed_errors": len(errors)}
+                 "left": max(0, len(todo) - started), "feed_errors": len(errors), "orgs": scan.get("orgs", 0)}
         return _set_refresh(db, {**state, "status": "done", "step": None, "finished_at": _now().isoformat(), "stats": stats}, stream)
     except Exception as e:  # noqa: BLE001 - reported on the page
         log.exception("Refresh failed")

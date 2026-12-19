@@ -329,7 +329,8 @@ def _portraits(http: httpx.Client, name: str, wikimedia: bool) -> list[dict]:
 
 def source_candidate(url: str, outlet: str | None, link: str | None) -> dict:
     """An outlet's own photo, credited to the outlet. Rights unknown until the editor confirms them."""
-    name = (outlet or "").strip() or _host(url)
+    # A post's source is named "TEDCO on LinkedIn": the caption readers see says only whose photo it is.
+    name = re.sub(r"\s+on (LinkedIn|Facebook|Instagram)$", "", (outlet or "").strip(), flags=re.I) or _host(url)
     return {
         "url": url,
         "thumb": url,
@@ -395,6 +396,8 @@ def find_candidates(queries: list[str], reference_images: list, people: list[str
     ]
     # Take turns between the libraries, so the cut below leaves some of each rather than only the first ones.
     free = [c for row in zip_longest(*lists) for c in row if c]
+    for c in free:
+        c["stock"] = True  # found by keywords: shows nothing of the story itself
     seen: set[str] = set()
 
     def keep(cands: list[dict], n: int) -> list[dict]:

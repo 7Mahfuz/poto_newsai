@@ -182,7 +182,8 @@ def test_draft_from_transcript_end_to_end(api, db, fake_llm):
     assert body["headline"].startswith("TEDCO opens $40M fund")
     # The editor's photo leads, ahead of stock results, with their credit.
     assert body["image_url"] == up["url"] and body["image_credit"] == "TEDCO"
-    assert [c["provider"] for c in body["image_candidates"]] == ["upload", "pexels"]
+    assert [c["provider"] for c in body["image_candidates"]][0] == "upload"
+    assert "card" in [c["provider"] for c in body["image_candidates"]]  # the Potomac24 news card is offered too
     assert body["image_candidates"][0]["caption"] == "Jane Doe announces the fund"
 
     # The transcript prompts were used, with the event, instructions and tone passed through.

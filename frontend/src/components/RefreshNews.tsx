@@ -5,7 +5,9 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '../lib/api'
 import { ago, plural } from '../lib/format'
+import { useOrgChoice } from '../lib/grabOrgs'
 import type { DeskRefresh, NewsStream, RefreshMode } from '../lib/types'
+import { OrgPicker } from './OrgPicker'
 import { Button, Card } from './ui'
 
 /** What a refresh reads: the Potomac24 list, or the General News websites (DC, MD, VA, PA). */
@@ -15,19 +17,19 @@ const SOURCE: Record<NewsStream, { what: string; desk: string; cap: number; labe
   general: { what: 'the General News websites (DC, Maryland, Virginia, Pennsylvania)', desk: 'General Daily Desk', cap: 15, label: 'Get news', busy: 'Getting news…' },
 }
 
-const modes = (stream: NewsStream): { key: RefreshMode; title: string; body: string }[] => [
+const modes = (stream: NewsStream, from: string): { key: RefreshMode; title: string; body: string }[] => [
   {
     key: 'new',
     title: 'Just new ones',
-    body: `Reads ${SOURCE[stream].what} again and writes drafts only for news that has no draft yet (up to ${SOURCE[stream].cap} at a time). Existing drafts stay as they are. Cheapest.`,
+    body: `Reads ${from} again and writes drafts only for news that has no draft yet (up to ${SOURCE[stream].cap} at a time). Existing drafts stay as they are. Cheapest.`,
   },
   {
     key: 'full',
     title: 'Full refresh',
     body:
       stream === 'general'
-        ? 'Clears these days at once: their website news and the drafts still waiting for review. Then reads the websites again and writes every story from scratch. Approved, published and rejected stories are kept. Uses the most AI.'
-        : `Clears these days at once: their website news, LinkedIn and Facebook posts, and the drafts still waiting for review. Then reads the websites and the posts again (posts: the last ${SOCIAL_DAYS} days at most, uses Apify credit) and writes every story from scratch. Approved, published and rejected stories are kept. Uses the most AI.`,
+        ? `Clears these days at once for ${from}: their website news and the drafts still waiting for review. Then reads the websites again and writes every story from scratch. Approved, published and rejected stories are kept. Uses the most AI.`
+        : `Clears these days at once for ${from}: their website news, LinkedIn and Facebook posts, and the drafts still waiting for review. Then reads the websites and the posts again (posts: the last ${SOCIAL_DAYS} days at most, uses Apify credit) and writes every story from scratch. Approved, published and rejected stories are kept. Uses the most AI.`,
   },
 ]
 
@@ -44,6 +46,7 @@ const useRefreshStatus = (stream: NewsStream) =>
 export function RefreshNewsButton({ from, to, rangeText, stream = 'p24' }: { from: string; to: string; rangeText: string; stream?: NewsStream }) {
   const [open, setOpen] = useState(false)
   const running = useRefreshStatus(stream).data?.status === 'running'
+  const orgs = useOrgChoice(stream)
   return (
     <>
       <Button
@@ -53,10 +56,7 @@ export function RefreshNewsButton({ from, to, rangeText, stream = 'p24' }: { fro
         disabledReason={`${stream === 'general' ? 'News is being fetched' : 'A refresh is running'}. Its drafts appear under Being written.`}
         tip={{
           title: SOURCE[stream].label,
-          description:
-            stream === 'general'
-              ? `General News isn't fetched automatically. Press this to read ${SOURCE[stream].what} now and write drafts for ${rangeText}: just the new ones, or a full rewrite.`
-              : `Read ${SOURCE[stream].what} again and write drafts for ${rangeText}: just the new ones, or a full rewrite.`,
+          description: `News isn't fetched automatically. Press this to read ${orgs.all ? SOURCE[stream].what : orgs.label} now and write drafts for ${rangeText}: just the new ones, or a full rewrite. Choose which ones under News from.`,
           effect: 'ai',
         }}
         onClick={() => setOpen(true)}
@@ -72,12 +72,18 @@ function RefreshDialog({ from, to, rangeText, stream, onClose }: { from: string;
   const qc = useQueryClient()
   const ref = useRef<HTMLDialogElement>(null)
   const [mode, setMode] = useState<RefreshMode>('new')
+  const orgs = useOrgChoice(stream)
+  const fromText = orgs.all ? SOURCE[stream].what : orgs.label
+  // One organization (or a few): its website, web news, LinkedIn and Facebook in one press. For the whole list the
+  // posts stay a choice: reading every page uses more Apify credit.
+  const [socialPick, setSocialPick] = useState<boolean | null>(null)
+  const social = stream === 'p24' && mode === 'new' && (socialPick ?? !orgs.all)
   useEffect(() => {
     const d = ref.current
     if (d && !d.open) d.showModal()
   }, [])
   const start = useMutation({
-    mutationFn: () => api.deskRefresh({ date_from: from, date_to: to, mode, stream }),
+    mutationFn: () => api.deskRefresh({ date_from: from, date_to: to, mode, stream, org_ids: orgs.ids, social }),
     onSuccess: (state) => {
       qc.setQueryData(['desk-refresh', stream], state)
       if (mode === 'full') {
@@ -94,8 +100,15 @@ function RefreshDialog({ from, to, rangeText, stream, onClose }: { from: string;
             .join(' '),
         })
       } else {
-        toast.success('Looking for new stories', {
-          description: 'Reading the list takes about a minute, then the drafts appear under Being written. You can keep working.',
+        const kept = state.stats?.social_kept
+        toast.success(`Looking for new stories from ${fromText}`, {
+          description: [
+            social && !kept ? 'Its website and web news first, then its LinkedIn and Facebook posts.' : null,
+            social && kept ? `Posts aren't read: ${kept}` : null,
+            'Reading takes a minute or two, then the drafts appear under Being written. You can keep working.',
+          ]
+            .filter(Boolean)
+            .join(' '),
         })
       }
       onClose()
@@ -126,8 +139,17 @@ function RefreshDialog({ from, to, rangeText, stream, onClose }: { from: string;
           </div>
           <Button size="sm" variant="ghost" aria-label="Close" onClick={close} icon={<X className="size-4" />} tip={{ title: 'Close', description: 'Nothing is refreshed.', shortcut: 'Esc' }} />
         </div>
+        <div className="mt-4">
+          <OrgPicker stream={stream} compact />
+          {!orgs.all && (
+            <p className="mt-1.5 text-xs text-muted">
+              Only {plural(orgs.ids.length, stream === 'general' ? 'website' : 'organization')}: {orgs.chosen.slice(0, 6).map((o) => o.name).join(', ')}
+              {orgs.chosen.length > 6 ? ` and ${orgs.chosen.length - 6} more` : ''}. Others are left alone.
+            </p>
+          )}
+        </div>
         <div className="mt-4 space-y-2" role="radiogroup" aria-label="How to refresh">
-          {modes(stream).map((m) => (
+          {modes(stream, fromText).map((m) => (
             <label
               key={m.key}
               className={clsx(
@@ -143,6 +165,18 @@ function RefreshDialog({ from, to, rangeText, stream, onClose }: { from: string;
             </label>
           ))}
         </div>
+        {stream === 'p24' && mode === 'new' && (
+          <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-xl border border-line-soft p-3 text-sm hover:border-line">
+            <input type="checkbox" className="mt-0.5 accent-[var(--c-accent)]" checked={social} onChange={(e) => setSocialPick(e.target.checked)} />
+            <span>
+              <span className="block font-medium">Also read their LinkedIn and Facebook posts</span>
+              <span className="mt-0.5 block text-xs text-muted">
+                After the websites and web news, the same {orgs.all ? 'organizations’' : 'organization’s'} posts for these days (at most the last {SOCIAL_DAYS}) are read through Apify and written up; posts already read are skipped.
+                {orgs.all ? ' For the whole list this uses more Apify credit.' : ''}
+              </span>
+            </span>
+          </label>
+        )}
         {mode === 'full' && (
           <p className="mt-3 flex gap-2 text-xs text-danger">
             <CircleAlert className="mt-px size-3.5 shrink-0" /> The page clears as soon as you press the button. Edits you made to drafts still in review for{' '}
@@ -186,7 +220,7 @@ export function RefreshStatus({ stream = 'p24' }: { stream?: NewsStream }) {
   }, [])
   useEffect(() => {
     if (prev.current === 'running' && data?.status !== 'running') {
-      for (const key of ['articles', 'article-counts', 'draft-jobs', 'desk']) qc.invalidateQueries({ queryKey: [key] })
+      for (const key of ['articles', 'article-counts', 'draft-jobs', 'desk', 'desk-social']) qc.invalidateQueries({ queryKey: [key] })
     }
     prev.current = data?.status
   }, [data?.status, qc])
@@ -196,30 +230,32 @@ export function RefreshStatus({ stream = 'p24' }: { stream?: NewsStream }) {
   if (!recent) return null
   const days = data.date_from === data.date_to ? dayText(data.date_from) : `${dayText(data.date_from)} – ${dayText(data.date_to)}`
   const s = data.stats
+  const names = data.org_names ?? []
+  const fromOrgs = names.length ? ` from ${names.length <= 2 ? names.join(' and ') : `${names.length} ${stream === 'general' ? 'websites' : 'organizations'}`}` : ''
   let text: string
   if (data.status === 'running')
     text =
       (data.mode === 'full' ? `Cleared ${days} (${plural(s.removed ?? 0, 'draft')}, ${plural(s.cleared ?? 0, 'news item')}). ` : '') +
       (data.step === 'scan'
-        ? `Refreshing ${days}: reading ${stream === 'general' ? 'the General News websites' : 'the Potomac24 list'} (about a minute)…`
+        ? `Refreshing ${days}: reading ${names.length ? fromOrgs.slice(6) : stream === 'general' ? 'the General News websites' : 'the Potomac24 list'} (up to a minute)…`
         : data.step === 'social'
-          ? `Refreshing ${days}: reading the LinkedIn and Facebook posts again…`
+          ? `Refreshing ${days}: reading the LinkedIn and Facebook posts${data.mode === 'full' ? ' again' : ''}…`
           : `Refreshing ${days}: starting the drafts…`)
   else if (data.status === 'failed') text = `The refresh of ${days} failed: ${data.error ?? 'unknown error'}`
   else {
     const parts = [
       s.cleared ? `${plural(s.cleared, 'news item')} cleared` : null,
       `${plural(s.new ?? 0, 'new item')} found`,
-      s.posts !== undefined ? `${plural(s.posts, 'social post')} read again` : null,
+      s.posts !== undefined ? `${plural(s.posts, 'social post')} read${data.mode === 'full' ? ' again' : ''}` : null,
       s.social_error ? `social posts failed: ${s.social_error}` : null,
-      s.social_kept ? `social posts kept (${s.social_kept.replace(/\.$/, '')})` : null,
+      s.social_kept ? `social posts ${data.mode === 'full' ? 'kept' : 'not read'} (${s.social_kept.replace(/\.$/, '')})` : null,
       s.removed ? `${plural(s.removed, 'draft')} deleted` : null,
       `${plural(s.writing ?? 0, 'draft')} being written`,
       s.kept ? `${s.kept} already had a draft` : null,
       s.left ? `${s.left} more left: press ${stream === 'general' ? 'Get news' : 'Refresh news'} again for them` : null,
     ].filter(Boolean)
     const what = data.mode === 'full' ? 'Full refresh of' : stream === 'general' ? 'Get news for' : 'Refresh of'
-    text = `${what} ${days} ${ago(data.finished_at!)}: ${parts.join(' · ')}.`
+    text = `${what} ${days}${fromOrgs} ${ago(data.finished_at!)}: ${parts.join(' · ')}.`
   }
   return (
     <Card className="mb-4 flex items-center gap-3 px-5 py-3 text-sm text-muted">

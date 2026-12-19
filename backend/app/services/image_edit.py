@@ -220,9 +220,12 @@ def _edit(data: bytes, prompt: str) -> tuple[bytes, str]:
         raise ImageEditError(_all_resting_message(len(pool), failures)) from e
 
 
+# One house style for every AI picture (IMAGE_HOUSE_STYLE): an illustration, never a fake news photo. The
+# client found realistic "photos" of events that never happened fake (2026-12-19).
+# No site or brand name in the prompt: the model letters any name it is given onto the picture.
 GENERATE_PROMPT = (
-    "Editorial news photograph for a regional business and innovation news site. {description}. Realistic, "
-    "natural light, documentary style, {shape}. {text_rule}."
+    "Illustration for a regional business and innovation news story. Subject: {description}. "
+    "Style: {style}. {shape}. {text_rule}."
 )
 NO_TEXT_GEN = "No text, captions, logos, watermarks or recognizable real people"
 SHAPES = {
@@ -262,9 +265,12 @@ def fit_shape(data: bytes, ctype: str, shape: str) -> tuple[bytes, str]:
 
 
 def gen_model(text: str | None = None) -> str:
-    """The Workers AI model `generate` uses: the FLUX.2 editing model draws lettering better than schnell."""
+    """The Workers AI model `generate` uses. FLUX.2 models letter words well; with schnell as the picture model,
+    lettering goes to the FLUX.2 editing model instead (schnell misspells)."""
     s = get_settings()
-    return s.image_edit_model if clean_text(text) and "flux-2" in s.image_edit_model else s.image_gen_model
+    if clean_text(text) and "flux-2" not in s.image_gen_model and "flux-2" in s.image_edit_model:
+        return s.image_edit_model
+    return s.image_gen_model
 
 
 def generate(description: str, shape: str = "wide", text: str | None = None) -> tuple[bytes, str]:
@@ -288,7 +294,8 @@ def generate(description: str, shape: str = "wide", text: str | None = None) -> 
         rule = _text_rule(text)[0].upper() + _text_rule(text)[1:] + ". No recognizable real people"
     else:
         rule = NO_TEXT_GEN
-    prompt = GENERATE_PROMPT.format(description=description, shape=words, text_rule=rule)[:2000]
+    style = " ".join((getattr(s, "image_house_style", "") or "").split()).rstrip(".") or "Modern editorial illustration, not a photograph"
+    prompt = GENERATE_PROMPT.format(description=description, style=style, shape=words[0].upper() + words[1:], text_rule=rule)[:2000]
     model = gen_model(text)
     pool = _pool()
     failures: list[AccountUnusable] = []

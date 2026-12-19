@@ -335,8 +335,11 @@ def start_auto_check() -> None:
         time.sleep(90)
         while True:
             try:
+                from app.services.daily_desk import auto_news_enabled
+
                 with session_factory() as db:
-                    out = check(db)
+                    # "Automatic news" off: Scoop Radar is checked only when an editor presses Check now
+                    out = check(db) if auto_news_enabled(db) else {"added": 0}
                 if out["added"]:
                     log.info("Scoop Radar: %s new record(s)", out["added"])
             except Exception as e:  # noqa: BLE001 - try again next time

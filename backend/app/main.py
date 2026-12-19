@@ -44,11 +44,17 @@ async def lifespan(_: FastAPI):
 
         radar_svc.start_auto_check()
         log.info("Scoop Radar: checking SEC filings and federal awards every 3 hours")
+    from app.services import daily_desk
+
+    with SessionLocal() as db:
+        if not daily_desk.auto_news_enabled(db) and (n := daily_desk.park_queued(db)):
+            log.info("Automatic news is off: %s item(s) waiting for an hourly run are listed with Write draft instead", n)
     if get_settings().pipeline_auto_run:
         from app.services import pipeline as pipeline_svc
 
         pipeline_svc.start_auto_run()
-        log.info("News: checking for new news every %s minutes while the server is up", get_settings().pipeline_auto_run_minutes)
+        log.info("News: checking for new news every %s minutes while the server is up and Automatic news is on",
+                 get_settings().pipeline_auto_run_minutes)
     from app.services import keep_awake
 
     if url := keep_awake.start():

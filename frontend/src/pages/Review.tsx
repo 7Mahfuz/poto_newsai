@@ -36,6 +36,7 @@ import { ActionLinkButton, KeyDateChip, StoryTypeBadge } from '../components/Sto
 import { ACTION_BOX_TITLE, ACTION_LINK_KINDS, STORY_TYPES, storyTypeMeta } from '../lib/storyTypes'
 import { platformOf, PLATFORM_LABEL } from '../lib/social'
 import { Tip } from '../components/Tooltip'
+import { ResearchCard } from '../components/ResearchCard'
 import { Button, Card, Chip, Eyebrow, Field, ImageTextOption, imageTextMissing, imageTextToSend, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
 import { api, mediaUrl } from '../lib/api'
 import { CATEGORY_NAMES, categoryMeta } from '../lib/categories'
@@ -458,6 +459,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
           />
           <SocialPackCard articleId={article.id} headline={article.headline} />
           <Checks article={article} inks={inks} onRecheck={() => recheck.mutate()} rechecking={recheck.isPending} />
+          <ResearchCard article={article} onUpdated={refresh} />
           <Card className="p-5">
             <Eyebrow>Summary</Eyebrow>
             <p className="mt-2 text-sm leading-relaxed text-muted">{article.summary}</p>
@@ -1044,7 +1046,8 @@ function Regenerate({
   })
   const signedOff = article.status === 'approved' || article.status === 'published'
   return (
-    <Card className="p-5">
+    <Card className="scroll-mt-24 p-5">
+      <div id="rewrite-panel" />
       <Eyebrow>Rewrite with AI</Eyebrow>
       {signedOff ? (
         <div className="mt-3 space-y-3">
@@ -1332,7 +1335,27 @@ function SourceCheck({ check }: { check: NonNullable<FactCheck['source_check']> 
   return (
     <div className="border-t border-line-soft pt-4 text-xs">
       <p className="text-sm text-ink">Source check</p>
-      {check.found_on_web && (
+      {check.search ? null : check.on_web && check.on_web.length > 0 ? (
+        <div className="mt-2">
+          <p className="text-muted">
+            The web search found the post's story on {check.on_web.length === 1 ? 'this page' : `these ${check.on_web.length} pages`}.
+            Readable ones are combined with the post into this draft (listed under Sources); the story itself doesn't
+            name where its facts came from.
+          </p>
+          <ul className="mt-1.5 space-y-1">
+            {check.on_web.map((w) => (
+              <li key={w.url}>
+                <a href={w.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                  {w.title || w.url}
+                </a>
+                {!w.readable && (
+                  <span className="ml-1 text-muted">(the site blocks the app, so it isn't in the draft: read it yourself)</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : check.found_on_web && (
         <p className="mt-2 text-muted">
           {check.found_on_web.readable === false
             ? "The post's story was found on the web, but that site blocks the app, so the draft uses the post only. Read the original:"
@@ -1353,7 +1376,7 @@ function SourceCheck({ check }: { check: NonNullable<FactCheck['source_check']> 
             {check.added_later.map((a) => (
               <li key={a.url}>
                 <a href={a.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">
-                  {a.kind === 'website' ? 'Website' : a.kind === 'facebook' ? 'Facebook post' : 'LinkedIn post'}: {a.title || a.url}
+                  {a.kind === 'website' ? 'Website' : a.kind === 'web' ? 'Web page you added' : a.kind === 'facebook' ? 'Facebook post' : 'LinkedIn post'}: {a.title || a.url}
                 </a>
               </li>
             ))}
@@ -1496,13 +1519,55 @@ function kindOf(c: ImageCandidate): string {
   if (c.person) return 'Portrait'
   if (c.ai_edited) return 'AI remake'
   if (c.ai_generated) return 'AI picture'
-  if (c.provider === 'source') return 'Source photo'
+  if (c.provider === 'card') return 'News card'
+  if (c.provider === 'source') return 'Story photo'
+  if (c.provider === 'company') return 'Company photo'
+  if (c.provider === 'coverage') return c.coverage_verdict === 'maybe' ? 'Other coverage?' : 'Other coverage'
+  if (c.provider === 'link') return 'Added by link'
   if (c.provider === 'upload') return 'Upload'
+  if (c.stock) return 'Stock photo'
   return 'Free photo'
 }
 
 function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; onPick: (c: ImageCandidate) => void; onUpdated: (d: ArticleDetail) => void }) {
-  const candidates = article.image_candidates ?? []
+  const all = article.image_candidates ?? []
+  // Stock photos show nothing of the story: kept out of sight unless the editor asks (or one is in use).
+  const stock = all.filter((c) => c.stock && c.url !== article.image_url)
+  const [showStock, setShowStock] = useState(false)
+  const candidates = showStock ? all : all.filter((c) => !stock.includes(c))
+  const card = all.find((c) => c.provider === 'card')
+  const redraw = useMutation({
+    mutationFn: () => api.redrawCard(article.id),
+    onSuccess: (d) => {
+      onUpdated(d)
+      toast.success('News card redrawn', { description: 'With the current headline. It is now the article image.' })
+    },
+    onError: (e: Error) => toast.error("The news card wasn't redrawn", { description: e.message }),
+  })
+  const coverage = useMutation({
+    mutationFn: () => api.webCheck(article.id),
+    onSuccess: (d) => {
+      onUpdated(d)
+      const r = d.fact_check?.web_check
+      const n = r?.photos_added ?? 0
+      if (n > 0) toast.success(`Found ${n} photo${n === 1 ? '' : 's'} in other coverage`, { description: 'They are in the list, marked Other coverage. Confirm rights before approving one.' })
+      else toast.info('No new photos in other coverage', { description: r?.same ? 'The pages that tell this story had no new photo.' : 'No other news page clearly tells this story. Try Search again under Research with other words.' })
+    },
+    onError: (e: Error) => toast.error('The search for photos didn’t run', { description: e.message }),
+  })
+  const [link, setLink] = useState('')
+  const [linkCredit, setLinkCredit] = useState('')
+  const fromLink = useMutation({
+    mutationFn: () => api.imageFromLink(article.id, link.trim(), linkCredit.trim() || undefined),
+    onSuccess: (d) => {
+      onUpdated(d)
+      setLink('')
+      setLinkCredit('')
+      toast.success('Picture added', { description: 'It is now the article image. Confirm you may use it before approving.' })
+    },
+    onError: (e: Error) => toast.error('That picture wasn’t added', { description: e.message }),
+  })
+  const linkOk = /^https?:\/\/\S+\.\S+/.test(link.trim())
   const [query, setQuery] = useState('')
   const search = useMutation({
     mutationFn: (q: string) => api.searchImages(article.id, q),
@@ -1520,9 +1585,12 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
     <Card className="scroll-mt-24 p-5">
       <div id="image-panel" />
       <div className="flex items-baseline justify-between gap-2">
-        <Eyebrow>Images{candidates.length > 0 && ` · ${candidates.length}`}</Eyebrow>
+        <Eyebrow>Images{all.length > 0 && ` · ${all.length}`}</Eyebrow>
         {candidates.length > 1 && <span className="text-[0.6875rem] text-faint">Click one to use it</span>}
       </div>
+      <p className="mt-1 text-xs text-faint">
+        Real pictures come first: the story's own photos, the company's, and the Potomac24 news card. No AI picture is made unless you ask below.
+      </p>
       <form
         className="mt-3 flex gap-2"
         onSubmit={(e) => {
@@ -1547,8 +1615,7 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
           tip={{
             title: 'Search free photos',
             description:
-              "Searches Pexels, Unsplash, Openverse and Wikimedia Commons. A public figure's full name finds their free portrait first (official photos of members of Congress, and Wikidata photos).",
-            effect: 'ai',
+              "A public figure's full name finds their free portrait first (official photos of members of Congress, and Wikidata photos). Other words search the stock libraries (Pexels, Unsplash, Openverse, Wikimedia Commons): those show nothing of the story itself.",
           }}
           disabledReason={q.length < 2 ? 'Type at least 2 characters.' : undefined}
           icon={<Search className="size-4" />}
@@ -1616,6 +1683,66 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
           </p>
         </>
       )}
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+        {stock.length > 0 && (
+          <button type="button" className="text-xs text-muted hover:text-ink" onClick={() => setShowStock((v) => !v)} aria-expanded={showStock}>
+            {showStock ? 'Hide' : 'Show'} {stock.length} stock photo{stock.length === 1 ? '' : 's'} (not of this story)
+          </button>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-7 px-2 text-xs"
+          loading={redraw.isPending}
+          icon={<RefreshCw className="size-3.5" />}
+          tip={{
+            title: card ? 'Redraw the news card' : 'Make the news card',
+            description: "The headline on Potomac24's own design, with the organization's logo when known. No AI, instant. Use it after editing the headline.",
+          }}
+          onClick={() => redraw.mutate()}
+        >
+          {card ? 'Redraw news card' : 'Make news card'}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-7 px-2 text-xs"
+          loading={coverage.isPending}
+          icon={<Search className="size-3.5" />}
+          tip={{
+            title: 'Find photos in other coverage',
+            description: "Searches the web for other news pages telling this story (no AI) and adds their photos to the list. They are other outlets' photos: confirm rights before approving one. 10 to 40 seconds.",
+          }}
+          onClick={() => coverage.mutate()}
+        >
+          {coverage.isPending ? 'Searching other coverage…' : 'Find photos in other coverage'}
+        </Button>
+      </div>
+      <form
+        className="mt-3 space-y-1.5 border-t border-line-soft pt-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (linkOk) fromLink.mutate()
+        }}
+      >
+        <p className="text-sm font-medium">Add a picture from a link</p>
+        <p className="text-xs text-muted">Paste a picture’s address, or a news page’s address (its main photo is taken).</p>
+        <Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…" aria-label="Picture or page address" maxLength={1500} className="h-9" />
+        <div className="flex gap-2">
+          <Input value={linkCredit} onChange={(e) => setLinkCredit(e.target.value)} placeholder="Credit (optional), e.g. Photo: TEDCO" aria-label="Photo credit" maxLength={300} className="h-9" />
+          <Button
+            type="submit"
+            size="sm"
+            className="h-9"
+            loading={fromLink.isPending}
+            disabled={!linkOk}
+            disabledReason={link.trim() ? 'That doesn’t look like a web address (https://…).' : 'Paste an address first.'}
+            tip={{ title: 'Add this picture', description: "It becomes the article image, credited to its website unless you give a credit. It is someone else's photo: confirm rights before approving." }}
+          >
+            Add
+          </Button>
+        </div>
+      </form>
       <AddImageText article={article} onUpdated={onUpdated} />
       <UploadImage article={article} onUpdated={onUpdated} />
       <GenerateImage article={article} onUpdated={onUpdated} />
@@ -1797,7 +1924,8 @@ function GenerateImage({ article, onUpdated }: { article: ArticleDetail; onUpdat
         <Sparkles className="size-4 text-accent" /> New AI picture
       </p>
       <p className="mt-1 text-xs text-muted">
-        Describe a scene: a place, setting or objects. Not real people or logos. Takes 5 to 30 seconds (a bit longer with text).
+        Describe a scene: a place, setting or objects. It is drawn as an illustration in Potomac24's house style (never a fake photo).
+        Takes up to a minute; about 3 pictures a day per free Cloudflare account.
       </p>
       <Textarea
         value={description}
@@ -1828,7 +1956,7 @@ function GenerateImage({ article, onUpdated }: { article: ArticleDetail; onUpdat
         loading={generate.isPending}
         disabled={Boolean(disabledReason)}
         disabledReason={disabledReason}
-        tip={{ title: 'Make a new AI picture', description: 'A free AI model draws a new picture from your description. It is credited as an AI-generated illustration.', effect: 'ai' }}
+        tip={{ title: 'Make a new AI picture', description: 'FLUX.2 draws an illustration of your description in the house style. It is credited as an AI-generated illustration.', effect: 'ai' }}
         icon={<Sparkles className="size-4" />}
         onClick={() => generate.mutate()}
       >

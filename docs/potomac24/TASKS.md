@@ -641,6 +641,95 @@ Code: `services/images.py` (`_portraits`, `_congress_members`, `_find_people`, `
 `writer.image_candidates`, `tests/test_free_images.py`; `frontend/src/pages/Review.tsx` (`AddImageText`),
 `lib/api.ts`, `lib/types.ts`, `components/ConnectionsCard.tsx`.
 
+## 36. No automatic news; choose which organizations to read (2026-12-18)
+- **Automatic news is off by default** (Settings > Automatic news). While it is off, nothing is read or written by
+  itself: the API's hourly loop, the GitHub cron, `/api/pipeline/trigger` (external cron) and Scoop Radar's 3-hourly
+  check all skip. The `schedule:` was removed from `.github/workflows/pipeline.yml`; when the switch is on, the API
+  runs the hourly check itself. "Collect new articles now" / "Check now" still run on request (whole list).
+- While it is off, fresh news is listed as "Not written yet" (Write draft) instead of "queued", and anything still
+  queued (at startup, when switched off, after a manual run / refresh / social run) goes back to that list, so
+  nothing waits under "Being written" for a run that won't come.
+- **News from** dropdown (review pages, the filter row; Daily Desks; inside the Refresh news / Get news and Get
+  social posts dialogs): search, tick organizations (General News: websites grouped by state) or All. Kept per
+  browser. Refresh reads, writes and (full refresh) clears only the chosen ones; Get social posts reads only their
+  LinkedIn/Facebook pages (less Apify credit). Unknown ids are ignored; none left = a clear 422.
+
+Code: `daily_desk.auto_news_enabled / set_auto_news / park_queued / org_choices / chosen_orgs`, `collect(queue_fresh=)`,
+`step_scan(org_ids=)`, `wipe_days(org_ids=)`, `pipeline.auto_allowed / AutoOff`, `social_posts.pages(org_ids)`,
+`api/desk.py` (`/orgs`, settings `auto_news`, `org_ids` on refresh and social), `radar.start_auto_check`, `main.py`;
+`tests/test_auto_news.py`. Frontend: `components/OrgPicker.tsx`, `lib/grabOrgs.ts`, `FreeSources.tsx` (switch),
+`RefreshNews.tsx`, `SocialPosts.tsx`, `Queue.tsx`, `DailyDesk.tsx`, `Dashboard.tsx`.
+Checked locally on scratch SQLite: a real refresh of one organization read only it; nothing ran by itself in 5 min.
+
+## 37. Find a story on the web without AI (2026-12-19)
+- **Web search providers** (`.env`, all optional): DuckDuckGo HTML page and Bing News RSS (free, no key, on by
+  default), your own SearXNG (`SEARXNG_URL`), Brave / Tavily / Exa (keys, left empty for now), and the `ddgs` library
+  (`DDGS_ENABLED`, off: it presents itself as a browser and reads a robots-disallowed address). All that are on are
+  asked at once and merged; one failing is reported and never stops the others. Order: `WEB_SEARCH_PROVIDERS`.
+- **Review page > On the web** ("Find on web"): searches the source's own headline, opens the top `WEB_CHECK_PAGES`
+  pages, and marks each Same story / Maybe / Other story / Couldn't read (words of the headline, its numbers, within
+  4 days). It then lists the draft's numbers and names that are in no source and no same-story page ("Check before
+  publishing"). It's saved as `fact_check.web_check` and kept by Re-run checks. It never changes the draft or blocks approval.
+- **Social posts** with no readable link now use the same search instead of Bing only; undated results (DuckDuckGo)
+  count only when the page itself shows a date.
+- **Settings > Web search**: which providers are on, what each needs, and a test search (one provider or all).
+- Setup instructions for SearXNG (Docker locally, or on Render) and the keys: `docs/potomac24/SEARXNG_SETUP.md`.
+
+Code: `services/websearch.py`, `services/web_check.py`, `POST /api/articles/{id}/web-check`,
+`GET /api/settings/web-search`, `POST /api/settings/web-search/test`, `social_posts.web_candidates`;
+`tests/test_websearch.py` (conftest keeps tests offline). Frontend: `Review.tsx` (WebCheckCard),
+`components/WebSearchCard.tsx`, `Settings.tsx`. `ddgs==9.16.1` in requirements.
+Checked live locally: DuckDuckGo + Bing + ddgs searched in 1.6 s; the Ocean Atomics check found the story and flagged
+two made-up details in a test draft; a made-up headline found no same-story page.
+
+## 38. Google search through Apify; a post's story written from every page that tells it (2026-12-19) 🔑
+- **Google (Apify)** is a new web search provider (`apify_google`): Apify's Google Search Results Scraper, past month,
+  US, one page (~10 results). Uses `APIFY_TOKEN` (tokens tried in turn), capped by `APIFY_MAX_CHARGE_USD`. Off by
+  default: `APIFY_GOOGLE_ENABLED=true`. About $0.0045 a search on the free plan (~1,100 searches for $5), but each
+  takes **about a minute** (Apify starts a run). Against Google's terms, like the LinkedIn reading.
+- **A post's story from all its pages:** the desk no longer stops at the first page that passes the same-story checks.
+  It keeps up to `MAX_PAGES` (4): website news joined to the post, the post's own links, then web search results
+  (`WEB_TRIES` 5 opened). The draft is one full article (about 400-700 words) from all of them plus the post. A post
+  with no page stays a short brief (nothing is invented). The search puts the organization's name in front when the
+  post's first line doesn't name it.
+- **The story never says where facts came from:** Potomac24 desk drafts (and Rewrite of them) get an editor note:
+  no LinkedIn, Facebook, post, website, press release or outlet; announcements and quotes are attributed to the
+  organization or person. The post's source text now reads "TEDCO announced on ..." instead of "posted on LinkedIn".
+  All sources stay listed on the Review page for editors.
+- **Review > Source check** lists every page the search matched; ones that block the app are marked "read it
+  yourself". An unreadable page is listed only when its search title and snippet carry most of the post's headline.
+
+Code: `websearch._apify_google`, `social_posts.sources_for_post_item` / `style_note` (COMBINE_NOTE, NO_PLATFORM_NOTE),
+`api/articles.regenerate_article`, `Review.tsx` (SourceCheck), `types.ts`. Tests in `test_websearch.py` and
+`test_social_posts.py`.
+Tried live locally (scratch SQLite): TEDCO's 3 posts of Dec 17-18 had no coverage elsewhere, so they became short
+briefs with no platform words. The Dec 3 Space Phoenix post: Google found the story only on sites that block the app.
+Big Idea CONNECTpreneur's LinkedIn is a **group**: its posts aren't public, so only its Facebook page can be read.
+
+## 39. Research panel on Review; real pictures, the Potomac24 news card, AI pictures in one house style (2026-12-19) 👀
+- **Review > Research** (replaces "On the web"): *How this draft was made*: what was searched for a post's story
+  (words, searches used, when), every result with what became of it (Used in draft / Site blocks the app / Other
+  story / No date / Set aside, with why), and the sources it was combined from. *Search again*: edit the words,
+  pick the searches (Google through Apify unticked by default: a minute and credit), and **Add** any page to the
+  draft's sources (`POST /api/articles/{id}/sources`), then Rewrite with AI to work it in.
+- **Pictures** (the client disliked unrelated stock photos, fake-looking AI pictures and remakes that distort):
+  - Real pictures first: every source's photo (each combined page and the post, all of a post's photos), the
+    organization's website photo ("Company photo"), free portraits of people in the story. Stock photos are only
+    searched when there's no real picture, never chosen on their own, and hidden behind "Show stock photos".
+  - **Potomac24 news card** (no AI, `services/news_card.py`): the headline on charcoal with the brand's blue and
+    red, the potomac24 wordmark, the category, and the organization's logo (from its LinkedIn/Facebook page, else
+    its website: `services/org_images.py`, cached a week). Made for every draft; chosen when there's no real photo.
+    "Redraw news card" after editing the headline (`POST /api/articles/{id}/images/card`).
+  - No automatic AI picture or remake (Daily Desk and card stories). "New AI picture" draws with FLUX.2 [dev]
+    (`IMAGE_GEN_MODEL`) in one house style (`IMAGE_HOUSE_STYLE`: flat editorial illustration, never a fake photo);
+    ~13 s, ~3 a day per free Cloudflare account. No brand name in the prompt (the model lettered it on).
+  - Post photos are credited "Photo: TEDCO", not "TEDCO on LinkedIn".
+- Render: if `IMAGE_GEN_MODEL` is set to flux-1-schnell there, clear it (or set flux-2-dev).
+
+Tried live locally (scratch SQLite): TEDCO's Space Phoenix post brought TEDCO's LinkedIn logo onto the card, the
+post's photo stayed the default, the trail listed 17 search results with reasons; FLUX.2 [dev] drew a clean
+illustration in 13-14 s.
+
 ## Ideas for later
 - Mark the old published article as "superseded" when its update is published.
 - Quick edits on a selected paragraph only, not just the whole draft.

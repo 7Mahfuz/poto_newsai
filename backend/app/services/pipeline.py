@@ -1,8 +1,11 @@
-"""The scheduled pipeline. Progress is written to `pipeline_runs.current_step` so the dashboard can show a live stepper.
+"""The news pipeline. Progress is written to `pipeline_runs.current_step` so the dashboard can show a live stepper.
 
 Every run: scan -> write (the daily desk: the Potomac24 list, see services/daily_desk.py).
 Only when the free sources are switched on (Settings): then also fetch -> extract -> cluster -> generate over
-the feeds on the Sources page."""
+the feeds on the Sources page.
+
+Runs by itself (hourly loop in the API, GitHub cron, external cron) only while "Automatic news" is switched on in
+Settings (off by default since 2026-12-18). "Collect new articles now" / "Check now" still run it on request."""
 
 from __future__ import annotations
 
@@ -41,6 +44,19 @@ STALE_RUN = timedelta(minutes=45)
 
 class AlreadyRunning(Exception):
     pass
+
+
+AUTO_TRIGGERS = ("cron", "auto", "api")  # runs nobody pressed a button for
+AUTO_OFF = "Automatic news is off (Settings > Automatic news): nothing is read or written by itself."
+
+
+def auto_allowed(trigger: str) -> bool:
+    """Whether a run with this trigger may start: one an editor started always; a scheduled one only while
+    automatic news is switched on."""
+    if trigger not in AUTO_TRIGGERS:
+        return True
+    with SessionLocal() as db:
+        return daily_desk.auto_news_enabled(db)
 
 
 def _now() -> datetime:
@@ -212,18 +228,20 @@ def execute(run_id: int, *, force_fetch: bool = False) -> PipelineRun:
     stats: dict = {}
     reset_breakers()
     try:
-        if not s.general_auto:
+        auto = daily_desk.auto_news_enabled(db)
+        if not (s.general_auto and auto):
             daily_desk.park_general(db)
         steps = (
             DESK_STEPS
-            + (GENERAL_STEPS if s.general_news_enabled and s.general_auto else [])
+            + (GENERAL_STEPS if s.general_news_enabled and s.general_auto and auto else [])
             + (FREE_SOURCE_STEPS if daily_desk.free_sources_enabled(db) else [])
         )
         for step in steps:
             run.current_step = step
             db.commit()
             if step == "scan":
-                stats["scan"] = daily_desk.step_scan(db, errors)
+                # This run writes the fresh ones next (a run is always started on purpose or by the hourly switch).
+                stats["scan"] = daily_desk.step_scan(db, errors, queue_fresh=True)
             elif step == "write":
                 stats["write"] = daily_desk.step_write(db, errors, s.desk_max_drafts_per_run)
             elif step == "general_scan":
@@ -248,6 +266,9 @@ def execute(run_id: int, *, force_fetch: bool = False) -> PipelineRun:
             run.stats = dict(stats)
             run.errors = list(errors)
             db.commit()
+        if not auto:
+            # Written up to this run's cap; the rest are listed with Write draft instead of waiting for an hourly run.
+            daily_desk.park_queued(db, "p24")
         run.status = "partial" if errors else "success"
     except Exception as e:  # noqa: BLE001
         db.rollback()
@@ -262,7 +283,14 @@ def execute(run_id: int, *, force_fetch: bool = False) -> PipelineRun:
     return run
 
 
+class AutoOff(Exception):
+    pass
+
+
 def run_pipeline(trigger: str = "cron", force_fetch: bool = False) -> PipelineRun:
+    """Raises AutoOff for a scheduled run while automatic news is switched off."""
+    if not auto_allowed(trigger):
+        raise AutoOff(AUTO_OFF)
     with SessionLocal() as db:
         run = start_run(db, trigger)
     return execute(run.id, force_fetch=force_fetch)
@@ -282,8 +310,8 @@ def auto_run_due(db: Session, every: timedelta) -> bool:
 
 def start_auto_run() -> None:
     """Check for new news every PIPELINE_AUTO_RUN_MINUTES while the server is awake (a sleeping free server runs
-    soon after it wakes, if the last run is over an hour old). Only the list scan, drafts and free sources: never
-    Apify, which is started from the UI only."""
+    soon after it wakes, if the last run is over an hour old), only while "Automatic news" is switched on. Only the
+    list scan, drafts and free sources: never Apify, which is started from the UI only."""
     every = timedelta(minutes=max(10, get_settings().pipeline_auto_run_minutes))
 
     def loop() -> None:
@@ -291,11 +319,11 @@ def start_auto_run() -> None:
         while True:
             try:
                 with SessionLocal() as db:
-                    due = auto_run_due(db, every)
+                    due = daily_desk.auto_news_enabled(db) and auto_run_due(db, every)
                 if due:
                     run = run_pipeline(trigger="auto")
                     log.info("Hourly news run #%s: %s %s", run.id, run.status, run.stats)
-            except AlreadyRunning as e:
+            except (AlreadyRunning, AutoOff) as e:
                 log.info("Hourly news run skipped: %s", e)
             except Exception as e:  # noqa: BLE001 - try again next time
                 log.warning("Hourly news run failed: %s", e)

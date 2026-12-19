@@ -33,8 +33,9 @@ def test_without_the_hourly_run_general_news_is_listed_not_queued(api, db, monke
     assert stats["queued"] == 0 and stats["older"] == 1  # waits for Get news / Write draft
 
     monkeypatch.setattr(pipeline, "SessionLocal", sqlite_session_factory)
-    monkeypatch.setattr(daily_desk, "step_scan", lambda db, e: {})
+    monkeypatch.setattr(daily_desk, "step_scan", lambda db, e, *a, **k: {})
     monkeypatch.setattr(daily_desk, "step_write", lambda db, e, n, stream="p24": {})
+    daily_desk.set_auto_news(db, True)  # even with automatic news on, General News waits for Get news
     pipeline.run_pipeline("cron")
     db.expire_all()
     assert db.get(DeskItem, old.id).status == "older"  # not left under "Being written"
@@ -42,6 +43,7 @@ def test_without_the_hourly_run_general_news_is_listed_not_queued(api, db, monke
 
 
 def test_collect_general_keeps_the_state_and_a_shorter_lookback(db, monkeypatch):
+    daily_desk.set_auto_news(db, True)  # the hourly behaviour: fresh items are queued for the next run
     from app.config import get_settings
 
     monkeypatch.setattr(get_settings(), "general_auto", True)

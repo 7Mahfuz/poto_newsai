@@ -103,9 +103,17 @@ class Settings(BaseSettings):
     cloudflare_api_token: str = ""
     cloudflare_accounts: str = ""
     image_edit_model: str = "@cf/black-forest-labs/flux-2-klein-4b"
-    # A new picture from a text description (the daily desk's AI image, and "Generate" in Review), same accounts.
-    # FLUX.1 [schnell] costs about 50 neurons per 1024x576 picture, so ~190 a day on one free account.
-    image_gen_model: str = "@cf/black-forest-labs/flux-1-schnell"
+    # A new picture from a text description ("Generate" in Review; never made on its own since 2026-12-19: the
+    # client found automatic AI pictures fake). FLUX.2 [dev], the best Workers AI model, costs about 3,000-3,750
+    # neurons a wide picture, so ~3 a day per free account (10,000 neurons). FLUX.1 [schnell] (~50 neurons) is
+    # cheap but looks cheap.
+    image_gen_model: str = "@cf/black-forest-labs/flux-2-dev"
+    # Every AI picture is drawn in this one house style: an illustration, never a fake photo of a real event.
+    image_house_style: str = (
+        "Modern editorial illustration in a clean flat style: simple geometric shapes, soft grain texture, a calm "
+        "palette of deep charcoal, cobalt blue and small touches of red, generous empty space, "
+        "professional and optimistic. Not a photograph. People, if any, are simplified figures without detailed faces"
+    )
     # Social posts on the Review queue ("Get social posts"): today's LinkedIn and Facebook posts from the
     # Potomac24 list, read through Apify store actors (free plan: $5 of usage a month). Token: Apify Console >
     # Settings > API & Integrations. Several tokens may be given, comma-separated: a run uses the one with the most
@@ -194,7 +202,33 @@ class Settings(BaseSettings):
     # (by its publish date) to be written automatically. Older or undated items wait for an editor.
     desk_max_drafts_per_run: int = 6
     desk_lookback_hours: int = 36
-    desk_web_search: bool = True  # a post with no readable link: look its headline up on Bing News
+    desk_web_search: bool = True  # a post with no readable link: look its headline up on the web (search providers below)
+
+    # Web search without AI: "Find this story on the web" (Review) and the social-post lookup above. Providers are
+    # tried in WEB_SEARCH_PROVIDERS order; one that isn't switched on or has no key is skipped. Results are merged.
+    web_search_providers: str = "duckduckgo,bing_news,apify_google,searxng,brave,tavily,exa,ddgs"
+    web_search_max_results: int = 8  # per provider
+    web_check_pages: int = 6  # result pages opened and compared with the story
+    # DuckDuckGo's plain HTML page (html.duckduckgo.com: its robots.txt allows programs). Free, no key.
+    duckduckgo_enabled: bool = True
+    # Bing News RSS (bing.com/news/search?format=rss). Free, no key; results come with dates.
+    bing_news_enabled: bool = True
+    # ddgs (github.com/deedy5/ddgs, formerly duckduckgo_search): good news results with dates, but it presents itself
+    # as a random web browser and calls DuckDuckGo addresses its robots.txt asks programs not to use. Off by default.
+    ddgs_enabled: bool = False
+    # Your own SearXNG server (docs/potomac24/SEARXNG_SETUP.md), e.g. https://searx.example.com. JSON format on.
+    searxng_url: str = ""
+    searxng_token: str = ""  # optional: sent as a Bearer token if your server sits behind one
+    # Paid search APIs with small free credits (keys from their dashboards). Empty = not used.
+    brave_api_key: str = ""  # https://api-dashboard.search.brave.com (News Search)
+    tavily_api_key: str = ""  # https://app.tavily.com
+    exa_api_key: str = ""  # https://dashboard.exa.ai
+    # Google results through Apify's "Google Search Results Scraper" (same APIFY_TOKEN as social posts). Off by
+    # default: each search costs about $0.0045 of the free plan's $5 a month (one page of about 10 results) and
+    # takes about a minute (Apify starts a run per search). Scraping Google is against Google's terms; the owner accepts that by switching it on.
+    apify_google_enabled: bool = False
+    apify_google_actor: str = "apify~google-search-scraper"
+    apify_google_country: str = "us"
     # General News (regional news websites in DC, MD, VA, PA).
     # general_auto off (owner's choice 2026-12-12): nothing is read or written by the hourly run; editors press
     # "Get news" on General News Review (or Write draft on the General Daily Desk). On: the hourly run reads the

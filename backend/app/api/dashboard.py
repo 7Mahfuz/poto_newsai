@@ -9,6 +9,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.models import GeneratedArticle, PipelineRun, RawArticle, Source, StoryCluster
 from app.schemas import RunOut
+from app.services import daily_desk
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"], dependencies=[Depends(require_admin)])
 
@@ -93,6 +94,7 @@ def dashboard(db: Session = Depends(get_db)):
         "runs": [RunOut.model_validate(r).model_dump(mode="json") for r in runs],
         "latest_drafts": [{"id": a.id, "headline": a.headline, "created_at": a.created_at, "image_url": a.image_url} for a in latest_drafts],
         "next_run_at": next_run,
+        "auto_news": daily_desk.auto_news_enabled(db),
         "providers": {
             "gemini_web": bool(s.gemini_web_url and s.gemini_web_key),
             "gemini": bool(s.gemini_keys),

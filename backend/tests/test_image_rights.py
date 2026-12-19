@@ -52,7 +52,11 @@ def test_default_image_prefers_editor_photo_then_outlet_then_free():
     upload = {"url": "https://api.test/api/uploads/x", "provider": "upload", "safe": True}
     assert default_image([STOCK, SOURCE, upload]) is upload
     assert default_image([STOCK, SOURCE]) is SOURCE
-    assert default_image([STOCK]) is STOCK
+    # A stock photo shows nothing of the story: never chosen on its own. The news card is.
+    assert default_image([STOCK]) is None
+    card = {"url": "https://api.test/api/uploads/c", "provider": "card", "safe": True}
+    assert default_image([STOCK, card]) is card
+    assert default_image([STOCK, card, SOURCE]) is SOURCE
     assert default_image([]) is None
 
 

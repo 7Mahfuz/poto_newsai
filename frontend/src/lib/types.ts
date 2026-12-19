@@ -162,9 +162,16 @@ export interface ImageCandidate {
   thumb?: string
   credit: string
   link?: string
-  /** upload | listing | published | source (the outlet's own photo) | pexels | unsplash | openverse | wikimedia |
-   *  congress (official portrait) | ai_edit | ai_generated | text (a picture with the editor's text on it) */
+  /** upload | listing | published | source (the story's own photo) | company (the organization's website photo) |
+   *  card (the Potomac24 news card) | pexels | unsplash | openverse | wikimedia | congress (official portrait) |
+   *  ai_edit | ai_generated | text (a picture with the editor's text on it) */
   provider: string
+  /** Found by keywords in a stock library: shows nothing of the story itself. */
+  stock?: boolean
+  /** A photo from another outlet's page telling the same story (coverage), and how sure that match is. */
+  coverage_verdict?: 'same' | 'maybe' | null
+  /** The Potomac24 news card: what it was drawn from. */
+  card?: { headline: string; label?: string | null; org_name?: string | null; logo_url?: string | null }
   license?: string
   /** Free-licensed or provided to us. False: rights must be confirmed before approving. */
   safe: boolean
@@ -206,7 +213,75 @@ export interface FactCheck {
     added_later?: { url: string; title: string; kind: string }[]
     /** readable false: the site blocks the app, so the draft is the post's brief; the link is for the editor. */
     found_on_web: { url: string; title: string; readable?: boolean } | null
+    /** Every page the web search found telling the post's story; readable ones are among the draft's sources. */
+    on_web?: { url: string; title: string; readable: boolean }[]
+    /** What was searched for the post's story when the draft was written, and what became of each result. */
+    search?: PostSearch
   }
+  /** Find this story on the web (no AI): backend app/services/web_check.py. */
+  web_check?: WebCheck
+}
+
+export type WebVerdict = 'same' | 'maybe' | 'different' | 'unreadable'
+
+export interface WebCheckPage {
+  url: string
+  title: string
+  outlet: string
+  providers: string[]
+  published_at: string | null
+  verdict: WebVerdict
+  /** For an unreadable page: the guess from the search result's own title and snippet. */
+  hint?: WebVerdict
+  why: string
+  words?: number
+  numbers_found?: string[]
+  numbers_missing?: string[]
+}
+
+export interface WebCheck {
+  headline: string
+  query: string
+  checked_at: string
+  providers: string[]
+  errors: Record<string, string>
+  pages: WebCheckPage[]
+  same: number
+  own_found?: boolean
+  not_opened?: { url: string; title: string; outlet: string; published_at: string | null }[]
+  /** The draft's numbers and names: in its own sources, and in how many same-story pages. */
+  claims: { kind: 'number' | 'name'; text: string; in_sources: boolean; on_web: number }[]
+  summary?: string
+  note?: string
+  /** Photos from the same-story pages that were added to the picture list. */
+  photos_added?: number
+}
+
+/** used: combined into the draft · blocked: the site blocks the app · other_story / no_date: read and left out ·
+ *  already: one of the draft's sources · skipped: set aside from its search result · not_opened: not read. */
+export type SearchOutcome = 'used' | 'blocked' | 'other_story' | 'no_date' | 'already' | 'skipped' | 'not_opened'
+
+export interface PostSearch {
+  query: string
+  providers: string[]
+  errors: Record<string, string>
+  searched_at?: string
+  note?: string
+  results: { url: string; title: string; outlet: string; published_at: string | null; providers: string[]; outcome: SearchOutcome; why: string }[]
+}
+
+export interface WebSearchProvider {
+  key: string
+  name: string
+  on: boolean
+  needs: string
+}
+
+export interface WebSearchTest {
+  query: string
+  used: string[]
+  errors: Record<string, string>
+  hits: { url: string; title: string; snippet: string; published_at: string | null; source: string | null; providers: string[] }[]
 }
 
 export type ReviewAction = 'approve' | 'reject' | 'publish' | 'reopen'
@@ -356,6 +431,8 @@ export interface Dashboard {
   runs: Run[]
   latest_drafts: { id: number; headline: string; created_at: string; image_url: string | null }[]
   next_run_at: string
+  /** false: nothing is read or written by itself (Settings > Automatic news). */
+  auto_news: boolean
   providers: Record<string, boolean>
 }
 
@@ -885,7 +962,11 @@ export interface DeskRefresh {
   started_at: string
   finished_at: string | null
   error: string | null
+  /** Only these organizations were read (null or missing: all of them). */
+  org_ids?: string[] | null
+  org_names?: string[]
   stats: {
+    orgs?: number
     found?: number
     new?: number
     in_days?: number
@@ -922,6 +1003,27 @@ export interface SocialRun {
   errors: string[]
   stats: { posts?: number; new?: number; merged?: number; seen?: number; short?: number; writing?: number; left?: number }
   usage: ApifySummary | null
+  /** Only these organizations' pages were read (null or missing: all of them). */
+  org_ids?: string[] | null
+  org_names?: string[]
+}
+
+export interface DeskSettings {
+  /** Settings > Automatic news: the hourly check (off: nothing is read or written by itself). */
+  auto_news: boolean
+  /** The free public sources (Sources page) are read too when a check runs. */
+  free_sources: boolean
+}
+
+/** An organization (Potomac24 list) or news website (General News) an editor can choose to read. */
+export interface NewsOrg {
+  id: string
+  name: string
+  /** General News: DC / MD / VA / PA */
+  region: Region | null
+  feeds: number
+  linkedin: boolean
+  facebook: boolean
 }
 
 /** One token in APIFY_TOKEN, as Apify reports it (the token itself is never sent). */
@@ -974,8 +1076,10 @@ export interface DeskDay {
   } | null
   stream: NewsStream
   auto: { max_per_run: number; lookback_hours: number; cron_minute: number; ai_images: boolean; orgs: number; enabled: boolean
-    /** false: this stream is read and written only when an editor presses Get news (General News today). */
-    hourly: boolean }
+    /** false: this stream is read and written only when an editor presses Refresh news / Get news. */
+    hourly: boolean
+    /** Settings > Automatic news (off by default). */
+    auto_news: boolean }
   /** General News: the outlets read, by state. Empty for Potomac24. */
   regions: { key: Region; name: string; outlets: string[] }[]
 }

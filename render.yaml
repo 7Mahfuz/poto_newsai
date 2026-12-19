@@ -40,6 +40,16 @@ services:
         sync: false
       - key: APIFY_TOKEN # optional: "Get social posts" (LinkedIn/Facebook via Apify, free $5 a month)
         sync: false
+      - key: SEARXNG_URL # optional: your own SearXNG server for web search (docs/potomac24/SEARXNG_SETUP.md)
+        sync: false
+      - key: SEARXNG_TOKEN
+        sync: false
+      - key: BRAVE_API_KEY # optional web search keys; DuckDuckGo and Bing News need none
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: EXA_API_KEY
+        sync: false
       - key: BOT_CONTACT
         sync: false
       - key: MAGAZINE_WP_BASE # optional: defaults to https://potomac24.com/wp-json/wp/v2
@@ -87,5 +97,5 @@ services:
         sync: false
       - key: DESK_LOOKBACK_HOURS # how recent an item must be to be written automatically (default 36)
         sync: false
-      - key: IMAGE_GEN_MODEL # AI picture model (default @cf/black-forest-labs/flux-1-schnell)
+      - key: IMAGE_GEN_MODEL # AI picture model (default @cf/black-forest-labs/flux-2-dev; leave empty for the default)
         sync: false

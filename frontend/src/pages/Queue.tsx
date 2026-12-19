@@ -5,6 +5,7 @@ import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DraftJobsPanel } from '../components/DraftJobs'
+import { OrgPicker } from '../components/OrgPicker'
 import { RefreshNewsButton, RefreshStatus } from '../components/RefreshNews'
 import { SocialPostsButton, SocialStatusCard } from '../components/SocialPosts'
 import { SourceBadges } from '../components/SocialBadge'
@@ -34,7 +35,7 @@ const STREAM_PAGE: Record<NewsStream, { name: string; intro: string; emptyHint: 
   p24: {
     name: 'Potomac24 News Review',
     intro: 'AI-written stories from the Potomac24 list wait here until you approve them. Nothing is published automatically.',
-    emptyHint: 'New ones: scan sources and pick headlines (Potomac24 news or Sources page), or wait for the hourly automatic check.',
+    emptyHint: 'News is not fetched automatically. Choose the organizations under News from and press Refresh news, or pick headlines on the Potomac24 news page.',
   },
   general: {
     name: 'General News Review',
@@ -271,6 +272,9 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
         <DayRange today={today} yesterday={yesterday} from={from} to={to} onChange={setDays} />
         <SortToggle sort={sort} onChange={(next) => go({ sort: next })} />
       </div>
+
+      {/* Which organizations Refresh news / Get news (and Get social posts) read */}
+      <OrgPicker stream={stream} social={!general} />
 
       {/* General News: state pills (DC / MD / VA / PA) */}
       {general && (

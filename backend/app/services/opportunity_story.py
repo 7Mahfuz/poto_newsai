@@ -309,21 +309,6 @@ def due_cards(db: Session, today: date | None = None) -> list[Opportunity]:
     return cards
 
 
-def _add_ai_picture(db: Session, gen: GeneratedArticle) -> None:
-    """Like a Daily desk draft: an AI picture next to the card's own photo (a remake of it when there is one)."""
-    from app.services import daily_desk, image_edit
-
-    if not image_edit.available():
-        return
-    try:
-        cand = daily_desk.auto_picture(db, gen, f"{gen.headline}. {gen.dek or ''}"[:600])
-        if cand:
-            daily_desk.add_candidate(gen, cand, select_if_empty=True)
-            db.commit()
-    except Exception:  # noqa: BLE001 - the draft is written; a picture can still be added on the Review page
-        db.rollback()
-
-
 def step_cards(db: Session, run_errors: list, limit: int = CARDS_PER_RUN) -> dict:
     """The hourly run's last step: a news draft for each new approved Funding / Pitch competition / Events card."""
     from app.services.daily_desk import friendly_error
@@ -352,6 +337,7 @@ def step_cards(db: Session, run_errors: list, limit: int = CARDS_PER_RUN) -> dic
         state["failed"].pop(str(card_id), None)
         _save_auto_state(db, state)
         stats["written"] += 1
-        _add_ai_picture(db, gen)
+        # No AI picture on its own (the client found them fake): the draft has the card's own photo or the
+        # Potomac24 news card, and the editor can ask for an AI picture in Review.
     stats["waiting"] = max(0, len(due) - stats["written"] - stats["failed"])
     return stats

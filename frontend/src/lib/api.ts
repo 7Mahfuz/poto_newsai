@@ -10,6 +10,10 @@ import type {
   DeskDay,
   NewsStream,
   DeskRefresh,
+  DeskSettings,
+  NewsOrg,
+  WebSearchProvider,
+  WebSearchTest,
   RefreshMode,
   SocialPlatform,
   ApifySummary,
@@ -236,6 +240,19 @@ export const api = {
   review: (id: number, action: ReviewAction, opts: { notes?: string; override?: boolean } = {}) =>
     request<ArticleDetail>(`/api/articles/${id}/review`, { method: 'POST', body: json({ action, ...opts }) }),
   recheck: (id: number) => request<ArticleDetail>(`/api/articles/${id}/recheck`, { method: 'POST' }),
+  webCheck: (id: number, query?: string, providers?: string[]) =>
+    request<ArticleDetail>(`/api/articles/${id}/web-check`, {
+      method: 'POST',
+      body: json({ query: query?.trim() || null, providers: providers?.length ? providers : null }),
+    }),
+  addSource: (id: number, url: string, title?: string) =>
+    request<ArticleDetail>(`/api/articles/${id}/sources`, { method: 'POST', body: json({ url, title: title || null }) }),
+  redrawCard: (id: number) => request<ArticleDetail>(`/api/articles/${id}/images/card`, { method: 'POST' }),
+  imageFromLink: (id: number, url: string, credit?: string) =>
+    request<ArticleDetail>(`/api/articles/${id}/images/link`, { method: 'POST', body: json({ url, credit: credit || null }) }),
+  webSearchProviders: () => request<{ providers: WebSearchProvider[] }>('/api/settings/web-search'),
+  webSearchTest: (query: string, provider?: string) =>
+    request<WebSearchTest>('/api/settings/web-search/test', { method: 'POST', body: JSON.stringify({ query, provider: provider || null }) }),
   regenerate: (id: number, tone: string, note?: string) =>
     request<ArticleDetail>(`/api/articles/${id}/regenerate`, { method: 'POST', body: json({ tone, note }) }),
   headlineIdeas: (id: number) => request<{ options: HeadlineIdea[] }>(`/api/articles/${id}/headlines`, { method: 'POST' }),
@@ -263,16 +280,18 @@ export const api = {
   writeDeskItem: (id: number) => request<DraftJob>(`/api/desk/items/${id}/write`, { method: 'POST' }),
   p24Categories: () => request<{ categories: P24Category[]; origin: 'site' | 'saved' | 'snapshot' }>('/api/desk/categories'),
   /** Read the list again and write drafts for the chosen days (runs in the background). */
-  deskRefresh: (body: { date_from: string; date_to: string; mode: RefreshMode; stream?: NewsStream }) =>
+  /** org_ids: only these organizations (empty or missing: all of them). */
+  deskRefresh: (body: { date_from: string; date_to: string; mode: RefreshMode; stream?: NewsStream; org_ids?: string[]; social?: boolean }) =>
     request<DeskRefresh>('/api/desk/refresh', { method: 'POST', body: json(body) }),
   deskRefreshStatus: (stream: NewsStream = 'p24') => request<DeskRefresh | null>(`/api/desk/refresh${qs({ stream })}`),
-  socialPosts: (platforms: SocialPlatform[], date_from?: string, date_to?: string) =>
-    request<SocialRun>('/api/desk/social', { method: 'POST', body: json({ platforms, date_from, date_to }) }),
+  socialPosts: (platforms: SocialPlatform[], date_from?: string, date_to?: string, org_ids?: string[]) =>
+    request<SocialRun>('/api/desk/social', { method: 'POST', body: json({ platforms, date_from, date_to, org_ids }) }),
   socialStatus: () => request<SocialStatus>('/api/desk/social'),
+  /** The organizations (Potomac24) or news websites (General News) an editor can choose to read. */
+  deskOrgs: (stream: NewsStream = 'p24') => request<{ stream: NewsStream; orgs: NewsOrg[] }>(`/api/desk/orgs${qs({ stream })}`),
   apifyTokens: () => request<{ tokens: ApifyToken[]; summary: ApifySummary }>('/api/settings/apify'),
-  deskSettings: () => request<{ free_sources: boolean }>('/api/desk/settings'),
-  setDeskSettings: (free_sources: boolean) =>
-    request<{ free_sources: boolean }>('/api/desk/settings', { method: 'PUT', body: json({ free_sources }) }),
+  deskSettings: () => request<DeskSettings>('/api/desk/settings'),
+  setDeskSettings: (body: Partial<DeskSettings>) => request<DeskSettings>('/api/desk/settings', { method: 'PUT', body: json(body) }),
   writeStoryUpdate: (clusterId: number) => request<ArticleDetail>(`/api/stories/${clusterId}/update`, { method: 'POST' }),
   deleteArticle: (id: number) => request<void>(`/api/articles/${id}`, { method: 'DELETE' }),
   exportArticle: (id: number, format: 'md' | 'json') => request<string>(`/api/articles/${id}/export?format=${format}`),

@@ -7,6 +7,7 @@ import { AppearanceCard } from '../components/AppearanceCard'
 import { ConnectionsCard } from '../components/ConnectionsCard'
 import { FreeSourcesCard } from '../components/FreeSources'
 import { Tip } from '../components/Tooltip'
+import { WebSearchCard } from '../components/WebSearchCard'
 import { Button, Card, Eyebrow, PageHeader, Skeleton, Textarea } from '../components/ui'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
@@ -70,6 +71,7 @@ export function Settings() {
           <FreeSourcesCard />
           <AppearanceCard />
           {config.data && <ConnectionsCard config={config.data} />}
+          <WebSearchCard />
           <Card className="p-5">
             <Eyebrow>Pipeline tuning</Eyebrow>
             <dl className="mt-3 space-y-2 text-sm">

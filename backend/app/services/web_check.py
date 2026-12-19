@@ -1,0 +1,265 @@
+"""Find a story on the web and compare, without AI.
+
+Search the story's headline with the web search providers (services/websearch.py), open the top pages, and for
+each say whether it is the same story:
+  - words: share of the headline's meaningful words found in the page (same story ~0.7, same organization's
+    other news ~0.25), not counting the organization's own name;
+  - date: published within a few days of the story (an older page about the same company is another story);
+  - numbers: the headline's numbers ($13.25M, 40%, 120 jobs) are in the page.
+Then the draft's numbers and names are looked for in its own sources and in the pages that tell the same story:
+one that is in neither is worth a second look before publishing.
+
+This is a helper for the editor, not a verdict: pages that block automated readers can't be opened, and word
+overlap can't always tell two announcements by the same company apart.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
+
+from app.config import get_settings
+from app.models import as_utc
+from app.services import websearch
+
+log = logging.getLogger(__name__)
+
+DATE_WINDOW = timedelta(days=4)  # a page further from the story's date than this is another story
+SAME_WORDS = 0.6  # share of the headline's words a page needs to be the same story
+MAYBE_WORDS = 0.45
+READERS = 3  # pages opened at the same time (each site still gets polite_get's delay)
+
+_NUM = re.compile(r"\$?\d[\d,]*(?:\.\d+)?\s*(?:million|billion|thousand|percent|[mbk]\b|%)?", re.I)
+_NAME = re.compile(r"\b(?:[A-Z][a-z]+|[A-Z]{2,})(?:[ -](?:of |for |and |the |de )?(?:[A-Z][a-z]+|[A-Z]{2,}))+\b")
+_SKIP_NAMES = {"The", "This", "That", "In", "On", "At", "For", "And", "But", "A", "An"}
+
+
+# ---- small helpers ----------------------------------------------------------------------------------------
+def numbers(text: str | None) -> set[str]:
+    """Amounts, percentages and counts written one way: "$13.25 million" and "13.25M" are both "13.25m". Years,
+    single digits and dates' day numbers are left out."""
+    out = set()
+    for raw in _NUM.findall(text or ""):
+        n = re.sub(r"[\s,$]", "", raw.lower())
+        n = (n.replace("million", "m").replace("billion", "b").replace("thousand", "k").replace("percent", "%"))
+        n = re.sub(r"\.0+(?=[mbk%]?$)", "", n)
+        bare = re.sub(r"[mbk%]$", "", n)
+        if not bare or re.fullmatch(r"(19|20)\d\d", n) or (bare == n and len(bare) < 2):
+            continue
+        out.add(n)
+    return out
+
+
+def names(text: str | None, limit: int = 15) -> list[str]:
+    """Names of people, companies and places: runs of two or more capitalized words."""
+    seen: dict[str, None] = {}
+    for m in _NAME.finditer(text or ""):
+        name = m.group(0).strip()
+        first = name.split()[0]
+        if first in _SKIP_NAMES:
+            name = name[len(first):].strip()
+        if len(name.split()) >= 2 and name not in seen:
+            seen[name] = None
+        if len(seen) >= limit:
+            break
+    return list(seen)
+
+
+def _host(url: str) -> str:
+    return (urlparse(url).hostname or "").lower().removeprefix("www.")
+
+
+def _close(a: datetime | None, b: datetime | None) -> bool:
+    if a is None or b is None:
+        return True  # undated pages aren't ruled out
+    return abs(as_utc(a) - as_utc(b)) <= DATE_WINDOW
+
+
+def _in(text: str, needle: str) -> bool:
+    return needle.casefold() in text.casefold()
+
+
+# ---- one page -----------------------------------------------------------------------------------------------
+def judge(page_title: str, page_text: str, page_date: datetime | None, headline: str, when: datetime | None,
+          org_name: str | None) -> dict:
+    """Same story or not, from words, date and numbers: {"verdict": same|maybe|different, "words", "date_ok",
+    "numbers_found", "numbers_missing", "why"}."""
+    from app.services.social_posts import relates
+
+    body = f"{page_title}\n{page_text}"
+    words = relates(body, headline, org_name)
+    date_ok = _close(page_date, when)
+    want = numbers(headline)
+    have = numbers(body)
+    found, missing = sorted(want & have), sorted(want - have)
+    nums_ok = not want or bool(found)
+    if not date_ok:
+        verdict = "different"
+        why = f"Published {as_utc(page_date):%B %d, %Y}, more than {DATE_WINDOW.days} days from the story."
+    elif words >= SAME_WORDS and nums_ok:
+        verdict = "same"
+        why = f"{round(words * 100)}% of the headline's words are in the page" + (", and its numbers too." if found else ".")
+    elif words >= MAYBE_WORDS:
+        verdict = "maybe"
+        why = (f"{round(words * 100)}% of the headline's words are in the page"
+               + (f", but not {', '.join(missing)}." if missing else ": maybe the same story, check it."))
+    else:
+        verdict = "different"
+        why = f"Only {round(words * 100)}% of the headline's words are in the page: likely another story."
+    return {"verdict": verdict, "words": round(words, 2), "date_ok": date_ok,
+            "numbers_found": found, "numbers_missing": missing, "why": why}
+
+
+def _read(url: str) -> tuple:
+    """(title, text, date, error, image) of a page; error says why it couldn't be read, image is its main photo."""
+    from app.services.extract import fetch_and_extract
+    from app.services.fetch.http import Blocked, client
+
+    try:
+        with client() as http:
+            ex = fetch_and_extract(url, http)
+    except Blocked:
+        return "", "", None, "The site asks programs not to read this page."
+    except Exception as e:  # noqa: BLE001 - one unreadable page never stops the check
+        code = getattr(getattr(e, "response", None), "status_code", None)
+        return "", "", None, (f"The site refused us (HTTP {code})." if code else f"Couldn't open it ({type(e).__name__}).")
+    if ex is None:
+        return "", "", None, "No article text on the page (paywall, video or a short page).", None
+    return ex.title or "", ex.text, ex.published_at, None, ex.image_url
+
+
+# ---- the whole check ----------------------------------------------------------------------------------------
+def check(headline: str, when: datetime | None = None, org_name: str | None = None, draft_text: str = "",
+          source_texts: list[str] | None = None, own_urls: list[str] | None = None, query: str | None = None,
+          providers: list[str] | None = None) -> dict:
+    """Search `headline` (or the editor's own `query`, with only the chosen `providers`), open the top results and
+    judge each against the headline; then look for the draft's numbers and names in its sources and in the pages
+    that tell the same story. Nothing is saved here."""
+    from app.services.social_posts import _is_social, is_article_link, search_query
+
+    s = get_settings()
+    query = " ".join((query or "").split()) or search_query(headline) or headline
+    found = websearch.search(query, providers)
+    own = {websearch.norm_url(u) for u in own_urls or [] if u}
+    out: dict = {
+        "query": query,
+        "custom": bool(providers) or None,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "providers": found["used"],
+        "errors": found["errors"],
+        "pages": [],
+        "same": 0,
+        "claims": [],
+    }
+    hits = [h for h in found["hits"] if not _is_social(h.url) and is_article_link(h.url)]
+    if not found["used"]:
+        out["note"] = "No web search is switched on. Turn one on in .env (see docs/potomac24/SEARXNG_SETUP.md)."
+        return out
+
+    # Pages whose headline shares the most words with ours are opened first; the rest are listed unopened.
+    from app.services.social_posts import relates
+
+    def first_look(h: websearch.Hit) -> float:
+        return relates(f"{h.title} {h.snippet}", headline, org_name)
+
+    ranked = sorted(hits, key=first_look, reverse=True)
+    to_open = [h for h in ranked if websearch.norm_url(h.url) not in own][: s.web_check_pages]
+    with ThreadPoolExecutor(max_workers=READERS) as pool:
+        pages = list(pool.map(lambda h: (h, _read(h.url)), to_open))
+
+    same_texts: list[str] = []
+    for h, got in pages:
+        title, text, date, err = got[:4]
+        image = got[4] if len(got) > 4 else None
+        row = {"url": h.url, "title": title or h.title, "outlet": h.source or _host(h.url), "providers": h.providers,
+               "published_at": (date or h.published_at).isoformat() if (date or h.published_at) else None,
+               "image_url": image or h.image_url}
+        if err:
+            # Judged from the search result's own title and snippet: a hint only.
+            hint = judge(h.title, h.snippet, h.published_at, headline, when, org_name)
+            row.update(verdict="unreadable", hint=hint["verdict"], why=err, words=hint["words"])
+        else:
+            row.update(judge(title or h.title, text, date or h.published_at, headline, when, org_name))
+            if row["verdict"] == "same":
+                same_texts.append(f"{title}\n{text}")
+        out["pages"].append(row)
+    out["same"] = sum(1 for p in out["pages"] if p["verdict"] == "same")
+    out["own_found"] = any(websearch.norm_url(h.url) in own for h in hits)
+    out["not_opened"] = [{"url": h.url, "title": h.title, "outlet": h.source or _host(h.url),
+                          "published_at": h.published_at.isoformat() if h.published_at else None}
+                         for h in ranked if h not in to_open and websearch.norm_url(h.url) not in own][:6]
+
+    if draft_text:
+        out["claims"] = claims(draft_text, source_texts or [], same_texts)
+    out["summary"] = summary(out)
+    return out
+
+
+def coverage_photos(res: dict, known: set[str] | None = None) -> list[dict]:
+    """Photos of the pages that tell the same story (or maybe do, or that couldn't be read but whose search result
+    looks like it): the story's real pictures from other outlets. Rights unknown until the editor confirms them."""
+    from app.services.images import source_candidate
+
+    out, seen = [], set(known or ())
+    for p in res.get("pages") or []:
+        img = p.get("image_url")
+        same = p["verdict"] in ("same", "maybe") or (p["verdict"] == "unreadable" and p.get("hint") in ("same", "maybe"))
+        if not img or not same or img in seen:
+            continue
+        seen.add(img)
+        c = source_candidate(img, p.get("outlet"), p["url"])
+        c.update(provider="coverage", coverage_verdict=p["verdict"] if p["verdict"] != "unreadable" else p.get("hint"))
+        out.append(c)
+    return out
+
+
+def claims(draft_text: str, source_texts: list[str], web_texts: list[str]) -> list[dict]:
+    """Each number and name in the draft: is it in its own sources, and in how many web pages of the same story?"""
+    src = "\n".join(source_texts)
+    src_nums = numbers(src)
+    web_nums = [numbers(t) for t in web_texts]
+    rows = []
+    for n in sorted(numbers(draft_text)):
+        rows.append({"kind": "number", "text": n, "in_sources": n in src_nums, "on_web": sum(n in w for w in web_nums)})
+    for name in names(draft_text):
+        rows.append({"kind": "name", "text": name, "in_sources": _in(src, name), "on_web": sum(_in(t, name) for t in web_texts)})
+    return rows
+
+
+def summary(res: dict) -> str:
+    same, pages = res["same"], res["pages"]
+    unread = sum(1 for p in pages if p["verdict"] == "unreadable")
+    if not pages:
+        if res["errors"] and len(res["errors"]) == len(res["providers"]):
+            return "Every web search failed. See the errors below."
+        return "No other news pages found for this headline."
+    parts = [f"{same} of {len(pages)} pages opened tell the same story" if same else
+             f"None of the {len(pages)} pages opened is clearly the same story"]
+    if unread:
+        parts.append(f"{unread} couldn't be read")
+    lonely = [c["text"] for c in res.get("claims") or [] if not c["in_sources"] and not c["on_web"]]
+    if lonely:
+        parts.append(f"check these, found in no source or page: {', '.join(lonely[:6])}")
+    return "; ".join(parts) + "."
+
+
+def check_article(db, a, query: str | None = None, providers: list[str] | None = None) -> dict:
+    """The web check of a draft: searches its sources' own headline (ours is rewritten), dated like its sources,
+    or the editor's own words. Pages are judged against that headline either way."""
+    from sqlalchemy import select
+
+    from app.models import DeskItem
+    real = [s for s in a.sources if s.url and s.url.startswith("http")]  # not our own cards, records or transcripts
+    dated = sorted((s for s in real if s.published_at), key=lambda s: as_utc(s.published_at), reverse=True)
+    titled = [s for s in dated + real if (s.title or "").strip()]
+    headline = (titled[0].title if titled else None) or a.headline
+    when = as_utc(dated[0].published_at) if dated else as_utc(a.created_at)
+    org = db.scalar(select(DeskItem.org_name).where(DeskItem.article_id == a.id).limit(1))
+    res = check(headline, when, org, draft_text=f"{a.headline}\n{a.dek or ''}\n{a.body_md}",
+                source_texts=[f"{s.title or ''}\n{s.text or ''}" for s in a.sources], own_urls=[s.url for s in real],
+                query=query, providers=providers)
+    res["headline"] = headline
+    return res

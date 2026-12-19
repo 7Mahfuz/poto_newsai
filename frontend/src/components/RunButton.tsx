@@ -6,7 +6,7 @@ import { Button } from './ui'
 
 /** What a run does, in plain words (shown as the tooltip wherever the button appears). */
 export const RUN_EXPLAINER =
-  'Checks every followed source now instead of waiting for the hourly check: saves new articles, groups reports of the same news, and drafts stories that several outlets cover. Drafts appear in the Potomac24 News Review.'
+  'Reads the whole Potomac24 list now and writes drafts for its fresh news (and the followed free sources, when switched on in Settings). To read only some organizations, use Refresh news on the review page. Drafts appear in the Potomac24 News Review.'
 
 export function RunButton({ running, size = 'md', variant = 'primary' }: { running?: boolean; size?: 'sm' | 'md'; variant?: 'primary' | 'outline' }) {
   const qc = useQueryClient()

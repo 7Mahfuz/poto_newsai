@@ -9,7 +9,9 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '../lib/api'
 import { ago, plural } from '../lib/format'
+import { useOrgChoice } from '../lib/grabOrgs'
 import type { SocialPlatform, SocialRun } from '../lib/types'
+import { OrgPicker } from './OrgPicker'
 import { Button, Card } from './ui'
 
 const useSocialStatus = () =>
@@ -83,18 +85,24 @@ const CHOICES: { key: SocialPlatform; label: string; cost: string; note: string 
   { key: 'facebook', label: 'Facebook', cost: 'about 6¢ a press', note: 'Mostly the same posts as LinkedIn, but it gives the real link to the article.' },
 ]
 
-function SocialDialog({ pages, from, to, rangeText, onClose }: { pages: { linkedin: number; facebook: number }; from: string; to: string; rangeText: string; onClose: () => void }) {
+function SocialDialog({ pages: allPages, from, to, rangeText, onClose }: { pages: { linkedin: number; facebook: number }; from: string; to: string; rangeText: string; onClose: () => void }) {
   const days = daysIn(from, to)
   const qc = useQueryClient()
   const ref = useRef<HTMLDialogElement>(null)
-  const [chosen, setChosen] = useState<SocialPlatform[]>(pages.linkedin ? ['linkedin'] : ['facebook'])
+  // Only the organizations chosen under News from (all of them by default).
+  const orgs = useOrgChoice('p24')
+  const pages = orgs.all
+    ? allPages
+    : { linkedin: orgs.chosen.filter((o) => o.linkedin).length, facebook: orgs.chosen.filter((o) => o.facebook).length }
+  const [picked, setChosen] = useState<SocialPlatform[]>(allPages.linkedin ? ['linkedin'] : ['facebook'])
+  const chosen = picked.filter((p) => pages[p] > 0)
   const toggle = (p: SocialPlatform) => setChosen((c) => (c.includes(p) ? c.filter((x) => x !== p) : [...c, p]))
   useEffect(() => {
     const d = ref.current
     if (d && !d.open) d.showModal()
   }, [])
   const start = useMutation({
-    mutationFn: () => api.socialPosts(chosen, from, to),
+    mutationFn: () => api.socialPosts(chosen, from, to, orgs.ids),
     onSuccess: (run) => {
       qc.setQueryData(['desk-social'], (old: unknown) => ({ ...(old as object), last: run }))
       toast.success(`Reading social posts from ${rangeText}`, {
@@ -122,12 +130,15 @@ function SocialDialog({ pages, from, to, rangeText, onClose }: { pages: { linked
           <Button size="sm" variant="ghost" aria-label="Close" onClick={close} icon={<X className="size-4" />} tip={{ title: 'Close', description: 'Nothing is read.', shortcut: 'Esc' }} />
         </div>
         <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-muted">
-          <li>Reads posts published <b className="text-ink">{rangeText === 'today' ? 'today' : `on ${rangeText}`}</b> (Eastern time) from the Potomac24 list, through Apify. Change the dates on the queue to read other days.</li>
+          <li>Reads posts published <b className="text-ink">{rangeText === 'today' ? 'today' : `on ${rangeText}`}</b> (Eastern time) from <b className="text-ink">{orgs.all ? 'the Potomac24 list' : orgs.label}</b>, through Apify. Change the dates on the queue to read other days.</li>
           <li>A post about a story the desk already has is added to that story as a source, so you get one draft, not two.</li>
           <li>New posts get a draft from the post and the article it links to. Short posts with no link wait on the Potomac24 Daily Desk.</li>
           <li>Posts already read are skipped, so pressing it again later only picks up new ones.</li>
           {days > 1 && <li>Reading {days} days costs about {days} times as much as one day.</li>}
         </ul>
+        <div className="mt-4">
+          <OrgPicker stream="p24" compact social />
+        </div>
         <fieldset className="mt-4 space-y-2">
           <legend className="mb-2 text-sm font-medium">Read from</legend>
           {CHOICES.map((c) => {
@@ -137,7 +148,7 @@ function SocialDialog({ pages, from, to, rangeText, onClose }: { pages: { linked
                 <input type="checkbox" className="mt-1 accent-[var(--c-accent)]" disabled={!n} checked={chosen.includes(c.key)} onChange={() => toggle(c.key)} />
                 <span>
                   <span className="block text-sm font-medium">
-                    {c.label} <span className="font-normal text-muted">· {n ? plural(n, 'page') : 'no pages on the list'} · {c.cost}</span>
+                    {c.label} <span className="font-normal text-muted">· {n ? plural(n, 'page') : orgs.all ? 'no pages on the list' : 'none of the chosen organizations has one'} · {c.cost}</span>
                   </span>
                   <span className="mt-0.5 block text-xs text-muted">{c.note}</span>
                 </span>
@@ -154,7 +165,7 @@ function SocialDialog({ pages, from, to, rangeText, onClose }: { pages: { linked
             variant="primary"
             loading={start.isPending}
             disabled={chosen.length === 0}
-            disabledReason="Pick LinkedIn, Facebook or both."
+            disabledReason={pages.linkedin || pages.facebook ? 'Pick LinkedIn, Facebook or both.' : 'None of the chosen organizations has a LinkedIn or Facebook page. Choose others under News from.'}
             icon={<Share2 className="size-4" />}
             onClick={() => start.mutate()}
             tip={{ title: 'Read posts', description: 'Runs in the background (a few minutes).', effect: 'ai' }}
@@ -183,7 +194,9 @@ function summary(run: SocialRun): string {
     s.seen ? `${s.seen} read before` : null,
     s.left ? `${s.left} more next time` : null,
   ].filter(Boolean)
-  return `Social posts ${ago(run.finished_at!)}: ${parts.join(' · ')}.`
+  const names = run.org_names ?? []
+  const who = names.length ? ` (${names.length <= 2 ? names.join(' and ') : `${names.length} organizations`})` : ''
+  return `Social posts${who} ${ago(run.finished_at!)}: ${parts.join(' · ')}.`
 }
 
 /** Progress of the last "Get social posts", shown above the queue. */

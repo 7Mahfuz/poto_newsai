@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth import require_admin
 from app.db import get_db
 from app.api.transcripts import _public_base
-from app.models import GeneratedArticle, GeneratedArticleSource, RawArticle, Source, StoryCluster, Upload
+from app.models import DeskItem, GeneratedArticle, GeneratedArticleSource, RawArticle, Source, StoryCluster, Upload
 from app.schemas import (
     ArticleCard,
     ArticleDetail,
@@ -28,7 +28,7 @@ from app.schemas import (
 from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
 from app.services import daily_desk, draft_info, editorial, image_edit, images, p24_categories, pdf_export, photo_text, radar, social, social_posts
-from app.services import opportunity_story
+from app.services import opportunity_story, web_check
 from app.services import links as link_tools
 from app.services.opportunity_story import is_card_source, regenerate_note, regenerate_prompt
 from app.services.writer import (
@@ -316,7 +316,7 @@ def review_article(
 
 
 @router.post("/{article_id}/regenerate", response_model=ArticleDetail)
-def regenerate_article(article_id: int, body: RegenerateIn, db: Session = Depends(get_db)):
+def regenerate_article(article_id: int, body: RegenerateIn, request: Request, db: Session = Depends(get_db)):
     a = _get(db, article_id)
     if a.status in ("approved", "published"):
         raise HTTPException(409, f"This article is {a.status}. Move it back to review before rewriting it.")
@@ -331,6 +331,7 @@ def regenerate_article(article_id: int, body: RegenerateIn, db: Session = Depend
             if not sources:
                 raise HTTPException(409, "The source articles for this draft no longer exist, so it can't be rewritten.")
             extra = {}
+            desk = None
             if all(is_card_source(s.url) for s in sources):
                 # Written from Funding / Pitch competition / Event cards: same writer, and the card pictures again.
                 photos = [c for c in a.image_candidates or [] if c.get("provider") in ("upload", "listing")]
@@ -344,7 +345,15 @@ def regenerate_article(article_id: int, body: RegenerateIn, db: Session = Depend
                 # Written from a submitted transcript: keep its writer prompt and the editor's own photos.
                 photos = [c for c in a.image_candidates or [] if c.get("provider") == "upload"]
                 extra = {"writer_prompt": "transcript_writer", "provided_images": photos}
+            else:
+                # A Potomac24 Daily Desk draft: combine a post with its pages again, and never name LinkedIn,
+                # websites or outlets in the story (the sources are for the editors).
+                desk = db.scalar(select(DeskItem).where(DeskItem.article_id == a.id).limit(1))
+                desk_note = social_posts.style_note(sources, p24=desk.stream == "p24") if desk else None
+                note = " ".join(n for n in (desk_note, note) if n) or None
             generate_from_sources(db, sources, style_note=note, existing=a, **extra)
+            if desk is not None:  # the news card again, with the organization's logo
+                daily_desk.story_pictures(db, a, desk, _public_base(request))
     except LLMError as e:
         raise HTTPException(503, str(e)) from e
     return _get(db, article_id)
@@ -357,8 +366,79 @@ def recheck_article(article_id: int, db: Session = Depends(get_db)):
     editorial.recheck_originality(a)
     old = a.fact_check or {}
     a.fact_check = {**fact_check(db, a.body_md, list(a.sources)), "overrides": old.get("overrides") or []}
-    if old.get("source_check"):
-        a.fact_check["source_check"] = old["source_check"]  # what the sources' double checks left out stays known
+    for keep in ("source_check", "web_check"):  # what the sources' double checks and the web search found stays known
+        if old.get(keep):
+            a.fact_check[keep] = old[keep]
+    db.commit()
+    return _get(db, article_id)
+
+
+class WebCheckIn(BaseModel):
+    query: str | None = Field(None, max_length=300)
+    providers: list[str] | None = None
+
+
+@router.post("/{article_id}/web-check", response_model=ArticleDetail)
+def web_check_article(article_id: int, body: WebCheckIn | None = None, db: Session = Depends(get_db)):
+    """Find this story on the web without AI: search its source's headline, or the editor's own words (DuckDuckGo,
+    Bing News, Google through Apify and any other search switched on in .env, or only the ones chosen), open the
+    top pages, say which tell the same story, and look for the draft's numbers and names in its sources and in
+    those pages. Saved as fact_check.web_check."""
+    from app.services import websearch
+
+    a = _get(db, article_id)
+    if not a.sources and not a.headline:
+        raise HTTPException(409, "This draft has no headline or sources to search for.")
+    body = body or WebCheckIn()
+    providers = [p for p in dict.fromkeys(body.providers or []) if p]
+    unknown = [p for p in providers if p not in websearch.PROVIDERS]
+    if unknown:
+        raise HTTPException(422, f"Unknown search: {', '.join(unknown)}.")
+    off = [websearch.LABEL[p] for p in providers if not websearch.configured(p)]
+    if off:
+        raise HTTPException(409, f"{', '.join(off)} {'is' if len(off) == 1 else 'are'} not switched on in .env.")
+    res = web_check.check_article(db, a, query=(body.query or "").strip() or None, providers=providers or None)
+    if not res["providers"]:
+        raise HTTPException(409, "No web search is switched on. Set DUCKDUCKGO_ENABLED or BING_NEWS_ENABLED (or a search key) in .env.")
+    if not res["pages"] and res["errors"] and len(res["errors"]) == len(res["providers"]):
+        raise HTTPException(502, "Every web search failed just now: " + " ".join(res["errors"].values()))
+    # The same story's photos on other outlets' pages are offered in the picture list (not chosen).
+    res["photos_added"] = daily_desk.add_photos(a, web_check.coverage_photos(res, {s.image_url for s in a.sources if s.image_url}))
+    a.fact_check = {**(a.fact_check or {}), "web_check": res}
+    db.commit()
+    return _get(db, article_id)
+
+
+class AddSourceIn(BaseModel):
+    url: str = Field(..., min_length=8, max_length=1500)
+    title: str | None = Field(None, max_length=500)
+
+
+@router.post("/{article_id}/sources", response_model=ArticleDetail)
+def add_source(article_id: int, body: AddSourceIn, db: Session = Depends(get_db)):
+    """Read a web page (one the web search found, or any news link) and add it to the draft's sources. The text
+    isn't rewritten here: the Review page offers Rewrite draft to work it in."""
+    from urllib.parse import urlparse
+
+    from app.services.picked import Pick, store_picks
+
+    a = _get(db, article_id)
+    if a.status in ("approved", "published"):
+        raise HTTPException(409, f"This article is {a.status}. Move it back to review before adding sources.")
+    url = body.url.strip()
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(422, "That isn't a web address. Paste a link that starts with https://.")
+    if any(s.url == url for s in a.sources):
+        raise HTTPException(409, "That page is already one of this draft's sources.")
+    host = (urlparse(url).hostname or "").removeprefix("www.")
+    found, skipped = store_picks(db, [Pick(url=url, title=(body.title or "").strip(), outlet=host or "Web page", category="Business")])
+    if not found:
+        why = skipped[0].reason if skipped else "no article text on the page"
+        db.rollback()
+        raise HTTPException(422, f"Couldn't use that page: {why}. Open it and copy what you need instead.")
+    if found[0] in a.sources:
+        raise HTTPException(409, "That page is already one of this draft's sources.")
+    social_posts.add_to_draft(db, a.id, found[0], "web")
     db.commit()
     return _get(db, article_id)
 
@@ -414,6 +494,94 @@ def generate_image(article_id: int, body: ImageGenerateIn, request: Request, db:
         cand = daily_desk.ai_image(db, body.description.strip(), _public_base(request), body.image_text)
     except image_edit.ImageEditError as e:
         raise HTTPException(503 if not image_edit.available() else 502, str(e)) from e
+    daily_desk.add_candidate(a, cand, select=True)
+    db.commit()
+    return _get(db, article_id)
+
+
+@router.post("/{article_id}/images/card", response_model=ArticleDetail)
+def redraw_news_card(article_id: int, request: Request, db: Session = Depends(get_db)):
+    """Draw the Potomac24 news card again from the current headline (no AI, instant): with the organization's logo
+    for a Daily Desk draft. It replaces the old card and becomes the draft's image."""
+    from app.services import news_card
+    from app.services.writer import card_label
+
+    a = _get(db, article_id)
+    desk = db.scalar(select(DeskItem).where(DeskItem.article_id == a.id).limit(1))
+    try:
+        if desk is not None:
+            daily_desk.story_pictures(db, a, desk, _public_base(request))
+            card = next((c for c in a.image_candidates or [] if c.get("provider") == "card"), None)
+        else:
+            card = news_card.candidate(db, a.headline, card_label(a.p24_categories, a.category), base_url=_public_base(request))
+            news_card.drop_uploads(db, [c for c in a.image_candidates or [] if c.get("provider") == "card"])
+            a.image_candidates = [c for c in a.image_candidates or [] if c.get("provider") != "card"]
+            daily_desk.add_candidate(a, card)
+    except news_card.CardError as e:
+        raise HTTPException(409, str(e)) from e
+    if card is None:
+        raise HTTPException(502, "The news card couldn't be drawn. Try again.")
+    a.image_url, a.image_credit = card["url"], card["credit"]
+    db.commit()
+    return _get(db, article_id)
+
+
+class ImageLinkIn(BaseModel):
+    url: str = Field(..., min_length=8, max_length=1500)
+    credit: str | None = Field(None, max_length=300)
+
+
+def _image_from_link(url: str) -> tuple[str, str | None]:
+    """(picture address, page address) from a link to a picture, or to a page whose main photo (og:image) is
+    taken. Raises HTTPException with a readable reason."""
+    import io
+
+    from PIL import Image, UnidentifiedImageError
+
+    from app.services import org_images
+
+    def picture(address: str) -> bool:
+        data = image_edit.download(address)
+        try:
+            img = Image.open(io.BytesIO(data))
+            img.load()
+        except (UnidentifiedImageError, OSError):
+            return False
+        if img.width < 300 or img.height < 200:
+            raise HTTPException(422, f"That picture is only {img.width} x {img.height} pixels: too small for a story. Find a bigger one.")
+        return True
+
+    try:
+        if picture(url):
+            return url, None
+        page = image_edit.download(url).decode("utf-8", "replace")
+        photo = org_images.parse(page[:600_000], url).get("photo")
+        if not photo:
+            raise HTTPException(422, "That page has no main photo the app can find. Open it, right-click the picture and "
+                                     "copy the image address, then paste that here.")
+        if not picture(photo):
+            raise HTTPException(422, "The page's main photo couldn't be read as a picture. Try the picture's own address.")
+        return photo, url
+    except image_edit.ImageEditError as e:
+        raise HTTPException(422, str(e).replace("original photo", "picture")) from e
+
+
+@router.post("/{article_id}/images/link", response_model=ArticleDetail)
+def add_image_link(article_id: int, body: ImageLinkIn, db: Session = Depends(get_db)):
+    """Add a picture the editor found: a link to the picture itself, or to a page (its main photo is taken). It is
+    someone else's photo, so its rights must be confirmed before approving. It becomes the draft's image."""
+    from urllib.parse import urlparse
+
+    a = _get(db, article_id)
+    url = body.url.strip()
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(422, "That isn't a web address. Paste a link that starts with https://.")
+    image_url, page = _image_from_link(url)
+    owner = (urlparse(page or image_url).hostname or "the web").removeprefix("www.")
+    cand = images.source_candidate(image_url, owner, page or image_url)
+    cand.update(provider="link", added_at=datetime.now(timezone.utc).isoformat())
+    if (body.credit or "").strip():
+        cand["credit"] = body.credit.strip()[:300]
     daily_desk.add_candidate(a, cand, select=True)
     db.commit()
     return _get(db, article_id)

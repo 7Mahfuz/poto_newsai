@@ -68,7 +68,11 @@ export function Dashboard() {
             <RunButton running={running} />
           </div>
           <span className="font-mono text-[0.6875rem] text-faint">
-            {running ? `Run #${latest.id} in progress · ${duration(latest.started_at, null)}` : `Next scheduled pull ${clock(d.next_run_at)} · hourly`}
+            {running
+              ? `Run #${latest.id} in progress · ${duration(latest.started_at, null)}`
+              : d.auto_news
+                ? `Next scheduled pull ${clock(d.next_run_at)} · hourly`
+                : 'Automatic news is off · news comes in only when you press a button'}
           </span>
         </div>
       </section>

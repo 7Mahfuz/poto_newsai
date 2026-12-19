@@ -18,7 +18,7 @@ from app.config import get_settings
 from app.db import SessionLocal, get_db
 from app.models import PipelineRun
 from app.schemas import RunOut
-from app.services.pipeline import AlreadyRunning, execute, start_run
+from app.services.pipeline import AUTO_OFF, AlreadyRunning, auto_allowed, execute, start_run
 
 router = APIRouter(prefix="/api/pipeline", tags=["pipeline"])
 
@@ -63,6 +63,8 @@ def external_trigger(x_trigger_token: str = Header("")):
     s = get_settings()
     if not s.pipeline_trigger_token or not hmac.compare_digest(x_trigger_token, s.pipeline_trigger_token):
         raise HTTPException(401, "Bad trigger token")
+    if not auto_allowed("api"):
+        return {"mode": "skipped", "message": AUTO_OFF}
     return _start_local("api", False)
 
 

@@ -1,11 +1,11 @@
-# Hourly news pipeline (free on GitHub Actions): the Daily desk scans the Potomac24 list and writes drafts
-# (plus the free public sources, only when switched on in Settings). Also started by the admin's "Run pipeline now"
-# button when GITHUB_TOKEN / GITHUB_REPO are set on the API server.
+# News pipeline on GitHub Actions: the Daily desk scans the Potomac24 list and writes drafts (plus the free public
+# sources, only when switched on in Settings). Started by the admin's "Collect new articles now" button when
+# GITHUB_TOKEN / GITHUB_REPO are set on the API server.
+# No hourly schedule since 2026-12-18 (owner: no automatic news). When "Automatic news" is switched on in Settings,
+# the API runs the hourly check itself while it is awake. (A scheduled run here would skip while the switch is off.)
 name: pipeline
 
 on:
-  schedule:
-    - cron: "5 * * * *" # every hour at :05 (GitHub may delay scheduled runs at busy times)
   workflow_dispatch:
     inputs:
       force:

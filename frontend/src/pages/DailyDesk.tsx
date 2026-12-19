@@ -8,6 +8,7 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
+import { OrgPicker } from '../components/OrgPicker'
 import { RefreshNewsButton, RefreshStatus } from '../components/RefreshNews'
 import { Tip } from '../components/Tooltip'
 import { Button, Card, Chip, Empty, Eyebrow, Input, PageHeader, SafeImg, Skeleton, StatusPill } from '../components/ui'
@@ -101,8 +102,9 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
   const notWritten = inSection.filter((i) => ['older', 'skipped', 'failed'].includes(i.status) || (i.status === 'drafted' && !i.article))
   const dismissed = inSection.filter((i) => i.status === 'dismissed')
   const running = d?.last_run?.status === 'running'
-  // General News isn't read by the hourly check: editors press Get news (the same button as on General News Review).
-  const manual = general && d?.auto.hourly === false
+  // Automatic news is off (the default), or General News: nothing is read by itself. Editors choose the organizations
+  // and press Refresh news / Get news (the same button as on the review page).
+  const manual = d?.auto.hourly === false
 
   return (
     <div>
@@ -111,7 +113,7 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
         title={meta.title}
         actions={
           manual ? (
-            <RefreshNewsButton from={d.day} to={d.day} rangeText={rangeText(d.day, d.today)} stream="general" />
+            <RefreshNewsButton from={d.day} to={d.day} rangeText={rangeText(d.day, d.today)} stream={stream} />
           ) : (
           <Button
             variant="outline"
@@ -127,7 +129,15 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
           )
         }
       >
-        {manual ? (
+        {manual && !general ? (
+          <>
+            News from the {plural(d.auto.orgs, 'organization')} on the Potomac24 list is not fetched automatically. Choose which ones under{' '}
+            <b className="text-ink">News from</b> and press Refresh news to read them now and write drafts for this day (up to 30 at a time), or press
+            Write draft on any story below. Each draft is filed under potomac24.com categories and gets{' '}
+            {d.auto.ai_images === false ? 'the source’s photo' : 'an AI picture next to the source’s photo'}. Drafts go to{' '}
+            <Link to={meta.reviewPath} className="text-accent hover:underline">{meta.review}</Link>.
+          </>
+        ) : manual ? (
           <>
             News from {plural(d.auto.orgs, 'regional news website')} in DC, Maryland, Virginia and Pennsylvania is not fetched
             automatically. Press Get news to read them now and write drafts for the newest stories (up to 15 at a time), or press
@@ -150,7 +160,14 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
         )}
       </PageHeader>
 
-      {manual ? <RefreshStatus stream="general" /> : d && <RunStrip d={d} />}
+      {manual ? (
+        <>
+          <OrgPicker stream={stream} social={false} />
+          <RefreshStatus stream={stream} />
+        </>
+      ) : (
+        d && <RunStrip d={d} />
+      )}
 
       {/* General News: state pills */}
       {general && d && (
@@ -256,7 +273,9 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
       ) : inSection.length === 0 ? (
         <Empty icon={<Sunrise className="size-6" />} title={`No ${SECTIONS.find((s) => s.key === section)!.label.toLowerCase()} ${d!.day === d!.today ? 'yet today' : 'that day'}`}>
           {manual
-            ? 'General News is not fetched automatically. Press Get news to read the regional news websites for this day.'
+            ? general
+              ? 'General News is not fetched automatically. Press Get news to read the regional news websites for this day.'
+              : 'News is not fetched automatically. Choose the organizations under News from and press Refresh news to read them for this day.'
             : d!.day === d!.today
             ? `The list is checked every hour at :${String(d!.auto.cron_minute).padStart(2, '0')}. New stories land here with a draft ready to review.`
             : 'Nothing in this section was found that day. Pick another day or section.'}
@@ -490,7 +509,7 @@ function NotWritten({ items, lookback, manual, onChanged }: { items: DeskItem[];
       count={items.length}
       help={
         manual
-          ? "Stories found but not written yet, and ones the AI couldn't write. Press Write draft for any you want, or Get news to write the newest ones."
+          ? "Stories found but not written yet, and ones the AI couldn't write. Press Write draft for any you want, or Refresh news / Get news to write a day's news."
           : `Older stories (published more than ${lookback} hours before they were found, or with no date), and ones the AI couldn't write. Press Write draft for any you want.`
       }
     >

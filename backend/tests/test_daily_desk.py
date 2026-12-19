@@ -121,6 +121,7 @@ def test_only_recent_news_and_upcoming_events_are_written_automatically():
 
 
 def test_collect_keeps_each_item_once_and_spots_repeated_headlines(db):
+    daily_desk.set_auto_news(db, True)  # the hourly behaviour: fresh items are queued for the next run
     result = {
         "items": [
             scan_item("https://a.test/1", "Acme raises $5M", published_at=NOW - timedelta(hours=2)),
@@ -149,7 +150,7 @@ def _queued(db, **kw):
     return d
 
 
-def test_write_files_the_draft_and_remakes_the_source_photo(db, fake, stored_page, ai_images):
+def test_write_files_the_draft_keeps_the_real_photo_and_adds_the_news_card(db, fake, stored_page, ai_images):
     item = _queued(db)
     errors = []
     stats = daily_desk.step_write(db, errors, limit=5)
@@ -160,33 +161,43 @@ def test_write_files_the_draft_and_remakes_the_source_photo(db, fake, stored_pag
     # Real categories only, in the AI's order, main first
     assert gen.p24_categories == ["Funding", "Maryland News"]
     assert item.section == "funding"  # the AI read the story and moved it from News
-    # The outlet's photo stays the default; the AI remake of that photo is offered right after it
+    # The story's real photo stays the default; the Potomac24 news card is offered next. No AI picture or
+    # remake is made on its own (the client found them fake).
     cands = gen.image_candidates
     assert gen.image_url == "https://a.test/photo.jpg" and cands[0]["provider"] == "source"
-    assert ai_images == ["https://a.test/photo.jpg"]  # the original photo was sent to the AI
-    assert cands[1]["ai_edited"] and cands[1]["based_on"] == "https://a.test/photo.jpg"
-    assert cands[1]["credit"].startswith("AI-edited image · based on a photo by")
-    assert cands[1]["safe"] is False  # still the outlet's photo underneath: rights must be confirmed
-    assert db.query(Upload).count() == 1
+    assert ai_images == []
+    card = next(c for c in cands if c["provider"] == "card")
+    assert card["safe"] and card["card"]["org_name"] == "TEDCO" and card["card"]["label"] == "Funding"
+    assert not any(c.get("ai_generated") or c.get("ai_edited") for c in cands)
+    assert db.query(Upload).count() == 1  # the writer's card was redrawn with the organization, not kept twice
 
 
-def test_when_the_source_photo_cant_be_remade_a_picture_is_drawn(db, fake, stored_page, ai_images, monkeypatch):
-    def refuse(url):
-        raise image_edit.ImageEditError("The photo's website refused to send it (HTTP 403).")
+def test_post_photos_and_logo_go_to_the_pictures_and_the_card(db, fake, stored_page, ai_images, monkeypatch):
+    from app.services import news_card
 
-    monkeypatch.setattr(image_edit, "download", refuse)
+    logos = []
+    real_candidate = news_card.candidate
+    monkeypatch.setattr(news_card, "candidate", lambda db_, headline, label=None, org_name=None, logo_url=None, base_url=None:
+                        logos.append(logo_url) or real_candidate(db_, headline, label, org_name, None, base_url))
+    post = {"images": ["https://a.test/photo.jpg", "https://media.test/2.jpg"], "logo_url": "https://media.test/logo.png"}
     item = _queued(db)
     daily_desk.step_write(db, [], limit=5)
-    cands = db.get(GeneratedArticle, db.get(DeskItem, item.id).article_id).image_candidates
-    assert cands[1]["ai_generated"] and cands[1]["credit"] == "AI-generated illustration"
-    assert cands[1]["instruction"] == "A lab bench in Baltimore"
+    db.refresh(item)
+    gen = db.get(GeneratedArticle, item.article_id)
+    item.extra = {"post": post}  # as if the draft came from a LinkedIn post with two photos and the page's logo
+    daily_desk.story_pictures(db, gen, item)
+    urls = [c["url"] for c in gen.image_candidates]
+    assert "https://media.test/2.jpg" in urls  # the post's second photo is offered too
+    assert logos[-1] == "https://media.test/logo.png"  # the page's logo goes on the card
+    assert ai_images == []
 
 
-def test_without_a_source_photo_the_ai_picture_is_chosen(db, fake, stored_page, ai_images):
+def test_without_a_source_photo_the_news_card_is_chosen(db, fake, stored_page, ai_images):
     item = _queued(db, image_url=None)
     daily_desk.step_write(db, [], limit=5)
     gen = db.get(GeneratedArticle, db.get(DeskItem, item.id).article_id)
     assert gen.image_url and gen.image_url.endswith(f"/api/uploads/{db.query(Upload).one().id}")
+    assert gen.image_credit == "Potomac24" and ai_images == []
 
 
 def test_a_dated_event_stays_an_event_and_gets_the_events_category(db, fake, stored_page, monkeypatch):
@@ -241,12 +252,13 @@ def test_a_failed_item_is_retried_later_then_left_for_an_editor(db, fake, stored
 
 # ---- the pipeline ------------------------------------------------------------------------------------------
 def test_free_sources_are_paused_unless_switched_on(db, monkeypatch, sqlite_session_factory):
+    daily_desk.set_auto_news(db, True)  # the hourly behaviour: fresh items are queued for the next run
     from app.services import pipeline
 
     ran = []
     monkeypatch.setattr(pipeline, "SessionLocal", sqlite_session_factory)
-    monkeypatch.setattr(daily_desk, "step_scan", lambda db, e: ran.append("scan") or {})
-    monkeypatch.setattr(daily_desk, "step_scan_general", lambda db, e: ran.append("general_scan") or {})
+    monkeypatch.setattr(daily_desk, "step_scan", lambda db, e, *a, **k: ran.append("scan") or {})
+    monkeypatch.setattr(daily_desk, "step_scan_general", lambda db, e, *a, **k: ran.append("general_scan") or {})
     monkeypatch.setattr(daily_desk, "step_write", lambda db, e, n, stream="p24": ran.append(
         "write" if stream == "p24" else f"{stream}_write:{n}") or {})
     monkeypatch.setattr(pipeline, "step_fetch", lambda *a, **k: ran.append("fetch") or {})
@@ -274,6 +286,7 @@ def test_free_sources_are_paused_unless_switched_on(db, monkeypatch, sqlite_sess
 
 
 def test_general_news_waits_when_the_ai_is_busy_with_potomac24(db, monkeypatch, sqlite_session_factory):
+    daily_desk.set_auto_news(db, True)  # the hourly behaviour: fresh items are queued for the next run
     from app.config import get_settings
     from app.models import PipelineRun
     from app.services import pipeline
@@ -281,8 +294,8 @@ def test_general_news_waits_when_the_ai_is_busy_with_potomac24(db, monkeypatch, 
     ran = []
     monkeypatch.setattr(get_settings(), "general_auto", True)
     monkeypatch.setattr(pipeline, "SessionLocal", sqlite_session_factory)
-    monkeypatch.setattr(daily_desk, "step_scan", lambda db, e: {})
-    monkeypatch.setattr(daily_desk, "step_scan_general", lambda db, e: {})
+    monkeypatch.setattr(daily_desk, "step_scan", lambda db, e, *a, **k: {})
+    monkeypatch.setattr(daily_desk, "step_scan_general", lambda db, e, *a, **k: {})
     monkeypatch.setattr(daily_desk, "step_write", lambda db, e, n, stream="p24": ran.append(stream) or {"ai_busy": True})
     run = pipeline.run_pipeline("cron")
     assert ran == ["p24"]  # general news was not written: Potomac24 drafts go first
@@ -351,8 +364,9 @@ def test_desk_api_lists_today_by_section_and_edits_items(api, db, fake):
 
 
 def test_desk_settings_switch_free_sources(api):
-    assert api.get("/api/desk/settings").json() == {"free_sources": False}
-    assert api.put("/api/desk/settings", json={"free_sources": True}).json() == {"free_sources": True}
+    assert api.get("/api/desk/settings").json() == {"free_sources": False, "auto_news": False}
+    assert api.put("/api/desk/settings", json={"free_sources": True}).json() == {"free_sources": True, "auto_news": False}
+    assert api.put("/api/desk/settings", json={"auto_news": True}).json() == {"free_sources": True, "auto_news": True}
 
 
 def test_desk_item_waiting_for_the_ai_is_left_to_its_job(api, db, fake, stored_page, monkeypatch, sqlite_session_factory):

@@ -233,10 +233,12 @@ def test_post_item_is_written_from_its_linked_article_and_the_post(db, apify, mo
     urls = [s.url for s in used["sources"]]
     assert urls == ["https://www.citybiz.co/a/", item.url]
     post = used["sources"][1]
-    assert post.text.startswith("TEDCO posted on LinkedIn on ") and "Space Phoenix" in post.text
+    # No platform name in the source text: it would reach the facts and then the story.
+    assert post.text.startswith("TEDCO announced on ") and "Space Phoenix" in post.text and "LinkedIn" not in post.text
     # The post's own photo goes with it: the draft shows the real picture, not only an AI drawing.
     assert post.image_url == "https://media.licdn.com/img.jpg"
-    assert used["note"] is None  # a real article to write from: a normal story
+    # A real article and the post: one full story from both, never naming LinkedIn or the website.
+    assert used["note"] == f"{social_posts.COMBINE_NOTE} {social_posts.NO_PLATFORM_NOTE}"
 
 
 def test_post_only_draft_is_a_brief_without_invented_detail(db, apify, monkeypatch):
@@ -251,7 +253,7 @@ def test_post_only_draft_is_a_brief_without_invented_detail(db, apify, monkeypat
     monkeypatch.setattr(daily_desk, "file_article", lambda *a, **k: None)
     daily_desk.write_item(db, item, cats=[])
     assert [s.url for s in used["sources"]] == [item.url]
-    assert used["note"] == social_posts.POST_ONLY_NOTE
+    assert used["note"] == f"{social_posts.POST_ONLY_NOTE} {social_posts.NO_PLATFORM_NOTE}"
 
 
 def test_post_photo_reaches_the_draft_for_items_saved_before_the_note_kept_it(db, apify, monkeypatch):
@@ -423,8 +425,9 @@ def test_post_item_is_written_from_the_website_news_that_joined_it(db, apify, mo
     monkeypatch.setattr(daily_desk, "file_article", lambda *a, **k: None)
     db.expire_all()
     daily_desk.write_item(db, db.get(DeskItem, item.id), cats=[])
-    assert tried == ["https://www.tedcomd.com/news/space-phoenix"]  # the organization's own page first
-    assert [s.url for s in used["sources"]] == ["https://www.tedcomd.com/news/space-phoenix", item.url]
+    # The organization's own page first, then the post's own link: every page telling the story is combined.
+    assert tried == ["https://www.tedcomd.com/news/space-phoenix", "https://www.citybiz.co/a/"]
+    assert [s.url for s in used["sources"]] == ["https://www.tedcomd.com/news/space-phoenix", "https://www.citybiz.co/a/", item.url]
 
 
 def test_short_post_waiting_for_an_article_is_queued_when_the_website_story_arrives(db, apify):
@@ -438,6 +441,7 @@ def test_short_post_waiting_for_an_article_is_queued_when_the_website_story_arri
 
 
 def test_different_website_news_stays_its_own_story(db, apify):
+    daily_desk.set_auto_news(db, True)  # the hourly behaviour: fresh items are queued for the next run
     _post_item(db, apify, LONG)
     stats = daily_desk.collect(db, _scan("https://www.tedcomd.com/news/grants", "TEDCO opens applications for rural business grants"), NOW)
     assert stats["joined_posts"] == 0 and stats["queued"] == 1
@@ -553,7 +557,7 @@ def test_joined_website_page_about_another_story_is_left_out(db, apify, monkeypa
     _fake_pages(monkeypatch, {"https://www.wbaltv.com/article/pava": (WBAL, NOW)})
     used = _write(db, monkeypatch, item)
     assert [s.url for s in used["sources"]] == [item.url]  # the post alone: a brief
-    assert used["note"] == social_posts.POST_ONLY_NOTE
+    assert used["note"] == f"{social_posts.POST_ONLY_NOTE} {social_posts.NO_PLATFORM_NOTE}"
     left = used["gen"].fact_check["source_check"]["left_out"]
     assert left[0]["url"] == "https://www.wbaltv.com/article/pava" and "opening words" in left[0]["why"]
 
@@ -609,6 +613,44 @@ def test_post_without_a_readable_link_is_found_on_the_web(db, apify, monkeypatch
     assert tried == ["https://www.bizjournals.com/technically-awards"]  # the year-old, social and unrelated results are skipped
     assert [s.url for s in used["sources"]] == ["https://www.bizjournals.com/technically-awards", item.url]
     assert used["gen"].fact_check["source_check"]["found_on_web"]["url"] == "https://www.bizjournals.com/technically-awards"
+
+
+def test_every_web_page_telling_the_posts_story_is_combined_into_one_draft(db, apify, monkeypatch):
+    from app.services import websearch
+
+    item = _post_item(db, apify, LONG)  # TEDCO's Space Phoenix post, no link of its own
+    monkeypatch.setattr(get_settings(), "desk_web_search", True)
+    title = "TEDCO's Venture Funds Invest $500,000 in Space Phoenix Systems"
+    monkeypatch.setattr(websearch, "search", lambda q, limit=None, providers=None: {"query": q, "used": ["apify_google"], "errors": {}, "hits": [
+        websearch.Hit(url="https://www.citybiz.co/space-phoenix", title=title, published_at=NOW),
+        websearch.Hit(url="https://technical.ly/space-phoenix", title=title, published_at=NOW),  # blocks the app
+        websearch.Hit(url="https://phoenixenergy.com/invest/", title="Invest in Phoenix Energy", published_at=NOW),  # blocks it too, another story
+        websearch.Hit(url="https://www.linkedin.com/posts/tedco-x", title=title, published_at=NOW),  # the post itself: social
+        websearch.Hit(url="https://www.tedcomd.com/news/space-phoenix", title=title, published_at=NOW - timedelta(days=1)),
+    ]})
+    _fake_pages(monkeypatch, {"https://www.citybiz.co/space-phoenix": (LONG + " More detail.", NOW),
+                              "https://www.tedcomd.com/news/space-phoenix": (LONG + " Quote from the CEO.", NOW)})
+    used = _write(db, monkeypatch, item)
+    assert [s.url for s in used["sources"]] == ["https://www.citybiz.co/space-phoenix", "https://www.tedcomd.com/news/space-phoenix", item.url]
+    assert used["note"] == f"{social_posts.COMBINE_NOTE} {social_posts.NO_PLATFORM_NOTE}"
+    # What was searched and what became of each result is kept for the Review page.
+    search = used["gen"].fact_check["source_check"]["search"]
+    assert search["providers"] == ["apify_google"] and "Space Phoenix" in search["query"]
+    outcome = {r["url"]: r["outcome"] for r in search["results"]}
+    assert outcome == {"https://www.citybiz.co/space-phoenix": "used", "https://technical.ly/space-phoenix": "blocked",
+                       "https://phoenixenergy.com/invest/": outcome["https://phoenixenergy.com/invest/"],
+                       "https://www.tedcomd.com/news/space-phoenix": "used", "https://www.linkedin.com/posts/tedco-x": "skipped"}
+    assert outcome["https://phoenixenergy.com/invest/"] in ("skipped", "blocked")
+    assert "fits" not in search  # only plain data is saved
+    on_web = used["gen"].fact_check["source_check"]["on_web"]
+    assert [(w["url"], w["readable"]) for w in on_web] == [
+        ("https://www.citybiz.co/space-phoenix", True), ("https://technical.ly/space-phoenix", False),
+        ("https://www.tedcomd.com/news/space-phoenix", True)]
+
+
+def test_search_puts_the_organization_in_front_of_a_vague_first_line():
+    assert social_posts.search_query("Exciting news from our venture team today!", "TEDCO") == "TEDCO Exciting news from our venture team today"
+    assert social_posts.search_query("TEDCO invests in Space Phoenix Systems", "TEDCO") == "TEDCO invests in Space Phoenix Systems"
 
 
 def test_post_merged_into_website_news_is_left_out_when_the_page_is_another_story(db, monkeypatch):
@@ -710,6 +752,7 @@ def test_post_from_an_author_not_on_the_list_is_only_merged_by_link(db, apify):
 
 
 def test_merged_post_refused_when_written_becomes_its_own_story(db, apify, monkeypatch):
+    daily_desk.set_auto_news(db, True)  # the hourly behaviour: fresh items are queued for the next run
     item = DeskItem(url="https://www.tedcomd.com/news/sp", title="TEDCO Venture Funds Invest $500,000 in Space Phoenix Systems",
                     title_key="k", org_id="tedco", org_name="TEDCO", channel="news", section="funding", status="older",
                     attempts=0, published_at=NOW, found_at=NOW)
@@ -732,6 +775,7 @@ def test_merged_post_refused_when_written_becomes_its_own_story(db, apify, monke
 
 
 def test_joined_website_page_refused_when_written_becomes_its_own_story(db, apify, monkeypatch):
+    daily_desk.set_auto_news(db, True)  # the hourly behaviour: fresh items are queued for the next run
     item = _post_item(db, apify, LONG)
     daily_desk.collect(db, _scan("https://www.tedcomd.com/news/sp", "TEDCO's Venture Funds Invest $500,000 in Space Phoenix Systems"), NOW)
     db.expire_all()

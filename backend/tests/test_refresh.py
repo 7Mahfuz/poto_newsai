@@ -14,7 +14,7 @@ TODAY = daily_desk.eastern_day(NOW)
 @pytest.fixture
 def quiet(monkeypatch):
     """No feeds read, no AI called: the scan finds nothing new and draft jobs only queue."""
-    monkeypatch.setattr(daily_desk, "step_scan", lambda db, errors: {"found": 3, "new": 0})
+    monkeypatch.setattr(daily_desk, "step_scan", lambda db, errors, *a, **k: {"found": 3, "new": 0})
     monkeypatch.setattr(draft_jobs, "run", lambda job_id: None)
 
 
@@ -124,7 +124,7 @@ def test_full_refresh_endpoint_clears_before_answering(api, db, monkeypatch, api
 
     monkeypatch.setattr("app.api.desk.threading.Thread", lambda **kw: type("T", (), {"start": lambda self: None})())
     monkeypatch.setattr(social_posts, "configured", lambda: apify)
-    monkeypatch.setattr(social_posts, "pages", lambda db: {"linkedin": [{"url": "https://www.linkedin.com/company/tedco"}], "facebook": []})
+    monkeypatch.setattr(social_posts, "pages", lambda db, org_ids=None: {"linkedin": [{"url": "https://www.linkedin.com/company/tedco"}], "facebook": []})
     _item(db, "https://a.test/site-3", status="drafted", article=_article(db))
     p = _post(db, "https://www.linkedin.com/posts/tedco-4")
     day = TODAY.isoformat()
@@ -146,7 +146,7 @@ def test_full_refresh_reads_the_posts_again_after_the_websites(db, quiet, monkey
     from app.services import social_posts
 
     order = []
-    monkeypatch.setattr(daily_desk, "step_scan", lambda db, errors: order.append("websites") or {"found": 1, "new": 1})
+    monkeypatch.setattr(daily_desk, "step_scan", lambda db, errors, *a, **k: order.append("websites") or {"found": 1, "new": 1})
     monkeypatch.setattr(social_posts, "run", lambda db, base_url=None: order.append("posts") or {"status": "done", "stats": {"posts": 4}})
     daily_desk.begin_refresh(db, TODAY, TODAY, "full")
     state = daily_desk.run_refresh(db, TODAY, TODAY, "full", reread_social=True)

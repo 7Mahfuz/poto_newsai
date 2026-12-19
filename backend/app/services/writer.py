@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import GeneratedArticle, GeneratedArticleSource, RawArticle, StoryCluster
-from app.services import images, originality, p24_categories, pubdate
+from app.services import images, news_card, originality, p24_categories, pubdate
 from app.services import links as link_tools
 from app.services import story_type as story_types
 from app.services.categories import normalize_category
@@ -259,8 +259,10 @@ def fact_check(db: Session, body_md: str, sources: list[RawArticle]) -> dict:
 def image_candidates(
     db: Session, article: dict, sources: list[RawArticle], provided: list[dict] | None = None
 ) -> list[dict]:
-    """Free-photo candidates: portraits of the public figures the story is about, stock photos, then the outlets'
-    own photos. Photos the editor `provided` (uploaded with a transcript) come first."""
+    """Real pictures first: photos the editor `provided` (uploaded with a transcript), every source's own photo
+    (the post's picture, each combined page's), then free portraits of the public figures the story is about.
+    Stock photos (the libraries' answers to keywords) only when the story has no real picture at all: they show
+    nothing of the story, so they are never chosen on their own (default_image)."""
     queries: list[str] = []
     people: list[str] = []
     try:
@@ -275,18 +277,31 @@ def image_candidates(
         pass
     if not queries:
         queries = article["tags"][:2] or [article["category"]]
-    refs = [(a.image_url, a.source.name if a.source else None, a.url) for a in sources if a.image_url]
-    found = images.find_candidates(queries, refs, people)
-    return (provided or []) + [c for c in found if c["url"] not in {p["url"] for p in provided or []}]
+    seen = {p["url"] for p in provided or []}
+    real = []
+    for a in sources:
+        if a.image_url and a.image_url not in seen:
+            seen.add(a.image_url)
+            real.append(images.source_candidate(a.image_url, a.source.name if a.source else None, a.url))
+    found = images.find_candidates([] if real else queries, [], people)
+    return (provided or []) + real + [c for c in found if c["url"] not in seen]
+
+
+def card_label(categories: list[str] | None, fallback: str | None = None) -> str | None:
+    """The label on the news card: the story's first Potomac24 category (Funding, Events, ...)."""
+    first = next((c for c in categories or [] if c), None)
+    return str(first) if first else (fallback or None)
 
 
 def default_image(candidates: list[dict]) -> dict | None:
-    """The image a new draft shows: the editor's own photo (or the one already published), else the source
-    outlet's photo (credited, with a rights caution in Review), else the first free-licensed one."""
+    """The image a new draft shows: the editor's own photo (or the one already published), else the story's own
+    photo (a source's, credited, with a rights caution in Review), else a free portrait of the person it is about,
+    else the Potomac24 news card. Never a stock photo or an AI picture: those only when the editor picks them."""
     for test in (
         lambda c: c.get("provider") in ("upload", "listing", "published"),
         lambda c: c.get("provider") == "source",
-        lambda c: c.get("safe"),
+        lambda c: c.get("provider") == "congress" or bool(c.get("person")),
+        lambda c: c.get("provider") == "card",
     ):
         hit = next((c for c in candidates if test(c)), None)
         if hit:
@@ -363,6 +378,14 @@ def generate_from_sources(
     # the box's link texts never count as copied wording or as claims).
     article["body_md"] = link_tools.with_action_box(article["body_md"], link_tools.story_action_links(sources))
     candidates = image_candidates(db, article, sources, provided_images)
+    try:
+        # The Potomac24 news card is always offered (no AI, instant). The Daily Desk redraws it with the
+        # organization's logo when it files the draft.
+        card = news_card.candidate(db, article["headline"], card_label(site_categories, article["category"]))
+        real = sum(1 for c in candidates if not c.get("stock"))
+        candidates = candidates[:real] + [card] + candidates[real:]
+    except news_card.CardError as e:
+        log.info("No news card: %s", e)
     chosen = default_image(candidates)
 
     fields = dict(
@@ -393,6 +416,7 @@ def generate_from_sources(
     )
     if existing is not None:
         gen = existing
+        news_card.drop_uploads(db, [c for c in existing.image_candidates or [] if c.get("provider") == "card"])
         for k, v in fields.items():
             setattr(gen, k, v)
         gen.reviewed_at = None
