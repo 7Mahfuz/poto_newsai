@@ -229,7 +229,7 @@ export const api = {
     request<Recording>(`/api/recordings/${id}`, { method: 'PATCH', body: json(body) }),
   deleteRecording: (id: number) => request<void>(`/api/recordings/${id}`, { method: 'DELETE' }),
 
-  articles: (params: { status?: string; q?: string; category?: string; story_type?: string; date_from?: string; date_to?: string; hide?: string[]; page?: number; size?: number; stream?: NewsStream; region?: string; sort?: 'source' | 'written' }) =>
+  articles: (params: { status?: string; q?: string; category?: string; story_type?: string; date_from?: string; date_to?: string; hide?: string[]; org?: string[]; page?: number; size?: number; stream?: NewsStream; region?: string; sort?: 'source' | 'written' }) =>
     request<ArticleList>(`/api/articles${qs(params)}`),
   article: (id: number) => request<ArticleDetail>(`/api/articles/${id}`),
   findLinks: (id: number) => request<ArticleDetail>(`/api/articles/${id}/links`, { method: 'POST' }),

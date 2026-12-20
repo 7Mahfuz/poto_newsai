@@ -44,7 +44,7 @@ const dayBefore = (d: string) => {
 const MAX_DAYS = 7 // the server reads at most a week per press (Apify cost)
 const daysIn = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1
 
-export function SocialPostsButton({ from, to }: { from: string; to: string }) {
+export function SocialPostsButton({ from, to, onStarted }: { from: string; to: string; onStarted?: () => void }) {
   const [open, setOpen] = useState(false)
   const { data } = useSocialStatus()
   const running = data?.last?.status === 'running'
@@ -73,7 +73,7 @@ export function SocialPostsButton({ from, to }: { from: string; to: string }) {
       >
         {running ? 'Reading posts…' : 'Get social posts'}
       </Button>
-      {open && data && <SocialDialog pages={data.pages} from={from} to={to} rangeText={rangeText} onClose={() => setOpen(false)} />}
+      {open && data && <SocialDialog pages={data.pages} from={from} to={to} rangeText={rangeText} onStarted={onStarted} onClose={() => setOpen(false)} />}
     </>
   )
 }
@@ -85,7 +85,7 @@ const CHOICES: { key: SocialPlatform; label: string; cost: string; note: string 
   { key: 'facebook', label: 'Facebook', cost: 'about 6¢ a press', note: 'Mostly the same posts as LinkedIn, but it gives the real link to the article.' },
 ]
 
-function SocialDialog({ pages: allPages, from, to, rangeText, onClose }: { pages: { linkedin: number; facebook: number }; from: string; to: string; rangeText: string; onClose: () => void }) {
+function SocialDialog({ pages: allPages, from, to, rangeText, onStarted, onClose }: { pages: { linkedin: number; facebook: number }; from: string; to: string; rangeText: string; onStarted?: () => void; onClose: () => void }) {
   const days = daysIn(from, to)
   const qc = useQueryClient()
   const ref = useRef<HTMLDialogElement>(null)
@@ -105,6 +105,7 @@ function SocialDialog({ pages: allPages, from, to, rangeText, onClose }: { pages
     mutationFn: () => api.socialPosts(chosen, from, to, orgs.ids),
     onSuccess: (run) => {
       qc.setQueryData(['desk-social'], (old: unknown) => ({ ...(old as object), last: run }))
+      onStarted?.()
       toast.success(`Reading social posts from ${rangeText}`, {
         description: 'Apify takes a few minutes. The drafts then appear under Being written. You can keep working.',
       })

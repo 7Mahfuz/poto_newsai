@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { clsx } from 'clsx'
 import { ArrowDownWideNarrow, CalendarDays, DownloadCloud, Eye, EyeOff, LayoutGrid, Link2, MapPin, Newspaper, Search, ShieldAlert, ShieldCheck, Trash2, X } from 'lucide-react'
 import { motion } from 'motion/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DraftJobsPanel } from '../components/DraftJobs'
 import { OrgPicker } from '../components/OrgPicker'
@@ -16,6 +16,7 @@ import { Tip } from '../components/Tooltip'
 import { Button, Empty, Input, OriginalityMeter, PageHeader, SafeImg, Skeleton, StatusPill } from '../components/ui'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
+import { useOrgChoice } from '../lib/grabOrgs'
 import { toast } from 'sonner'
 import { CATEGORIES, categoryMeta } from '../lib/categories'
 import { ago, easternDate, isDateOnly } from '../lib/format'
@@ -181,16 +182,29 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
   }
 
   const hidden = useHiddenOutlets()
+  // "News from": only the drafts of the chosen organizations (the same choice Refresh news reads).
+  const orgs = useOrgChoice(stream)
+  const orgKey = orgs.ids.join(',')
   const list = useQuery({
-    queryKey: ['articles', stream, status, category, storyType, region, sort, q, page, from, to, hidden.hide],
+    queryKey: ['articles', stream, status, category, storyType, region, sort, q, page, from, to, hidden.hide, orgs.ids],
     queryFn: () =>
       api.articles({
         stream, status: status || undefined, category: category || undefined, story_type: storyType || undefined, region: region || undefined,
-        sort, q, page, size: 24, date_from: from, date_to: to, hide: hidden.hide,
+        sort, q, page, size: 24, date_from: from, date_to: to, hide: hidden.hide, org: orgs.ids,
       }),
     placeholderData: keepPreviousData,
-    enabled: loaded,
+    // Wait for the organization list, so the page doesn't show every organization first and then jump.
+    enabled: loaded && !orgs.loading,
   })
+  // Another choice under News from changes which drafts are on each page: start again from page 1.
+  const firstOrgKey = useRef(orgKey)
+  useEffect(() => {
+    if (firstOrgKey.current === orgKey) return
+    firstOrgKey.current = orgKey
+    if (page > 1) go({ page: 1 })
+  }, [orgKey])
+  // Refresh news / Get social posts for other days: show those days now, so the new drafts appear as they're written.
+  const showDays = () => !loaded && setDays(from, to, true)
   const counts = loaded ? list.data?.counts ?? {} : {}
   const catCounts = loaded ? list.data?.category_counts ?? {} : {}
   const typeCounts = loaded ? list.data?.type_counts ?? {} : {}
@@ -214,7 +228,12 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
       <PageHeader
         eyebrow={page_.name}
         title={titleBits.length || region ? `${[region && REGIONS.find((r) => r.key === region)?.name, ...titleBits].filter(Boolean).join(' · ')} drafts` : 'Drafts'}
-        actions={<div className="flex flex-wrap gap-2">{!general && <SocialPostsButton from={from} to={to} />}<RefreshNewsButton from={from} to={to} rangeText={rangeText} stream={stream} /></div>}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {!general && <SocialPostsButton from={from} to={to} onStarted={showDays} />}
+            <RefreshNewsButton from={from} to={to} rangeText={rangeText} stream={stream} onStarted={showDays} />
+          </div>
+        }
       >
         {page_.intro}
       </PageHeader>
@@ -274,7 +293,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
       </div>
 
       {/* Which organizations Refresh news / Get news (and Get social posts) read */}
-      <OrgPicker stream={stream} social={!general} />
+      <OrgPicker stream={stream} social={!general} filters />
 
       {/* General News: state pills (DC / MD / VA / PA) */}
       {general && (
@@ -358,16 +377,23 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
         >
           The queue opens on yesterday's and today's drafts. Other days load when you ask for them.
         </Empty>
-      ) : list.isLoading ? (
+      ) : list.isLoading || orgs.loading ? (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-96" />)}
         </div>
       ) : list.data && list.data.items.length === 0 ? (
         <Empty
           icon={<Newspaper className="size-6" />}
-          title={q ? 'No drafts match that search' : storyType ? `No ${storyTypeMeta(storyType).plural.toLowerCase()} drafts here` : category ? `No ${category} drafts here` : region ? `No ${REGIONS.find((r) => r.key === region)?.name} drafts here` : status === 'draft' ? `No drafts waiting from ${rangeText}` : `Nothing here from ${rangeText}`}
+          title={q ? 'No drafts match that search' : !orgs.all && !storyType && !category && !region ? `No drafts from ${orgs.label} from ${rangeText}` : storyType ? `No ${storyTypeMeta(storyType).plural.toLowerCase()} drafts here` : category ? `No ${category} drafts here` : region ? `No ${REGIONS.find((r) => r.key === region)?.name} drafts here` : status === 'draft' ? `No drafts waiting from ${rangeText}` : `Nothing here from ${rangeText}`}
           action={
-            hiddenTotal > 0 && !storyType && !category && !q ? (
+            !orgs.all && !storyType && !category && !region && !q && hiddenTotal === 0 ? (
+              <div className="flex flex-wrap justify-center gap-2">
+                <RefreshNewsButton from={from} to={to} rangeText={rangeText} stream={stream} />
+                <Button variant="ghost" tip={{ title: `Show all ${general ? 'websites' : 'organizations'}`, description: 'Clear the News from choice: show drafts from every one.' }} onClick={() => orgs.set([])}>
+                  Show all {general ? 'websites' : 'organizations'}
+                </Button>
+              </div>
+            ) : hiddenTotal > 0 && !storyType && !category && !q ? (
               <Button tip={{ title: 'Show hidden outlets', description: `Show the ${hiddenTotal} draft${hiddenTotal === 1 ? '' : 's'} from ${hidden.hide.join(', ')}.` }} onClick={() => changeHidden(hidden.showAll)}>
                 Show {hiddenTotal} hidden
               </Button>
@@ -388,7 +414,9 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
             ) : undefined
           }
         >
-          {hiddenTotal > 0 && !storyType && !category && !q
+          {!orgs.all && !storyType && !category && !region && !q && hiddenTotal === 0
+            ? `Only ${orgs.label} ${orgs.chosen.length === 1 ? 'is' : 'are'} chosen under News from. Press ${general ? 'Get news' : 'Refresh news'} to read ${orgs.chosen.length === 1 ? 'it' : 'them'} for these days. The new drafts show here once they're written.`
+            : hiddenTotal > 0 && !storyType && !category && !q
             ? `${hiddenTotal} draft${hiddenTotal === 1 ? ' is' : 's are'} hidden because ${hiddenTotal === 1 ? 'it comes' : 'they come'} from ${hidden.hide.join(', ')}.`
             : category || storyType || region
             ? `Try another ${general ? 'state, ' : ''}type, topic or status tab.`

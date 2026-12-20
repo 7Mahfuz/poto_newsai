@@ -763,6 +763,17 @@ illustration in 13-14 s.
 - Before the first search, the window shows the Google results the draft's own search kept, titles only.
 - Live check, scratch database: TEDCO / Space Phoenix returned 2 results in 32 s.
 
+## 42. News from filters the review pages; refreshed days show by themselves (2026-12-20) 👀
+- On the Potomac24 and General News Review pages, **News from** now also filters the cards: only drafts written
+  from a Daily Desk item (website, web news or post) of the chosen organizations show, and the tab, type and topic
+  counts follow. Drafts not made from the Daily Desk (hand picks, recordings) show only under all organizations.
+  `GET /api/articles?org=<id>&org=<id>`. Another choice goes back to page 1.
+- Empty page with organizations chosen: "No drafts from TEDCO from …", with **Refresh news** and **Show all
+  organizations**.
+- Pressing **Refresh news / Get news / Get social posts** for days other than yesterday + today now loads those
+  days at once (before, the page stayed on **Fetch news**, so the new drafts never appeared by themselves). The
+  cards then appear as the drafts finish.
+
 ## Ideas for later
 - Mark the old published article as "superseded" when its update is published.
 - Quick edits on a selected paragraph only, not just the whole draft.

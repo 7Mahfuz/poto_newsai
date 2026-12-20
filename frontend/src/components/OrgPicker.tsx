@@ -11,7 +11,8 @@ import { Tip } from './Tooltip'
 
 const REGION_NAME: Record<Region, string> = { DC: 'Washington, DC', MD: 'Maryland', VA: 'Virginia', PA: 'Pennsylvania' }
 
-export function OrgPicker({ stream, compact = false, social = false }: { stream: NewsStream; compact?: boolean; social?: boolean }) {
+/** filters: the page also shows only the drafts of the ticked ones (the review pages). */
+export function OrgPicker({ stream, compact = false, social = false, filters = false }: { stream: NewsStream; compact?: boolean; social?: boolean; filters?: boolean }) {
   const c = useOrgChoice(stream)
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
@@ -62,11 +63,14 @@ export function OrgPicker({ stream, compact = false, social = false }: { stream:
   const tickShown = () => c.set([...new Set([...(c.all ? [] : c.ids), ...shown.map((o) => o.id)])])
 
   const value = c.loading ? 'Loading…' : c.label.charAt(0).toUpperCase() + c.label.slice(1)
-  const tipText = `Refresh news${general ? ' / Get news' : ', Get social posts'} read only the ${noun}s you tick here. Nothing is read by itself: news comes in only when you press those buttons. Your choice is kept in this browser.`
+  const buttons = `Refresh news${general ? ' / Get news' : ', Get social posts'}`
+  const tipText = filters
+    ? `Shows only the drafts from the ${noun}s you tick here, and ${buttons} read only them. Nothing is read by itself: news comes in only when you press those buttons. Your choice is kept in this browser.`
+    : `${buttons} read only the ${noun}s you tick here. Nothing is read by itself: news comes in only when you press those buttons. Your choice is kept in this browser.`
 
   return (
     <div ref={box} className={clsx('relative', !compact && 'mb-4')}>
-      <Tip tip={{ title: `Which ${noun}s to read`, description: tipText }}>
+      <Tip tip={{ title: filters ? `Which ${noun}s to show and read` : `Which ${noun}s to read`, description: tipText }}>
         <button
           type="button"
           aria-haspopup="dialog"
@@ -112,7 +116,7 @@ export function OrgPicker({ stream, compact = false, social = false }: { stream:
             <input type="radio" className="accent-[var(--c-accent)]" checked={c.all} onChange={() => c.set([])} />
             <span className="flex-1">
               <span className="font-medium">All {noun}s</span>
-              <span className="block text-xs text-muted">Read every one on the list ({c.orgs.length}).</span>
+              <span className="block text-xs text-muted">{filters ? 'Show and read' : 'Read'} every one on the list ({c.orgs.length}).</span>
             </span>
           </label>
           <div className={clsx('overflow-y-auto py-1', compact ? 'max-h-56' : 'max-h-72')} role="group" aria-label={`${noun}s`}>

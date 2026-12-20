@@ -43,7 +43,8 @@ const useRefreshStatus = (stream: NewsStream) =>
   })
 
 /** "Refresh news" for the chosen days, with the two choices. */
-export function RefreshNewsButton({ from, to, rangeText, stream = 'p24' }: { from: string; to: string; rangeText: string; stream?: NewsStream }) {
+/** onStarted: the refresh began (the page can show those days, so the new drafts appear by themselves). */
+export function RefreshNewsButton({ from, to, rangeText, stream = 'p24', onStarted }: { from: string; to: string; rangeText: string; stream?: NewsStream; onStarted?: () => void }) {
   const [open, setOpen] = useState(false)
   const running = useRefreshStatus(stream).data?.status === 'running'
   const orgs = useOrgChoice(stream)
@@ -63,12 +64,12 @@ export function RefreshNewsButton({ from, to, rangeText, stream = 'p24' }: { fro
       >
         {running ? SOURCE[stream].busy : SOURCE[stream].label}
       </Button>
-      {open && <RefreshDialog from={from} to={to} rangeText={rangeText} stream={stream} onClose={() => setOpen(false)} />}
+      {open && <RefreshDialog from={from} to={to} rangeText={rangeText} stream={stream} onStarted={onStarted} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
-function RefreshDialog({ from, to, rangeText, stream, onClose }: { from: string; to: string; rangeText: string; stream: NewsStream; onClose: () => void }) {
+function RefreshDialog({ from, to, rangeText, stream, onStarted, onClose }: { from: string; to: string; rangeText: string; stream: NewsStream; onStarted?: () => void; onClose: () => void }) {
   const qc = useQueryClient()
   const ref = useRef<HTMLDialogElement>(null)
   const [mode, setMode] = useState<RefreshMode>('new')
@@ -86,6 +87,7 @@ function RefreshDialog({ from, to, rangeText, stream, onClose }: { from: string;
     mutationFn: () => api.deskRefresh({ date_from: from, date_to: to, mode, stream, org_ids: orgs.ids, social }),
     onSuccess: (state) => {
       qc.setQueryData(['desk-refresh', stream], state)
+      onStarted?.()
       if (mode === 'full') {
         // The days were cleared on the server already: show the emptied page now.
         for (const key of ['articles', 'article-counts', 'draft-jobs', 'desk', 'desk-social']) qc.invalidateQueries({ queryKey: [key] })

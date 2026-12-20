@@ -93,6 +93,11 @@ def _from_source(word: str):
     )
 
 
+def _from_orgs(org_ids: list[str]):
+    """Drafts written from a Daily Desk item of one of these organizations (its website, web news or a post)."""
+    return exists().where(DeskItem.article_id == GeneratedArticle.id, DeskItem.org_id.in_(org_ids))
+
+
 @router.get("", response_model=dict)
 def list_articles(
     status: str | None = None,
@@ -104,6 +109,7 @@ def list_articles(
     hide: list[str] = Query([], description="Hide drafts from these outlets (e.g. eventbrite): a word in the source name or URL"),
     stream: str | None = Query(None, description="p24 (Potomac24 News Review) | general (General News Review); none = all"),
     region: str | None = Query(None, description="General news: DC | MD | VA | PA"),
+    org: list[str] = Query([], description="Only drafts from these organizations (ids from GET /api/desk/orgs, the News from picker)"),
     sort: str = Query("source", description="source: newest source article first | written: newest draft first"),
     page: int = Query(1, ge=1),
     size: int = Query(24, ge=1, le=100),
@@ -124,6 +130,9 @@ def list_articles(
         day_filters.append(GeneratedArticle.created_at < daily_desk.day_bounds(date_to)[1])
     if stream:  # the two review pages never mix: drafts made before streams existed are Potomac24 ("p24")
         day_filters.append(GeneratedArticle.stream == stream)
+    orgs = list(dict.fromkeys(o.strip() for o in org if o and o.strip()))[:200]
+    if orgs:  # "News from": drafts written from a Daily Desk item (website, web news or post) of these organizations
+        day_filters.append(_from_orgs(orgs))
     # How many drafts each hidden outlet keeps out of these days (before hiding), and the outlets in these days,
     # for the "hide another outlet" menu.
     words = list(dict.fromkeys(w.strip() for w in hide if w and w.strip()))[:20]

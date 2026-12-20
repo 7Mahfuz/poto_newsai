@@ -127,6 +127,24 @@ def test_review_pages_split_by_stream_filter_by_state_and_sort_by_source_date(ap
     assert dc["region_counts"] == {"DC": 1, "PA": 1}  # the state pills keep their counts
 
 
+def test_review_page_filters_by_the_news_from_organizations(api, db):
+    day = daily_desk.eastern_day(NOW).isoformat()
+    tedco = _draft(db, "TEDCO story", source_hours_ago=1)
+    mips = _draft(db, "MIPS story", source_hours_ago=2)
+    _draft(db, "Picked by hand", source_hours_ago=3)  # no Daily Desk item: no organization
+    for url, org, gen in (("https://t.test/1", "tedco", tedco), ("https://m.test/1", "mips", mips)):
+        d = _queued(db, url=url, title=gen.headline)
+        d.org_id, d.article_id, d.status = org, gen.id, "drafted"
+    db.commit()
+
+    base = {"date_from": day, "date_to": day, "stream": "p24"}
+    assert api.get("/api/articles", params=base).json()["total"] == 3
+    one = api.get("/api/articles", params={**base, "org": ["tedco"]}).json()
+    assert [a["headline"] for a in one["items"]] == ["TEDCO story"] and one["counts"] == {"draft": 1}
+    two = api.get("/api/articles", params={**base, "org": ["tedco", "mips"]}).json()
+    assert [a["headline"] for a in two["items"]] == ["TEDCO story", "MIPS story"]
+
+
 def test_desk_lists_each_stream_on_its_own(api, db):
     _queued(db)
     g = _queued(db, url="https://g.test/1", title="Regional story")
