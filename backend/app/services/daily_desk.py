@@ -392,12 +392,22 @@ def write_item(db: Session, item: DeskItem, cats: list[dict] | None = None, base
             db.rollback()
             raise
     else:
-        sources, skipped = store_picks(db, [_pick(item)])
+        # A site that turns the app away (a bot block, robots.txt) is read through Apify instead.
+        sources, skipped = store_picks(db, [_pick(item)], via_apify=True)
         if not sources and item.section == "events":
             ev = _event_source(db, item)
             sources = [ev] if ev else []
         posts, left_out = social_posts.attached_sources(db, item, sources)
         source_check = {"left_out": left_out, "found_on_web": None}
+        if sources and (sources[0].url or "").startswith("http"):
+            # The article's own documents (the report it links to, the program's page): read and checked like a
+            # post's links, combined into the draft (a program page only as background).
+            linked, background, rows = social_posts.story_link_pages(db, item, sources[0], source_check)
+            sources += linked
+            if rows:
+                source_check["post_links"] = rows
+            if background:
+                source_check["background"] = background
         if not sources and not any(len(p.text or "") >= social_posts.MIN_POST_TEXT for p in posts):
             db.rollback()
             reason = skipped[0].reason if skipped else "no readable text"
@@ -408,7 +418,8 @@ def write_item(db: Session, item: DeskItem, cats: list[dict] | None = None, base
         if coverage:
             sources += coverage.pop("read")
     db.commit()  # keep the stored page even if the AI fails, so a retry doesn't download it again
-    gen = generate_from_sources(db, sources, style_note=social_posts.style_note(sources, p24=(item.stream or "p24") == "p24"))
+    gen = generate_from_sources(db, sources, style_note=social_posts.style_note(
+        sources, p24=(item.stream or "p24") == "p24", background=source_check.get("background")))
     if coverage:
         # Research card: what was searched and found; their photos are offered (not chosen, rights to confirm).
         from app.services import web_check
@@ -419,8 +430,10 @@ def write_item(db: Session, item: DeskItem, cats: list[dict] | None = None, base
     if (item.stream or "p24") != "p24":  # General News Review, filtered by state
         gen.stream, gen.region = item.stream, item.region
         db.commit()
-    if source_check["left_out"] or source_check["found_on_web"] or source_check.get("on_web") or source_check.get("search"):
-        # Shown on the Review page: what the double checks left out, and a page found on the web.
+    if (source_check["left_out"] or source_check["found_on_web"] or source_check.get("on_web") or source_check.get("search")
+            or source_check.get("post_links") or source_check.get("background")):
+        # Shown on the Review page: what the double checks left out, a page found on the web, what became of each
+        # link the post shares (rewrites use "background" again).
         gen.fact_check = {**(gen.fact_check or {}), "source_check": source_check}
         db.commit()
     if cats is None:

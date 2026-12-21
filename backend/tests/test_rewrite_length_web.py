@@ -58,7 +58,7 @@ def _only_bing(monkeypatch, answers):
         monkeypatch.setitem(websearch.SEARCHERS, name, lambda q, limit, n=name: list(answers.get(n, [])))
 
 
-def _fake_store(db_, picks):
+def _fake_store(db_, picks, via_apify=False):
     src = db_.query(Source).first()
     raw = RawArticle(source_id=src.id, url=picks[0].url, title=picks[0].title or "Page", text=SAME_PAGE, status="picked")
     db_.add(raw)

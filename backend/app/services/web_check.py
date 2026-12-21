@@ -31,6 +31,7 @@ DATE_WINDOW = timedelta(days=4)  # a page further from the story's date than thi
 SAME_WORDS = 0.6  # share of the headline's words a page needs to be the same story
 MAYBE_WORDS = 0.45
 READERS = 3  # pages opened at the same time (each site still gets polite_get's delay)
+APIFY_PAGES = 8  # opened pages that refused the app but look like the same story: all read through Apify (one run)
 
 _NUM = re.compile(r"\$?\d[\d,]*(?:\.\d+)?\s*(?:million|billion|thousand|percent|[mbk]\b|%)?", re.I)
 _NAME = re.compile(r"\b(?:[A-Z][a-z]+|[A-Z]{2,})(?:[ -](?:of |for |and |the |de )?(?:[A-Z][a-z]+|[A-Z]{2,}))+\b")
@@ -131,6 +132,21 @@ def _read(url: str) -> tuple:
     return ex.title or "", ex.text, ex.published_at, None, ex.image_url
 
 
+def _apify_retry(pages: list[tuple], judge_by: str, when: datetime | None, org_name: str | None) -> list[tuple]:
+    """Pages that refused the app (bot blocks, robots.txt) but whose search result looks like the same story are
+    read through Apify instead (at most APIFY_PAGES, in one go: fetch/apify_reader.py). Apify keeps them for half
+    an hour, so storing one as a draft source afterwards doesn't pay again."""
+    from app.services.fetch import apify_reader
+
+    retry = [h for h, got in pages if got[3] and judge(h.title, h.snippet, h.published_at, judge_by, when,
+                                                       org_name)["verdict"] in ("same", "maybe")][:APIFY_PAGES]
+    if not retry or not apify_reader.configured():
+        return pages
+    read, _ = apify_reader.read([h.url for h in retry])
+    return [(h, (ex.title or "", ex.text, ex.published_at, None, ex.image_url) if (ex := read.get(h.url)) else got)
+            for h, got in pages]
+
+
 # ---- the whole check ----------------------------------------------------------------------------------------
 def check(headline: str, when: datetime | None = None, org_name: str | None = None, draft_text: str = "",
           source_texts: list[str] | None = None, own_urls: list[str] | None = None, query: str | None = None,
@@ -181,6 +197,7 @@ def check(headline: str, when: datetime | None = None, org_name: str | None = No
     to_open = [h for h in ranked if websearch.norm_url(h.url) not in own][: pages or s.web_check_pages]
     with ThreadPoolExecutor(max_workers=READERS) as pool:
         pages = list(pool.map(lambda h: (h, _read(h.url)), to_open))
+    pages = _apify_retry(pages, judge_by, when, org_name)
 
     same_texts: list[str] = []
     for h, got in pages:
@@ -319,7 +336,7 @@ def read_pages(db, pages: list[dict]) -> tuple[list, list[dict]]:
     got, failed = [], []
     for p in pages:
         found, skipped = store_picks(db, [Pick(url=p["url"], title=(p.get("title") or "").strip(),
-                                               outlet=_host(p["url"]) or "Web page", category="Business")])
+                                               outlet=_host(p["url"]) or "Web page", category="Business")], via_apify=True)
         if found:
             got.append(found[0])
         else:

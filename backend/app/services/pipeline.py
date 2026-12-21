@@ -26,7 +26,7 @@ from app.models import DeskItem, PipelineRun, RawArticle, Source, StoryCluster, 
 from app.services import daily_desk, opportunity_story, pubdate
 from app.services.cluster import cluster_new_articles, mark_ready_clusters
 from app.services.extract import content_hash, fetch_and_extract
-from app.services.fetch.http import Blocked, client, reset_breakers
+from app.services.fetch.http import Blocked, NotAllowed, client, reset_breakers
 from app.services.sources import fetch_source
 from app.services.llm.router import get_router
 from app.services.writer import generate_for_cluster
@@ -121,9 +121,61 @@ def step_fetch(db: Session, run_errors: list, force: bool = False) -> dict:
     return stats
 
 
+def _keep_text(db: Session, a: RawArticle, ex, stats: dict) -> None:
+    """Store what was read of one article (or its feed summary when the page couldn't be read)."""
+    text = ex.text if ex else None
+    if not text and a.feed_summary and len(a.feed_summary) >= MIN_SUMMARY_CHARS:
+        # Page unreachable: the feed's own summary still corroborates the story as a
+        # supporting source (clusters need one full-text article before writing).
+        text = a.feed_summary
+        stats["summary_only"] += 1
+    if not text:
+        a.status = "failed"
+        stats["failed"] += 1
+        db.commit()
+        return
+    h = content_hash(text)
+    if db.scalar(select(RawArticle.id).where(RawArticle.content_hash == h, RawArticle.id != a.id).limit(1)):
+        a.status = "duplicate"
+        stats["duplicates"] += 1
+    else:
+        a.status = "extracted"
+        stats["extracted"] += 1
+    a.text, a.content_hash = text, h
+    if ex:
+        a.author = a.author or (ex.author and ex.author[:290])
+        a.published_at = pubdate.better(a.published_at, ex.published_at)
+        a.image_url = a.image_url or ex.image_url
+        a.links = ex.links or None
+    else:  # feed summary only: it may still print the date
+        a.published_at = pubdate.better(a.published_at, pubdate.from_text(text))
+    a.source.articles_count = (a.source.articles_count or 0) + 1
+    db.commit()
+
+
+def _through_apify(db: Session, refused: list[RawArticle], stats: dict, run_errors: list) -> None:
+    """Article pages the sites refused to the app, read through Apify in one run (owner, 2026-12-22: read every
+    blocked page): at most APIFY_READER_PIPELINE_PAGES a run, the rest keep their feed summary."""
+    from app.services.fetch import apify_reader
+
+    cap = max(0, get_settings().apify_reader_pipeline_pages)
+    batch = refused[:cap] if apify_reader.configured() else []
+    read, error = apify_reader.read([a.url for a in batch], per_run=max(1, cap)) if batch else ({}, None)
+    stats["via_apify"] = len(read)
+    for a in refused:
+        _keep_text(db, a, read.get(a.url), stats)
+    missed = len(refused) - len(read)
+    if missed:
+        hosts = sorted({urlparse(a.url).netloc for a in refused if a.url not in read})
+        why = error or ("over this run's limit (APIFY_READER_PIPELINE_PAGES)" if batch else "reading through Apify is off")
+        run_errors.append({"step": "extract", "url": ", ".join(hosts)[:300],
+                           "error": f"{missed} blocked page(s) not read through Apify: {why}"[:300]})
+
+
 def step_extract(db: Session, run_errors: list) -> dict:
-    stats = {"extracted": 0, "summary_only": 0, "failed": 0, "duplicates": 0}
-    blocked_hosts: dict[str, int] = {}
+    stats = {"extracted": 0, "summary_only": 0, "failed": 0, "duplicates": 0, "via_apify": 0}
+    timed_out: dict[str, int] = {}
+    refused: list[RawArticle] = []
     pending = list(
         db.scalars(
             select(RawArticle).where(RawArticle.status == "new").order_by(RawArticle.fetched_at.desc()).limit(MAX_EXTRACT_PER_RUN)
@@ -133,43 +185,23 @@ def step_extract(db: Session, run_errors: list) -> dict:
         for a in pending:
             try:
                 ex = fetch_and_extract(a.url, http)
-            except (Blocked, httpx.TimeoutException):
+            except NotAllowed:
+                ex = None
+            except Blocked:
+                refused.append(a)  # read through Apify below, all in one run
+                continue
+            except httpx.TimeoutException:
                 ex = None
                 host = urlparse(a.url).netloc
-                blocked_hosts[host] = blocked_hosts.get(host, 0) + 1
+                timed_out[host] = timed_out.get(host, 0) + 1
             except Exception as e:  # noqa: BLE001
                 ex = None
                 run_errors.append({"step": "extract", "url": a.url, "error": f"{type(e).__name__}: {e}"[:300]})
-            text = ex.text if ex else None
-            if not text and a.feed_summary and len(a.feed_summary) >= MIN_SUMMARY_CHARS:
-                # Page unreachable: the feed's own summary still corroborates the story as a
-                # supporting source (clusters need one full-text article before writing).
-                text = a.feed_summary
-                stats["summary_only"] += 1
-            if not text:
-                a.status = "failed"
-                stats["failed"] += 1
-                db.commit()
-                continue
-            h = content_hash(text)
-            if db.scalar(select(RawArticle.id).where(RawArticle.content_hash == h, RawArticle.id != a.id).limit(1)):
-                a.status = "duplicate"
-                stats["duplicates"] += 1
-            else:
-                a.status = "extracted"
-                stats["extracted"] += 1
-            a.text, a.content_hash = text, h
-            if ex:
-                a.author = a.author or (ex.author and ex.author[:290])
-                a.published_at = pubdate.better(a.published_at, ex.published_at)
-                a.image_url = a.image_url or ex.image_url
-                a.links = ex.links or None
-            else:  # feed summary only: it may still print the date
-                a.published_at = pubdate.better(a.published_at, pubdate.from_text(text))
-            a.source.articles_count = (a.source.articles_count or 0) + 1
-            db.commit()
-    for host, n in blocked_hosts.items():
-        run_errors.append({"step": "extract", "url": host, "error": f"{n} page(s) unreachable or blocked; used feed summaries where available"})
+            _keep_text(db, a, ex, stats)
+    if refused:
+        _through_apify(db, refused, stats, run_errors)
+    for host, n in timed_out.items():
+        run_errors.append({"step": "extract", "url": host, "error": f"{n} page(s) took too long to answer; used feed summaries where available"})
     return stats
 
 

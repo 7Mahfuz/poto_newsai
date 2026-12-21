@@ -28,6 +28,8 @@ from app.services.prompts_store import get_active
 log = logging.getLogger(__name__)
 MAX_SOURCES = 5
 MAX_SOURCE_CHARS = 9000
+# A PDF report (an impact study): its summary, findings and background run longer than an article's.
+MAX_DOCUMENT_CHARS = 24000
 # An editor hand-picking articles ("build an article from these") may choose more than the automatic five.
 MAX_COMPOSE_SOURCES = 8
 
@@ -73,14 +75,30 @@ PUBLISHED_AT_ASK = (
 )
 
 
+# Added to the fact-sheet request for a PDF report: its findings are the story, so all of them are wanted.
+DOCUMENT_ASK = (
+    "\n\nALSO: this source is a multi-page REPORT or document, not a news article. Extract its key findings in "
+    "full, up to 30 facts: every headline figure (money, numbers of companies or people, jobs, economic impact, tax "
+    "revenue, ratings) with exactly what it measures, the period it covers, who produced, published and funded it, "
+    "what the program does and whom it serves, named example organizations, and background on the organization or "
+    "program (when and how it started, who runs it). Skip methods, footnotes and tables of contents."
+)
+
+
 def extract_facts(db: Session, article: RawArticle) -> dict:
     if article.facts:
         return article.facts
+    from app.services.extract import is_document
+
     prompt = get_active(db, "facts")
+    document = is_document(article.text)
+    limit = MAX_DOCUMENT_CHARS if document else MAX_SOURCE_CHARS
     user = (
         f"OUTLET: {article.source.name}\nTITLE: {article.title}\n"
-        f"PUBLISHED: {article.published_at or 'unknown'}\n\nARTICLE TEXT:\n{(article.text or '')[:MAX_SOURCE_CHARS]}"
+        f"PUBLISHED: {article.published_at or 'unknown'}\n\nARTICLE TEXT:\n{(article.text or '')[:limit]}"
     )
+    if document:
+        user += DOCUMENT_ASK
     ask_date = not pubdate.has_time(article.published_at)
     if ask_date:
         user += PUBLISHED_AT_ASK
@@ -205,11 +223,22 @@ def write_article(
     return _clean_article(data, {a.id for a in sources}), model, prompt.version
 
 
+# Added to every originality rewrite: fresh wording must not blur who and what the story is about.
+REWRITE_KEEP = (
+    "KEEP: every name (organizations, programs, people, places), number and date exactly as the draft has them, and "
+    "keep the organization and the subject named in the headline and the first sentence. Use plain news wording "
+    "(\"more than\", not \"north of\" or \"upward of\"). Add nothing the draft does not say."
+)
+
+
 def rewrite_article(
-    db: Session, article: dict, sources: list[RawArticle], originality_detail: dict | None = None
+    db: Session, article: dict, sources: list[RawArticle], originality_detail: dict | None = None,
+    style_note: str | None = None,
 ) -> tuple[dict, str]:
     prompt = get_active(db, "rewrite")
-    user = json.dumps(article, ensure_ascii=False)
+    user = json.dumps(article, ensure_ascii=False) + "\n\n" + REWRITE_KEEP
+    if style_note:  # the story's own instructions (a report story, never naming LinkedIn, ...) hold for the rewrite too
+        user += f"\n\nEDITOR NOTE: {style_note}"
     # Tell the model exactly which phrases were copied, so it fixes those instead of rewriting blindly.
     per_source = (originality_detail or {}).get("per_source") or {}
     runs = [r for v in per_source.values() for r in v.get("copied_runs") or []]
@@ -376,7 +405,7 @@ def generate_from_sources(
     if 1 - score > s.originality_max_overlap:
         log.info("%s too close to a source (%.2f overlap), rewriting", label, 1 - score)
         try:
-            article, rmodel = rewrite_article(db, article, sources, detail)
+            article, rmodel = rewrite_article(db, article, sources, detail, style_note=style_note)
         except LLMError as e:
             # Keep the draft (it will be flagged) rather than failing the whole story: the editor can
             # still rewrite it from the Review screen.

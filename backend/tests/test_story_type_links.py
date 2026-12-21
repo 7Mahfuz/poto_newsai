@@ -113,7 +113,7 @@ def test_find_links_reads_the_source_pages_again(api, db, monkeypatch):
     from app.services import extract
 
     gen = _draft(db)
-    monkeypatch.setattr(extract, "fetch_and_extract", lambda url, http: extract.extract_html(PAGE, url))
+    monkeypatch.setattr(extract, "fetch_and_extract", lambda url, http, apify=False: extract.extract_html(PAGE, url))
     r = api.post(f"/api/articles/{gen.id}/links")
     assert r.status_code == 200, r.text
     assert any(x["kind"] == "apply" for x in r.json()["sources"][0]["links"])

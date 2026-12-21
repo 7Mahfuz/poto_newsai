@@ -67,7 +67,10 @@ def fetch_source(
     last_modified: str | None = None,
     http: httpx.Client | None = None,
     known_urls: KnownUrls | None = None,
+    apify: bool = True,
 ) -> FetchResult:
+    """apify (default on, owner 2026-12-22): a listing or events page that refuses the app is read through Apify
+    (about a minute). Feeds, sitemaps and wp-json can't be: on a site that refuses the app its own page is the list."""
     own = http is None
     http = http or client()
     try:
@@ -109,22 +112,28 @@ def fetch_source(
             # Upcoming events from the page's schema.org JSON-LD, limited to Potomac24's region by default.
             raw = (selectors or {}).get("regions")
             regions = {r.strip().upper() for r in raw.split(",") if r.strip()} if raw else events.DEFAULT_REGIONS
-            return FetchResult(events.from_event_page(url, http, limit, regions), "events", url)
+            return FetchResult(events.from_event_page(url, http, limit, regions, apify=apify), "events", url)
 
         # type == "website"
         selector = (selectors or {}).get("link")
         if selector:
-            return FetchResult(website.from_listing_page(url, http, limit, selector), "selector")
+            return FetchResult(website.from_listing_page(url, http, limit, selector, apify=apify), "selector")
         hints: dict = {}
-        resolved = feed_url or website.discover_feed(url, http, hints)
-        if resolved:
-            title, items, r = _read_feed(http, resolved, limit, etag, last_modified, known_urls)
-            if r.status_code == 304:
-                return FetchResult([], "not-modified", resolved, etag=etag, last_modified=last_modified)
-            if items:
-                return FetchResult(
-                    items, "discovered-rss", resolved, title, r.headers.get("etag"), r.headers.get("last-modified")
-                )
+        try:
+            resolved = feed_url or website.discover_feed(url, http, hints)
+            if resolved:
+                title, items, r = _read_feed(http, resolved, limit, etag, last_modified, known_urls)
+                if r.status_code == 304:
+                    return FetchResult([], "not-modified", resolved, etag=etag, last_modified=last_modified)
+                if items:
+                    return FetchResult(
+                        items, "discovered-rss", resolved, title, r.headers.get("etag"), r.headers.get("last-modified")
+                    )
+        except Blocked:
+            if not apify:
+                raise
+            # The site refuses the app: its feeds and sitemaps can't be read through Apify, its page can.
+            return FetchResult(website.from_listing_page(url, http, limit, apify=True), "heuristic")
         items = website.from_news_sitemap(url, http, limit)
         if items:
             return FetchResult(items, "sitemap")
@@ -135,7 +144,7 @@ def fetch_source(
                     return FetchResult(wp.items, "wordpress", wp.endpoint, etag=wp.etag, last_modified=wp.last_modified)
             except (httpx.HTTPError, Blocked, ValueError):
                 pass
-        return FetchResult(website.from_listing_page(url, http, limit), "heuristic")
+        return FetchResult(website.from_listing_page(url, http, limit, apify=apify), "heuristic")
     finally:
         if own:
             http.close()

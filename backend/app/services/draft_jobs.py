@@ -112,7 +112,7 @@ def run(job_id: int) -> None:
                 )
                 for i in req["items"]
             ]
-            sources, skipped = store_picks(db, picks)
+            sources, skipped = store_picks(db, picks, via_apify=True)  # blocked sites: through Apify
             skipped_rows = [{"url": s.url, "title": s.title, "reason": s.reason} for s in skipped]
             if not sources:
                 db.rollback()  # drop any holder source store_picks created

@@ -234,6 +234,20 @@ class Settings(BaseSettings):
     apify_google_enabled: bool = True
     apify_google_actor: str = "apify~google-search-scraper"
     apify_google_country: str = "us"
+    # Pages and files (PDF reports) that refuse the app (a bot block like tedcomd.com's Cloudflare, or robots.txt) are
+    # read through Apify's Website Content Crawler instead (owner's choice, 2026-12-21): plain downloads first (about a
+    # minute, $0.004 for all of a post's blocked links), then a real browser from residential addresses for what is
+    # still missing (about $0.015 a page). Every page the app reads falls back to it (owner, 2026-12-22: "we need read
+    # all blocked pages"): story pages and their links, same-story search results, pages added to a draft, the
+    # organizations' news and events listing pages the scans read, and the hourly run's article pages. Not feeds,
+    # sitemaps or JSON: the crawler only returns web pages and documents. false = such pages are skipped.
+    apify_reader_enabled: bool = True
+    apify_reader_actor: str = "apify~website-content-crawler"
+    apify_reader_proxy: str = "RESIDENTIAL"  # proxy group of the browser step; empty = Apify's ordinary addresses
+    # Pages sent to Apify in any hour, all features together (0 = no limit): 40 pages cost at most about $0.60.
+    apify_reader_pages_per_hour: int = 40
+    # Of those, the blocked article pages one hourly run reads (the rest keep their feed summary).
+    apify_reader_pipeline_pages: int = 10
     # General News (regional news websites in DC, MD, VA, PA).
     # general_auto off (owner's choice 2026-12-12): nothing is read or written by the hourly run; editors press
     # "Get news" on General News Review (or Write draft on the General Daily Desk). On: the hourly run reads the

@@ -219,6 +219,11 @@ export interface FactCheck {
     on_web?: { url: string; title: string; readable: boolean }[]
     /** What was searched for the post's story when the draft was written, and what became of each result. */
     search?: PostSearch
+    /** What became of each link the post or website article shares (its report, its program page): short is the lnkd.in link it came
+     *  from; document: a PDF report; outcome used / background / other_story / unreadable / not_used. */
+    post_links?: { url: string; short?: string | null; title: string; document?: boolean; outcome: string; why: string }[]
+    /** Linked pages about the organization or program in general: the story uses them for background only. */
+    background?: string[]
   }
   /** Find this story on the web (no AI): backend app/services/web_check.py. */
   web_check?: WebCheck

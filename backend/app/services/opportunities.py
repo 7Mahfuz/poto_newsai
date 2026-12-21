@@ -181,10 +181,11 @@ def read_page(url: str, http: httpx.Client | None = None) -> Page:
     http = http or client()
     try:
         try:
-            r = polite_get(http, url)
+            r = polite_get(http, url, apify=True)  # a site that refuses the app: through Apify (about a minute)
         except Blocked as e:
             raise PageUnreadable(
-                "This site doesn't let NewsAI read it automatically. Fill in the details by hand; the link is kept."
+                "This site doesn't let NewsAI read it automatically, and reading it through Apify didn't work either. "
+                "Fill in the details by hand; the link is kept."
             ) from e
         except httpx.TimeoutException as e:
             raise PageUnreadable("The site took too long to answer. Try again later, or fill in the details by hand.") from e

@@ -374,7 +374,7 @@ def read_article(body: ReadIn):
     url = str(body.url)
     try:
         with client() as http:
-            doc = fetch_and_extract(url, http)
+            doc = fetch_and_extract(url, http, apify=True)  # a site that refuses the app: through Apify
     except Exception as e:  # noqa: BLE001
         return ReadOut(ok=False, url=url, error=f"Couldn't open the page: {type(e).__name__}: {e}"[:400])
     if doc is None:

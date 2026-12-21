@@ -277,7 +277,7 @@ def test_a_page_found_on_the_web_is_added_to_the_drafts_sources(api, db, monkeyp
 
     a = _draft(db)
 
-    def fake_store(db_, picks):
+    def fake_store(db_, picks, via_apify=False):
         if "blocked" in picks[0].url:
             return [], [type("Skip", (), {"reason": "the site asks programs not to read this page"})()]
         src = db_.query(Source).first()

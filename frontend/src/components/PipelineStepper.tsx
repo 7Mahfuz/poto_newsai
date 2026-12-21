@@ -16,7 +16,7 @@ const GENERAL_STEPS = [
 
 const FREE_STEPS = [
   { key: 'fetch', label: 'Pull wires', stat: (s: Stats) => s.fetch?.new_articles, unit: 'new items', detail: (s: Stats) => s.fetch && `${s.fetch.sources_checked} sources checked` },
-  { key: 'extract', label: 'Read articles', stat: (s: Stats) => s.extract?.extracted, unit: 'full texts', detail: (s: Stats) => s.extract && `${s.extract.summary_only ?? 0} summary-only · ${s.extract.failed} skipped` },
+  { key: 'extract', label: 'Read articles', stat: (s: Stats) => s.extract?.extracted, unit: 'full texts', detail: (s: Stats) => s.extract && `${s.extract.via_apify ? `${s.extract.via_apify} blocked pages read via Apify · ` : ''}${s.extract.summary_only ?? 0} summary-only · ${s.extract.failed} skipped` },
   { key: 'cluster', label: 'Match stories', stat: (s: Stats) => s.cluster?.new_clusters, unit: 'new stories', detail: (s: Stats) => s.cluster && `${s.cluster.clustered} articles · ${s.cluster.embeddings} embeddings` },
   { key: 'generate', label: 'Write drafts', stat: (s: Stats) => s.generate?.generated, unit: 'drafts', detail: (s: Stats) => s.generate && `${s.generate.ready_clusters} ready · ${s.generate.failed} failed` },
 ] as const

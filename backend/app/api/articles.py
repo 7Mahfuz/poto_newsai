@@ -367,6 +367,8 @@ def regenerate_article(article_id: int, body: RegenerateIn, request: Request, db
             raise HTTPException(409, "This draft has no headline or sources to search the web for.")
         web = _add_web_pages(db, a)
         a = _get(db, article_id)
+    if a.cluster_id is None and social_posts.read_links_for_draft(db, a):
+        a = _get(db, article_id)  # a report or program page the post or article links to joined the sources
     kept = {k: v for k, v in (a.fact_check or {}).items() if k in KEPT_CHECKS and v}
     cluster = db.get(StoryCluster, a.cluster_id) if a.cluster_id else None
     tone = body.tone if not (body.min_words or body.max_words) or body.tone not in ("brief", "detailed") else "neutral"
@@ -408,7 +410,8 @@ def regenerate_article(article_id: int, body: RegenerateIn, request: Request, db
                 # A Potomac24 Daily Desk draft: combine a post with its pages again, and never name LinkedIn,
                 # websites or outlets in the story (the sources are for the editors).
                 desk = db.scalar(select(DeskItem).where(DeskItem.article_id == a.id).limit(1))
-                desk_note = social_posts.style_note(sources, p24=desk.stream == "p24") if desk else None
+                background = ((a.fact_check or {}).get("source_check") or {}).get("background")
+                desk_note = social_posts.style_note(sources, p24=desk.stream == "p24", background=background) if desk else None
                 note = " ".join(n for n in (desk_note, note) if n) or None
             note = " ".join(n for n in (note, length) if n) or None  # the editor's length is said last: it wins
             generate_from_sources(db, sources, style_note=note, existing=a, **extra)
@@ -553,7 +556,9 @@ def add_source(article_id: int, body: AddSourceIn, db: Session = Depends(get_db)
     if any(s.url == url for s in a.sources):
         raise HTTPException(409, "That page is already one of this draft's sources.")
     host = (urlparse(url).hostname or "").removeprefix("www.")
-    found, skipped = store_picks(db, [Pick(url=url, title=(body.title or "").strip(), outlet=host or "Web page", category="Business")])
+    # A site that turns the app away is read through Apify (about a minute; fetch/apify_reader.py).
+    found, skipped = store_picks(db, [Pick(url=url, title=(body.title or "").strip(), outlet=host or "Web page", category="Business")],
+                                 via_apify=True)
     if not found:
         why = skipped[0].reason if skipped else "no article text on the page"
         db.rollback()

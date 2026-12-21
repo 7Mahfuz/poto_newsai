@@ -861,3 +861,66 @@ pages, judge_by)`, `api/articles.regenerate_article` / `_add_web_pages`, `writer
 Code: `daily_desk._coverage` / `write_item`, `web_check.coverage` / `fuller_headline` / `same_pages` / `read_pages`,
 `social_posts.style_note`, `config.desk_coverage_search`; `tests/test_daily_desk.py` (3 new). Frontend:
 `ResearchCard.tsx`, `types.ts`.
+
+## 47. Every story's links become the story: short links opened, PDF reports read, blocked sites read through Apify (2026-12-21/22) 👀
+Client example: TEDCO's LinkedIn post about its DefTech impact report (draft 519) had only two lines of facts and two
+LinkedIn short links. The client's article came from what those links lead to: the 32-page PDF report (every figure,
+the companies, the background) and the DefTech program page. The app couldn't follow either before. Owner: the same
+mechanism for LinkedIn, Facebook and website / news-site stories.
+- **LinkedIn short links (lnkd.in) are opened** to find the real page (owner's choice: LinkedIn's robots.txt asks
+  programs not to). **Facebook's redirect links** (l.facebook.com/l.php?u=...) are unwrapped. The real addresses are
+  kept with the post, so a rewrite doesn't open them again; the "How to get involved" box shows the real links.
+- **Linked PDFs are read** everywhere a page is read (reports, studies, guides). A report's fact sheet reads up to
+  ~24,000 characters (an article: 9,000) and asks for every finding: figures, period, who made and funded it, named
+  examples, background.
+- **Every page that turns the app away is read through Apify** (owner 2026-12-22: "we need read all blocked pages";
+  tedcomd.com's Cloudflare refuses the app for its pages and PDFs). Website Content Crawler, at most two runs for all
+  the blocked pages of a step: plain downloads (~1 min, ~$0.004) then a browser from residential addresses for what
+  is still refused (~$0.015 a page). Used for: a post's links; a **website story's own page** and its linked
+  documents; every **same-story page from the web search** that blocks the app (post search and the website coverage
+  search / web check, only results that look like the same story); **Add to draft**; drafts composed from
+  hand-picked articles; the **organizations' news and events listing pages** the scans and the hourly run read (a
+  site that refuses the app is listed from its own page: its feeds and sitemaps can't come through Apify); opening an
+  article from a scan, opportunity pages, re-reading a draft's sources for links; and the **hourly run's article
+  pages** (blocked ones read together in one run after the others).
+  - Blocked pages asked for within 3 seconds of each other share one run (a scan reads 6 feeds at once), and only one
+    Apify run goes at a time (the free plan's memory). A page read is kept for half an hour (never paid twice); a page
+    Apify couldn't read either isn't tried again for half an hour.
+  - Limits: `APIFY_READER_PAGES_PER_HOUR` (40, all features; at most about $0.60 an hour) and
+    `APIFY_READER_PIPELINE_PAGES` (10 blocked articles per hourly run; the rest keep their feed summary, as before).
+    `APIFY_READER_ENABLED=false` turns it all off. Never for private addresses.
+  - Not through Apify: RSS/Atom feeds, sitemaps, wp-json, calendars (.ics), search pages and logos. The crawler only
+    returns web pages and documents (tested: it returns nothing for an XML sitemap).
+  - Local test: TEDCO's /news, /press-releases and /events (all refuse the app) scanned together: one Apify run,
+    59 seconds; the news and press release lists came back (10 items each, the DefTech release among them). Its
+    events page lists no machine-readable events (no schema.org Event), so it gives none, through Apify or not.
+- **Links a story shares are followed and checked by an AI reader**: every link in a post (up to 3); in a website
+  article only its own documents (PDF links, and links whose words say report / study / learn more / fact sheet /
+  ...; not sign-up links, people or companies). The news itself / the report → the story; the organization's or
+  program's own page ("Learn more about DefTech") → **background only** (the closing paragraph); about something
+  else → left out, with why.
+- **Report stories:** the writer is told to build the story on the report's findings, name the organization and
+  program in the headline and first sentence, keep every figure exactly (no rounding), not invent a release date
+  or a city dateline, and credit conclusions to the report. The automatic "too close to the source" rewrite (every
+  draft) now gets the story's instructions too and keeps names, numbers and dates exactly (it used to blur
+  "TEDCO's DefTech" into "a Maryland initiative").
+- **Rewrite** of a Daily Desk draft (post or website story) first reads the links it hasn't read yet (older drafts
+  like 519 get their report this way), once per link.
+- Review page, Source check: **Links the post or article shares**, each with what became of it (combined /
+  background only / different story / couldn't be read).
+- Local tests (scratch SQLite, real lnkd.in, Apify, Google and AI):
+  - the LinkedIn post: written from the report, the program page (background) and the post, 421-481 words, fact check
+    pass, with the client article's figures; Apify about $0.02; 2-4 minutes;
+  - TEDCO's press release (blocked, read through Apify): written from it, the PDF it links to and 3 same-story pages
+    from other sites, 434 words, fact check pass, with the press release's quotes; about 8 minutes (Apify runs and
+    the free AI's rate limits).
+
+Code: `social_posts.resolve_short` / `expand_links` / `unwrap` / `_read_links` / `post_link_pages` /
+`linked_documents` / `story_link_pages` / `check_linked` / `ai_linked_role` / `read_links_for_draft` / `REPORT_NOTE` /
+`background_note` / `APIFY_SEARCH_PAGES`, `daily_desk.write_item`, `web_check._apify_retry` / `read_pages`,
+`extract.extract_pdf` / `extract_response`, `picked.store_picks(via_apify=)`, `fetch/apify_reader.py` (new),
+`writer.DOCUMENT_ASK` / `REWRITE_KEEP`, `api/articles` (regenerate, add_source), `draft_jobs`, `config.apify_reader_*`;
+`fetch/http.polite_get(apify=)` / `NotAllowed`, `extract.fetch_and_extract(apify=)`, `website.from_listing_page` /
+`events.from_event_page` / `sources.fetch_source(apify=)`, `pipeline.step_extract` / `_through_apify`;
+`tests/test_post_links.py` (18 new), `tests/test_blocked_pages.py` (10 new). Frontend: `Review.tsx` (PostLinks),
+`types.ts`, `PipelineStepper.tsx` (pages read via Apify).

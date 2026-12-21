@@ -81,7 +81,7 @@ def test_scan_endpoint_marks_added_feeds(api, db, monkeypatch):
 def test_read_reports_pages_without_article_text(api, monkeypatch):
     import app.api.sources as sources_api
 
-    monkeypatch.setattr(sources_api, "fetch_and_extract", lambda url, http: None)
+    monkeypatch.setattr(sources_api, "fetch_and_extract", lambda url, http, apify=False: None)
     r = api.post("/api/sources/read", json={"url": "https://a.test/page"})
     assert r.status_code == 200
     assert r.json()["ok"] is False and "readable" in r.json()["error"]

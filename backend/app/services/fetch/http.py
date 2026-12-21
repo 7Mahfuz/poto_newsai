@@ -29,6 +29,10 @@ class Blocked(Exception):
     """robots.txt disallows this URL, the site refuses automated requests, or the URL is not allowed."""
 
 
+class NotAllowed(Blocked):
+    """Not an http(s) address, or one on a private network: never read, not even through Apify."""
+
+
 BOT_BLOCK_HINT = (
     "The site did not respond to automated requests (it likely blocks bots). "
     "Add the site's official RSS feed URL instead."
@@ -49,7 +53,7 @@ def check_url_allowed(url: str) -> None:
     addresses. Feeds are third-party content: without this, a malicious feed item could make the
     server fetch e.g. http://169.254.169.254/ (cloud metadata) or internal services."""
     if not is_public_http_url(url):
-        raise Blocked(f"Only http(s) URLs can be fetched: {url[:200]}")
+        raise NotAllowed(f"Only http(s) URLs can be fetched: {url[:200]}")
     if _settings.allow_private_fetch:
         return
     host = urlparse(url).hostname or ""
@@ -60,7 +64,7 @@ def check_url_allowed(url: str) -> None:
     for info in infos:
         ip = ipaddress.ip_address(info[4][0].split("%")[0])
         if not ip.is_global or ip.is_multicast:
-            raise Blocked(f"{host} resolves to a private or reserved address; refusing to fetch it")
+            raise NotAllowed(f"{host} resolves to a private or reserved address; refusing to fetch it")
 
 
 def _guard_request(request: httpx.Request) -> None:
@@ -131,7 +135,34 @@ def reset_breakers() -> None:
         _timeouts.clear()
 
 
-def polite_get(http: httpx.Client, url: str, headers: dict | None = None) -> httpx.Response:
+def polite_get(http: httpx.Client, url: str, headers: dict | None = None, apify: bool = False) -> httpx.Response:
+    """GET with robots.txt, pacing and the private-network guard. apify=True: a page or file the site refuses to the
+    app (bot block, robots.txt) is read through Apify instead (fetch/apify_reader.py, about a minute) and returned as
+    if the app had downloaded it. Only for web pages and documents: feeds, sitemaps and JSON can't be read that way."""
+    try:
+        return _direct_get(http, url, headers)
+    except NotAllowed:
+        raise
+    except Blocked as e:
+        if not apify:
+            raise
+        from app.services.fetch import apify_reader
+
+        if not apify_reader.configured():
+            raise
+        raw = apify_reader.fetch_page(url)
+        if raw is None:
+            raise Blocked(f"{e} Reading it through Apify didn't work either.") from e
+        content, ctype = raw
+        return httpx.Response(200, content=content, headers={"content-type": ctype}, request=httpx.Request("GET", url))
+
+
+def _is_challenge(r: httpx.Response) -> bool:
+    """Cloudflare's "checking your browser" answer (sometimes HTTP 503, not 403)."""
+    return r.status_code == 503 and r.headers.get("cf-mitigated", "").lower() == "challenge"
+
+
+def _direct_get(http: httpx.Client, url: str, headers: dict | None = None) -> httpx.Response:
     check_url_allowed(url)
     host = urlparse(url).netloc
     with _lock:
@@ -146,7 +177,7 @@ def polite_get(http: httpx.Client, url: str, headers: dict | None = None) -> htt
     except httpx.TimeoutException:
         _bump_timeouts(host)
         raise
-    if r.status_code in REFUSED:
+    if r.status_code in REFUSED or _is_challenge(r):
         _bump_timeouts(host)
         raise Blocked(f"{host} refused the request (HTTP {r.status_code}). {BOT_BLOCK_HINT}")
     with _lock:

@@ -75,7 +75,7 @@ def fake(monkeypatch):
 def stored_page(monkeypatch):
     """store_picks reads the page: here it always finds article text."""
 
-    def store(db, picks):
+    def store(db, picks, via_apify=False):
         out = []
         for p in picks:
             src = db.query(Source).filter_by(name=p.outlet).first() or Source(name=p.outlet, url=f"internal://picked/{p.outlet}", type="manual", active=False)
@@ -211,7 +211,7 @@ def test_a_dated_event_stays_an_event_and_gets_the_events_category(db, fake, sto
 
 
 def test_an_event_page_without_article_text_is_written_from_its_listing(db, fake, monkeypatch):
-    monkeypatch.setattr(daily_desk, "store_picks", lambda db, picks: ([], []))
+    monkeypatch.setattr(daily_desk, "store_picks", lambda db, picks, via_apify=False: ([], []))
     monkeypatch.setattr(image_edit, "available", lambda: False)
     item = _queued(
         db, url="https://a.test/events/demo", title="Spring Demo Day", section="events", event_start=NOW + timedelta(days=3),
@@ -227,7 +227,7 @@ def test_an_event_page_without_article_text_is_written_from_its_listing(db, fake
 def test_a_news_page_without_text_is_skipped_with_the_reason(db, fake, monkeypatch):
     from app.services.picked import Skipped
 
-    monkeypatch.setattr(daily_desk, "store_picks", lambda db, picks: ([], [Skipped(picks[0].url, "t", "paywall")]))
+    monkeypatch.setattr(daily_desk, "store_picks", lambda db, picks, via_apify=False: ([], [Skipped(picks[0].url, "t", "paywall")]))
     item = _queued(db)
     stats = daily_desk.step_write(db, [], limit=5)
     db.refresh(item)
@@ -477,7 +477,7 @@ def _coverage_on(monkeypatch, pages, readable=("https://news.test/same",)):
         return {"pages": [dict(p) for p in pages], "same": sum(p["verdict"] == "same" for p in pages), "providers": ["apify_google", "bing_news"],
                 "errors": {}, "query": headline, "checked_at": NOW.isoformat()}
 
-    def store(db_, picks):
+    def store(db_, picks, via_apify=False):
         if picks[0].url not in readable:
             return [], [type("Skip", (), {"reason": "the site asks programs not to read this page"})()]
         src = db_.query(Source).first()

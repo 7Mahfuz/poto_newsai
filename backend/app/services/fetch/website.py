@@ -141,8 +141,11 @@ def from_sitemap_url(url: str, http: httpx.Client, limit: int, path_filter: str 
     return items
 
 
-def from_listing_page(url: str, http: httpx.Client, limit: int, selector: str | None = None) -> list[FeedItem]:
-    r = polite_get(http, url)
+def from_listing_page(
+    url: str, http: httpx.Client, limit: int, selector: str | None = None, apify: bool = False
+) -> list[FeedItem]:
+    """Article links on a news listing page. apify=True: a site that refuses the app is read through Apify."""
+    r = polite_get(http, url, apify=apify)
     soup = BeautifulSoup(r.text, "lxml")
     host = urlparse(str(r.url)).netloc
     anchors = soup.select(selector) if selector else soup.find_all("a", href=True)

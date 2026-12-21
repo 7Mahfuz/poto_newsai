@@ -1490,12 +1490,46 @@ function Checks({
   )
 }
 
+const POST_LINK_OUTCOME: Record<string, string> = {
+  used: 'Combined into the draft',
+  background: 'Used for background only',
+  other_story: 'Left out: a different story',
+  unreadable: "Couldn't be read: open it yourself",
+  not_used: 'Not used: enough pages already',
+}
+
+/** Each link the post or article shares (its report, its program page; LinkedIn short links opened to the real page)
+ *  and what the draft did with it. */
+function PostLinks({ links }: { links: NonNullable<NonNullable<FactCheck['source_check']>['post_links']> }) {
+  return (
+    <div className="mt-2">
+      <p className="text-muted">Links the post or article shares</p>
+      <ul className="mt-1.5 space-y-1.5">
+        {links.map((l) => {
+          const ok = l.outcome === 'used' || l.outcome === 'background'
+          return (
+            <li key={l.url}>
+              <a href={l.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                {l.title || l.url}
+              </a>
+              {l.document && <span className="ml-1 text-muted">(PDF report)</span>}
+              <span className={clsx('ml-1', ok ? 'text-muted' : 'text-danger')}>· {POST_LINK_OUTCOME[l.outcome] ?? l.outcome}</span>
+              {!ok && l.why && <p className="text-faint">{l.why}</p>}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
 /** What the same-story double checks did with this draft's sources: a page found on the web for a post with no
  *  readable link, and pages or posts kept out because they told a different story. */
 function SourceCheck({ check }: { check: NonNullable<FactCheck['source_check']> }) {
   return (
     <div className="border-t border-line-soft pt-4 text-xs">
       <p className="text-sm text-ink">Source check</p>
+      {check.post_links && check.post_links.length > 0 && <PostLinks links={check.post_links} />}
       {check.search ? null : check.on_web && check.on_web.length > 0 ? (
         <div className="mt-2">
           <p className="text-muted">

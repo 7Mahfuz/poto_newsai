@@ -123,7 +123,7 @@ def read_links(db: Session, a: GeneratedArticle) -> dict:
             if not readable(s):
                 continue
             try:
-                doc = fetch_and_extract(s.url, http)
+                doc = fetch_and_extract(s.url, http, apify=True)
             except Exception as e:  # noqa: BLE001 - reported as a count; the other pages still get read
                 log.info("Links: couldn't read %s (%s)", s.url, e)
                 stats["failed"] += 1

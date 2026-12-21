@@ -21,6 +21,11 @@ LONG = (
 )
 
 
+class Draft:
+    """Stands in for the written draft (generate_from_sources is faked)."""
+    fact_check: dict | None = None
+
+
 def li_post(n, text, when, slug="tedcomd"):
     return {
         "type": "post", "id": str(n), "linkedinUrl": f"https://www.linkedin.com/posts/{slug}_x-activity-{n}-abcd",
@@ -217,17 +222,19 @@ def test_post_item_is_written_from_its_linked_article_and_the_post(db, apify, mo
     social_posts.run(db)
     item = db.query(DeskItem).filter(DeskItem.channel == "linkedin").one()
 
-    def fake_picks(db_, picks):
-        src = social_posts._source_for(db_, picks[0])
-        raw = RawArticle(source_id=src.id, url=picks[0].url, title="City Biz story", text="Full article. " * 50, status="picked")
-        db_.add(raw)
+    def fake_picks(db_, picks, via_apify=False):
+        out = []
+        for pick in picks:
+            src = social_posts._source_for(db_, pick)
+            out.append(RawArticle(source_id=src.id, url=pick.url, title="City Biz story", text="Full article. " * 50, status="picked"))
+            db_.add(out[-1])
         db_.flush()
-        return [raw], []
+        return out, []
 
     used = {}
     monkeypatch.setattr(social_posts, "store_picks", fake_picks)
     monkeypatch.setattr(daily_desk, "generate_from_sources",
-                        lambda db_, sources, style_note=None: used.update(sources=sources, note=style_note))
+                        lambda db_, sources, style_note=None: used.update(sources=sources, note=style_note) or Draft())
     monkeypatch.setattr(daily_desk, "file_article", lambda *a, **k: None)
     daily_desk.write_item(db, item, cats=[])
     urls = [s.url for s in used["sources"]]
@@ -411,17 +418,19 @@ def test_post_item_is_written_from_the_website_news_that_joined_it(db, apify, mo
                                  "TEDCO's Venture Funds Invest $500,000 in Space Phoenix Systems"), NOW)
     tried = []
 
-    def fake_picks(db_, picks):
-        tried.append(picks[0].url)
-        src = social_posts._source_for(db_, picks[0])
-        raw = RawArticle(source_id=src.id, url=picks[0].url, title="TEDCO news", text=LONG + " Full article." * 50, status="picked")
-        db_.add(raw)
+    def fake_picks(db_, picks, via_apify=False):
+        out = []
+        for pick in picks:
+            tried.append(pick.url)
+            src = social_posts._source_for(db_, pick)
+            out.append(RawArticle(source_id=src.id, url=pick.url, title="TEDCO news", text=LONG + " Full article." * 50, status="picked"))
+            db_.add(out[-1])
         db_.flush()
-        return [raw], []
+        return out, []
 
     used = {}
     monkeypatch.setattr(social_posts, "store_picks", fake_picks)
-    monkeypatch.setattr(daily_desk, "generate_from_sources", lambda db_, sources, style_note=None: used.update(sources=sources))
+    monkeypatch.setattr(daily_desk, "generate_from_sources", lambda db_, sources, style_note=None: used.update(sources=sources) or Draft())
     monkeypatch.setattr(daily_desk, "file_article", lambda *a, **k: None)
     db.expire_all()
     daily_desk.write_item(db, db.get(DeskItem, item.id), cats=[])
@@ -510,18 +519,20 @@ WBAL = (
 
 def _fake_pages(monkeypatch, pages: dict[str, tuple[str, datetime | None]], tried: list | None = None):
     """store_picks reads `pages` ({url: (text, published_at)}) instead of the web."""
-    def fake(db_, picks):
-        if tried is not None:
-            tried.append(picks[0].url)
-        if picks[0].url not in pages:
-            return [], []
-        text, when = pages[picks[0].url]
-        src = social_posts._source_for(db_, picks[0])
-        raw = RawArticle(source_id=src.id, url=picks[0].url, title=picks[0].title or "Page", text=text,
-                         published_at=when, status="picked")
-        db_.add(raw)
+    def fake(db_, picks, via_apify=False):
+        out = []
+        for pick in picks:
+            if tried is not None:
+                tried.append(pick.url)
+            if pick.url not in pages:
+                continue
+            text, when = pages[pick.url]
+            src = social_posts._source_for(db_, pick)
+            out.append(RawArticle(source_id=src.id, url=pick.url, title=pick.title or "Page", text=text,
+                                  published_at=when, status="picked"))
+            db_.add(out[-1])
         db_.flush()
-        return [raw], []
+        return out, []
     monkeypatch.setattr(social_posts, "store_picks", fake)
 
 
@@ -575,10 +586,12 @@ def test_joined_page_published_months_before_the_post_is_left_out(db, apify, mon
 def test_ai_check_can_refuse_even_a_page_the_post_links_to(db, apify, monkeypatch):
     item = _post_item(db, apify, LONG, "\nhttps://www.citybiz.co/a/")
     _fake_pages(monkeypatch, {"https://www.citybiz.co/a/": (WBAL, NOW)})
-    monkeypatch.setattr(social_posts, "ai_same_story", lambda *a: (False, "The page is about student entrepreneurship."))
+    monkeypatch.setattr(social_posts, "ai_linked_role", lambda *a: ("other", "The page is about student entrepreneurship."))
     used = _write(db, monkeypatch, item)
     assert [s.url for s in used["sources"]] == [item.url]
-    assert used["gen"].fact_check["source_check"]["left_out"][0]["why"].startswith("AI check: The page is about")
+    sc = used["gen"].fact_check["source_check"]
+    assert sc["left_out"][0]["why"].startswith("AI check: The page is about")
+    assert sc["post_links"][0]["outcome"] == "other_story"
 
 
 def test_post_without_a_readable_link_is_found_on_the_web(db, apify, monkeypatch):
@@ -643,9 +656,10 @@ def test_every_web_page_telling_the_posts_story_is_combined_into_one_draft(db, a
     assert outcome["https://phoenixenergy.com/invest/"] in ("skipped", "blocked")
     assert "fits" not in search  # only plain data is saved
     on_web = used["gen"].fact_check["source_check"]["on_web"]
+    # The same story on a site that blocks the app was tried through Apify (which couldn't read it here either).
     assert [(w["url"], w["readable"]) for w in on_web] == [
-        ("https://www.citybiz.co/space-phoenix", True), ("https://technical.ly/space-phoenix", False),
-        ("https://www.tedcomd.com/news/space-phoenix", True)]
+        ("https://www.citybiz.co/space-phoenix", True), ("https://www.tedcomd.com/news/space-phoenix", True),
+        ("https://technical.ly/space-phoenix", False)]
 
 
 def test_search_puts_the_organization_in_front_of_a_vague_first_line():

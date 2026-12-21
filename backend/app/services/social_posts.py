@@ -4,9 +4,10 @@ An editor presses "Get social posts" on the Review queue. Then:
 
 1. Apify store actors read the list's LinkedIn and Facebook pages, asking only for posts published on the
    chosen days (Eastern time), so only those posts are paid for. One run per platform; `maxTotalChargeUsd` caps its cost.
-2. Each post's links are collected. Links LinkedIn shortened (lnkd.in) are not followed: LinkedIn's robots.txt
-   forbids automated access and the app honours robots.txt everywhere. Facebook's actor already returns the real
-   addresses.
+2. Each post's links are collected. Links LinkedIn shortened (lnkd.in) are opened to find the real address when the
+   post is written, although LinkedIn's robots.txt forbids programs that (owner's choice, 2026-12-21: the report or
+   page a post shares holds the story's facts). Facebook's actor already returns the real addresses. The linked
+   pages and PDF reports are read; a site that turns the app away is read through Apify (fetch/apify_reader.py).
 3. A post about something the desk already has (the same link, or the same headline from the website scan or
    news mentions) is merged into that item, so one story is written from both. Otherwise it becomes a new
    desk item.
@@ -24,7 +25,7 @@ import logging
 import re
 import time
 from datetime import date, datetime, timedelta, timezone
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
 import httpx
 from sqlalchemy import select
@@ -34,7 +35,8 @@ from app.config import get_settings
 from app.models import AppSetting, DeskItem, GeneratedArticle, RawArticle, as_utc
 from app.services import daily_desk, org_images
 from app.services import potomac24_list as p24
-from app.services.extract import content_hash
+from app.services.extract import content_hash, is_document
+from app.services.fetch.http import client as fetch_client
 from app.services.picked import Pick, _source_for, store_picks
 
 log = logging.getLogger(__name__)
@@ -51,11 +53,12 @@ SAME_STORY_DAYS = timedelta(days=3)  # a post and a page published further apart
 MAX_DRAFTS = 30
 MAX_POSTS_PER_PAGE = 40  # per page and run, when reading back over earlier days
 MAX_SOCIAL_DAYS = 7  # the longest range one press reads (cost)
-LINKS_PER_POST = 2  # linked pages tried per post
+LINKS_PER_POST = 3  # linked pages tried per post (a report, a program page, a sign-up page)
 RELATES_MIN = 0.45  # share of the post's opening words a page must contain to be its story (unrelated ~0.25, same ~0.7)
 WEB_TRIES = 5  # web search results opened per post, looking for more pages that tell its story
 MAX_PAGES = 4  # pages (besides the post itself) one post's story is written from
 UNREAD_MATCH = 0.6  # share of the post's headline words a page the app can't open must show in its search result
+APIFY_SEARCH_PAGES = WEB_TRIES  # same-story search results on sites that block the app: all read through Apify
 
 # Links that never lead to an article we can read: the social sites themselves and LinkedIn's shortener.
 _SOCIAL_HOSTS = (
@@ -144,15 +147,18 @@ def _check(r: httpx.Response) -> None:
     raise SocialError(f"Apify answered HTTP {r.status_code}{': ' + msg[:200] if msg else ''}.")
 
 
-def run_actor(http: httpx.Client, actor: str, payload: dict, max_items: int) -> list[dict]:
-    """Start an actor, wait for it, return its dataset items. Raises SocialError."""
+def run_actor(http: httpx.Client, actor: str, payload: dict, max_items: int, timeout_secs: int | None = None,
+              memory_mb: int | None = None) -> list[dict]:
+    """Start an actor, wait for it, return its dataset items. Raises SocialError. timeout_secs: Apify stops the
+    run after this long; memory_mb: the run's memory (less costs less); the actor's own defaults otherwise."""
     s = get_settings()
+    params = {"maxItems": max_items, "maxTotalChargeUsd": s.apify_max_charge_usd}
+    if timeout_secs:
+        params["timeout"] = timeout_secs
+    if memory_mb:
+        params["memory"] = memory_mb
     try:
-        r = http.post(
-            f"{APIFY}/acts/{actor}/runs",
-            params={"maxItems": max_items, "maxTotalChargeUsd": s.apify_max_charge_usd},
-            json=payload,
-        )
+        r = http.post(f"{APIFY}/acts/{actor}/runs", params=params, json=payload)
         _check(r)
         run = r.json()["data"]
         deadline = time.monotonic() + RUN_WAIT
@@ -289,11 +295,21 @@ def is_article_link(url: str) -> bool:
     return bool(p.path.strip("/") or p.query)
 
 
+def unwrap(url: str) -> str:
+    """The real address inside Facebook's redirect link (l.facebook.com/l.php?u=...), else the link itself."""
+    p = urlparse(url)
+    if (p.hostname or "").lower() in ("l.facebook.com", "lm.facebook.com") and p.path == "/l.php":
+        real = parse_qs(p.query).get("u", [""])[0]
+        if real.lower().startswith("http"):
+            return real
+    return url
+
+
 def _links(text: str, extra: list[str]) -> tuple[list[str], list[str]]:
-    """(article links we may read, shortened LinkedIn links we may not), in order, without repeats."""
+    """(article links to read, LinkedIn short links to open first), in order, without repeats."""
     readable, short = [], []
     for raw in [*extra, *_URL.findall(text or "")]:
-        url = html.unescape(raw).rstrip(".,;:!?…")
+        url = unwrap(html.unescape(raw).rstrip(".,;:!?…"))
         if not url.lower().startswith("http"):
             continue
         if _host(url) == "lnkd.in":
@@ -315,6 +331,64 @@ def _urls_in(value, out: list[str]) -> None:
     elif isinstance(value, list):
         for v in value:
             _urls_in(v, out)
+
+
+_EXTERNAL_LINK = re.compile(r'<a\b[^>]*data-tracking-control-name="external_url_click"[^>]*>', re.I)
+_HREF = re.compile(r'href="([^"]+)"', re.I)
+_short_cache: dict[str, str | None] = {}
+
+
+def resolve_short(url: str, http: httpx.Client) -> str | None:
+    """Where a LinkedIn short link (lnkd.in) leads: None when it leads back to LinkedIn or nowhere. LinkedIn's
+    robots.txt forbids programs this; the owner chose to open them anyway (2026-12-21). lnkd.in answers with a
+    redirect or with its "This link will take you to a page that's not on LinkedIn" page, which names the address.
+    Raises httpx.HTTPError when lnkd.in can't be reached (try again later)."""
+    if url in _short_cache:
+        return _short_cache[url]
+    real, at = None, url
+    for _ in range(3):
+        r = http.get(at, follow_redirects=False)
+        if r.is_redirect:
+            at = urljoin(at, r.headers.get("location") or "")
+            if _host(at) == "lnkd.in":
+                continue
+            real = at
+        elif r.status_code == 200:
+            tag = _EXTERNAL_LINK.search(r.text)
+            href = _HREF.search(tag.group(0)) if tag else None
+            real = html.unescape(href.group(1)).strip() if href else None
+        elif r.status_code >= 500 or r.status_code == 429:
+            raise httpx.HTTPStatusError(f"lnkd.in answered {r.status_code}", request=r.request, response=r)
+        break
+    if real and (not real.lower().startswith("http") or _is_social(real)):
+        real = None
+    _short_cache[url] = real
+    return real
+
+
+def expand_links(note: dict) -> bool:
+    """Open the post's LinkedIn short links: the addresses they lead to join its readable links (note["links"]), and
+    note["short_map"] keeps which short link led where (None: nowhere readable). True when the note changed."""
+    smap = dict(note.get("short_map") or {})
+    todo = [u for u in note.get("short_links") or [] if u not in smap]
+    if not todo:
+        return False
+    with fetch_client() as http:
+        for i, short in enumerate(todo):
+            if i:
+                time.sleep(0.3)
+            try:
+                smap[short] = resolve_short(short, http)
+            except httpx.HTTPError as e:  # not remembered: tried again next time
+                log.info("Couldn't open LinkedIn short link %s: %s", short, e)
+    note["short_map"] = smap
+    links = list(note.get("links") or [])
+    for short in note.get("short_links") or []:
+        real = smap.get(short)
+        if real and is_article_link(real) and real not in links:
+            links.append(real)
+    note["links"] = links
+    return True
 
 
 def _when(value) -> datetime | None:
@@ -443,7 +517,7 @@ def from_facebook(item: dict, page_list: list[dict]) -> dict | None:
     extra = [item.get("link") or ""]
     for ref in item.get("textReferences") or []:
         if isinstance(ref, dict):
-            extra.append(ref.get("external_url") or (ref.get("web_link") or {}).get("url") or "")
+            extra.append(ref.get("external_url") or (ref.get("web_link") or {}).get("url") or ref.get("url") or "")
     readable, short = _links(text, [u for u in extra if u])
     return {
         "platform": "facebook", "url": url, "text": text, "published_at": when,
@@ -663,7 +737,8 @@ def _post_text(note: dict, org_name: str) -> str:
     # No platform name here: it would end up in the facts and then in the story ("TEDCO said on LinkedIn").
     lines = [f"{note.get('author') or org_name} announced{day}:", "", note["text"]]
     if note.get("short_links"):
-        lines += ["", "Links in the post: " + ", ".join(note["short_links"])]
+        smap = note.get("short_map") or {}
+        lines += ["", "Links in the post: " + ", ".join(smap.get(u) or u for u in note["short_links"])]
     return "\n".join(lines)
 
 
@@ -672,7 +747,12 @@ def post_link_list(note: dict) -> list[dict]:
     marked apply / register / donate / ... by the words around it in the post."""
     from app.services.links import text_links
 
-    return text_links(note.get("text") or "", [*(note.get("links") or []), *(note.get("short_links") or [])])
+    text, smap = note.get("text") or "", note.get("short_map") or {}
+    for short, real in smap.items():  # the real address where the short link said "Register here: https://lnkd.in/..."
+        if real:
+            text = text.replace(short, real)
+    unresolved = [u for u in note.get("short_links") or [] if not smap.get(u)]
+    return text_links(text, [*(note.get("links") or []), *unresolved])
 
 
 def post_source(db: Session, note: dict, org_name: str, title: str) -> RawArticle:
@@ -738,6 +818,42 @@ def ai_same_story(post_text: str, post_time: datetime | None, page: RawArticle) 
     if isinstance(verdict, str):
         verdict = verdict.strip().lower() in ("true", "yes")
     return (bool(verdict) if verdict is not None else None), str(data.get("why") or "")[:300]
+
+
+LINKED_SYSTEM = """You check sources for a news desk. A news item (a social media POST or a web ARTICLE) links to a
+PAGE (a web page, or a document such as a report). Say what the PAGE is to the news item:
+- "story": it is the news the item is about, or the full report, study, announcement or document the item highlights;
+- "background": it describes the same organization or program in general (an about page, a program page), not this news;
+- "other": it is about something else (another story, a related article, a general site page).
+Reply with JSON only: {"role": "story" or "background" or "other", "why": "one short sentence"}"""
+
+
+def ai_linked_role(post_text: str, post_time: datetime | None, page: RawArticle, item_kind: str = "POST"
+                   ) -> tuple[str | None, str]:
+    """(story | background | other, why) for a page a post or article links to; (None, "") when no AI answered."""
+    from app.services.llm.router import LLMError, get_router
+
+    when = f"{as_utc(post_time):%B %d, %Y}" if post_time else "date unknown"
+    kind = "DOCUMENT" if is_document(page.text) else "PAGE"
+    user = f"{item_kind} ({when}):\n{(post_text or '')[:1500]}\n\n{kind}: {page.title}\n{(page.text or '')[:3500]}"
+    try:
+        data, _ = get_router().complete_json("same_story", LINKED_SYSTEM, user)
+    except LLMError as e:
+        log.info("Linked-page check unavailable for %s: %s", page.url, e)
+        return None, ""
+    role = str(data.get("role") or "").strip().lower()
+    return (role if role in ("story", "background", "other") else None), str(data.get("why") or "")[:300]
+
+
+def check_linked(page: RawArticle, post_text: str, post_time: datetime | None, item_kind: str = "POST"
+                 ) -> tuple[bool, str, str]:
+    """A page the post (or article) itself links to: (ok, why not, role). Its news, the report it highlights, or
+    background on the organization or program (a "Learn more about ..." link) all go into the draft; only a page an
+    AI reader says is about something else is left out."""
+    role, why = ai_linked_role(post_text, post_time, page, item_kind)
+    if role == "other":
+        return False, f"AI check: {why or 'a different story'}", role
+    return True, "", role or "story"
 
 
 def check_page(page: RawArticle, post_text: str, post_time: datetime | None, org_name: str | None,
@@ -881,33 +997,115 @@ def web_candidates(post_text: str, post_time: datetime | None, org_name: str | N
     return web_lookup(post_text, post_time, org_name)["fits"]
 
 
+def _read_links(db: Session, item: DeskItem, tries: list[tuple[str, bool]], text: str, when: datetime | None,
+                check: dict, shorts: dict | None = None, item_kind: str = "POST"
+                ) -> tuple[list[RawArticle], list[str], list[dict]]:
+    """Read and check the pages a post or article links to (linked=True) and website news that joined a post
+    (linked=False): (pages that go into the draft, addresses of those that are only background, a row per address
+    for the Review page). Pages the site won't give the app are read through Apify, all at once."""
+    if not tries:
+        return [], [], []
+    found, skipped = store_picks(db, [Pick(url=u, title="" if linked else item.title, outlet=_host(u) or "Linked page",
+                                           category="Business") for u, linked in tries], via_apify=True)
+    by_url = {r.url: r for r in found}
+    why_not = {sk.url: sk.reason for sk in skipped}
+    pages: list[RawArticle] = []
+    background: list[str] = []
+    report: list[dict] = []
+    joined = {u for u, linked in tries if not linked}
+    for url, linked in tries:
+        raw = by_url.get(url)
+        row = {"url": url, "short": (shorts or {}).get(url), "title": (raw.title if raw else "")[:300], "linked": linked,
+               "document": bool(raw and is_document(raw.text))}
+        if raw is None:
+            report.append({**row, "outcome": "unreadable", "why": (why_not.get(url) or "No readable text.")[:300]})
+            continue
+        if len(pages) >= MAX_PAGES:
+            report.append({**row, "outcome": "not_used", "why": "Enough pages were already found."})
+            continue
+        if linked:
+            ok, why, role = check_linked(raw, text, when, item_kind)
+        else:
+            (ok, why), role = check_page(raw, text, when, item.org_name), "story"
+        if ok:
+            pages.append(raw)
+            if role == "background":
+                background.append(raw.url)
+            report.append({**row, "outcome": "background" if role == "background" else "used", "why": ""})
+            continue
+        report.append({**row, "outcome": "other_story", "why": why})
+        check["left_out"].append({**_left(raw, why), "own_story": url in joined and release(db, url, item)})
+    # The report or the news itself first, background pages last.
+    pages.sort(key=lambda r: r.url in background)
+    return pages, background, report
+
+
+def post_link_pages(db: Session, item: DeskItem, note: dict, check: dict, have: list[RawArticle] | None = None,
+                    done: list[str] | None = None) -> tuple[list[RawArticle], list[str], list[dict]]:
+    """The pages a post shares (its report, its "learn more" page) and website news that joined it, read and
+    checked (see _read_links; "linked" marks the post's own links in the rows).
+    `have`: the draft's sources already, `done`: links already tried for it (a rewrite): not read or listed again."""
+    text = note.get("text") or item.summary or ""
+    post_time = _when(note.get("published_at")) or item.published_at
+    own_links = [u for u in note.get("links") or [] if is_article_link(u)][:LINKS_PER_POST]
+    joined = [w["url"] for w in (item.extra or {}).get("websites") or [] if w.get("url")]
+    had = {_norm_page(r.url) for r in have or []} | {_norm_page(u) for u in done or []}
+    # Website news found later for the same story comes first: it's the organization's own account.
+    tries = [(u, u in own_links) for u in dict.fromkeys(joined + own_links) if _norm_page(u) not in had]
+    shorts = {real: short for short, real in (note.get("short_map") or {}).items() if real}
+    return _read_links(db, item, tries, text, post_time, check, shorts)
+
+
+# Links in an article that may be the story's own documents: the report, the study, the full announcement, the
+# program's page. Other links in the body (companies, people, related stories) aren't followed.
+_DOC_TEXT = re.compile(
+    r"\b(report|study|survey|findings|white ?paper|fact ?sheet|brochure|full (?:text|release|announcement|list|details)|"
+    r"press release|learn more|more information|program (?:page|details)|guide|toolkit|data)\b", re.I)
+
+
+def linked_documents(page: RawArticle) -> list[str]:
+    """Addresses in an article's body that may be its story's own documents (PDF files, and links whose words say
+    report / study / learn more / ...), at most LINKS_PER_POST. Sign-up and donate links are left to the action box."""
+    out: list[str] = []
+    for link in page.links or []:
+        url = link.get("url") or ""
+        if link.get("in") == "page" or link.get("kind") not in (None, "link") or not url.lower().startswith("http"):
+            continue
+        if _is_social(url) or not is_article_link(url) or _norm_page(url) == _norm_page(page.url or ""):
+            continue
+        if urlparse(url).path.lower().endswith(".pdf") or _DOC_TEXT.search(link.get("text") or ""):
+            out.append(url)
+    return list(dict.fromkeys(out))[:LINKS_PER_POST]
+
+
+def story_link_pages(db: Session, item: DeskItem, page: RawArticle, check: dict, have: list[RawArticle] | None = None,
+                     done: list[str] | None = None) -> tuple[list[RawArticle], list[str], list[dict]]:
+    """A website story's own documents (the report its article links to, the program's page), read and checked
+    like a post's links: the same story or a report → combined; the organization's or program's page →
+    background only; anything else → left out."""
+    had = {_norm_page(r.url) for r in have or []} | {_norm_page(u) for u in done or []}
+    tries = [(u, True) for u in linked_documents(page) if _norm_page(u) not in had]
+    return _read_links(db, item, tries, page.text or item.summary or "", page.published_at or item.published_at,
+                       check, item_kind="ARTICLE")
+
+
 def sources_for_post_item(db: Session, item: DeskItem) -> tuple[list[RawArticle], dict]:
     """A desk item made from a post: (sources, source check). The sources are every page that passed the
     checks (website news joined to the post, pages the post links to, and pages the web search found that tell
     the same story), up to MAX_PAGES, then the post itself: the draft combines them all.
     Raises DeskSkip when there is nothing to write from."""
-    note = (item.extra or {}).get("post") or {}
+    note = dict((item.extra or {}).get("post") or {})  # a copy: changed below, then saved as a new value
     text = note.get("text") or item.summary or ""
     post_time = _when(note.get("published_at")) or item.published_at
     check: dict = {"left_out": [], "found_on_web": None, "on_web": []}
-    own_links = [u for u in note.get("links") or [] if is_article_link(u)]
-    # Website news found later for the same story comes first: it's the organization's own account.
-    joined = [w["url"] for w in (item.extra or {}).get("websites") or [] if w.get("url")]
-    tries = [(u, u in own_links) for u in dict.fromkeys(joined + own_links[:LINKS_PER_POST])]
-    pages: list[RawArticle] = []
-    seen: set[str] = set()
-    for url, linked in tries:
-        seen.add(_norm_page(url))
-        if len(pages) >= MAX_PAGES:
-            break
-        found, _ = store_picks(db, [Pick(url=url, title=item.title, outlet=_host(url) or "Linked page", category="Business")])
-        if not found:
-            continue
-        ok, why = check_page(found[0], text, post_time, item.org_name, linked=linked)
-        if ok:
-            pages.append(found[0])
-            continue
-        check["left_out"].append({**_left(found[0], why), "own_story": url in joined and release(db, url, item)})
+    if expand_links(note):  # LinkedIn short links opened: kept, so the next rewrite doesn't open them again
+        item.extra = {**(item.extra or {}), "post": note}
+    pages, background, post_links = post_link_pages(db, item, note, check)
+    seen: set[str] = {_norm_page(u["url"]) for u in post_links}
+    if any(u["linked"] for u in post_links):
+        check["post_links"] = [u for u in post_links if u["linked"]]
+    if background:
+        check["background"] = background
     if get_settings().desk_web_search and len(pages) < MAX_PAGES:
         # More pages telling the same story (other outlets, the organization's own news page): the draft is
         # written from all of them, so it has more facts than the post alone. What was searched and what became
@@ -920,6 +1118,26 @@ def sources_for_post_item(db: Session, item: DeskItem) -> tuple[list[RawArticle]
             if row is not None:
                 row.update(outcome=outcome, why=why, **extra)
 
+        def consider(cand, raw: RawArticle) -> None:
+            """A search result the app (or Apify) read: combined when it tells the post's story."""
+            if cand.published_at is None and raw.published_at is None:
+                why = "No date on the page or in the search result: can't tell it's this week's story."
+                mark(cand.url, "no_date", why)
+                check["left_out"].append(_left(raw, why))
+                return
+            ok, why = check_page(raw, text, post_time, item.org_name)
+            if ok:
+                pages.append(raw)
+                mark(cand.url, "used", "Tells the same story: combined into the draft.")
+                web = {"url": raw.url, "title": (raw.title or "")[:300], "readable": True}
+                check["on_web"].append(web)
+                if not (check["found_on_web"] or {}).get("readable"):
+                    check["found_on_web"] = web
+                return
+            mark(cand.url, "other_story", why)
+            check["left_out"].append(_left(raw, why))
+
+        blocked = []
         for cand in look["fits"][:WEB_TRIES]:
             if len(pages) >= MAX_PAGES:
                 break
@@ -930,35 +1148,32 @@ def sources_for_post_item(db: Session, item: DeskItem) -> tuple[list[RawArticle]
             seen.add(key)
             found, _ = store_picks(db, [Pick(url=cand.url, title=cand.title, outlet=_host(cand.url), category="Business",
                                              published_at=cand.published_at, image_url=cand.image_url)])
-            if not found:
-                # Many news sites block the app (technical.ly does): the draft can't use the page, but the editor
-                # still gets the original story's link. Unread, it can't be double checked: listed only when its
-                # search title and snippet carry most of the post's headline ("Invest in Phoenix Energy" doesn't
-                # tell "TEDCO's Venture Funds Invest $500,000 in Space Phoenix Systems").
-                if relates(f"{cand.title} {cand.snippet}", _title(text), item.org_name) < UNREAD_MATCH:
-                    mark(cand.url, "blocked", "The site blocks the app, and its search result doesn't clearly match the post.")
-                    continue
-                mark(cand.url, "blocked", "The same story, but the site blocks the app: open it yourself.", same_story=True)
-                web = {"url": cand.url, "title": (cand.title or "")[:300], "readable": False}
-                check["on_web"].append(web)
-                check["found_on_web"] = check["found_on_web"] or web
+            if found:
+                consider(cand, found[0])
                 continue
-            if cand.published_at is None and found[0].published_at is None:
-                why = "No date on the page or in the search result: can't tell it's this week's story."
-                mark(cand.url, "no_date", why)
-                check["left_out"].append(_left(found[0], why))
+            # Many news sites block the app (technical.ly does). Unread, a page can't be double checked: it is
+            # read through Apify below only when its search title and snippet carry most of the post's headline
+            # ("Invest in Phoenix Energy" doesn't tell "TEDCO's Venture Funds Invest $500,000 in Space Phoenix Systems").
+            if relates(f"{cand.title} {cand.snippet}", _title(text), item.org_name) < UNREAD_MATCH:
+                mark(cand.url, "blocked", "The site blocks the app, and its search result doesn't clearly match the post.")
                 continue
-            ok, why = check_page(found[0], text, post_time, item.org_name)
-            if ok:
-                pages.append(found[0])
-                mark(cand.url, "used", "Tells the same story: combined into the draft.")
-                web = {"url": found[0].url, "title": (found[0].title or "")[:300], "readable": True}
-                check["on_web"].append(web)
-                if not (check["found_on_web"] or {}).get("readable"):
-                    check["found_on_web"] = web
+            blocked.append(cand)
+        # The same story on sites that block the app: read through Apify, all at once (at most APIFY_SEARCH_PAGES).
+        to_read = blocked[:max(0, min(APIFY_SEARCH_PAGES, MAX_PAGES - len(pages)))]
+        read: dict[str, RawArticle] = {}
+        if to_read:
+            got, _ = store_picks(db, [Pick(url=c.url, title=c.title, outlet=_host(c.url), category="Business",
+                                           published_at=c.published_at, image_url=c.image_url) for c in to_read], via_apify=True)
+            read = {r.url: r for r in got}
+        for cand in blocked:
+            if cand.url in read and len(pages) < MAX_PAGES:
+                consider(cand, read[cand.url])
                 continue
-            mark(cand.url, "other_story", why)
-            check["left_out"].append(_left(found[0], why))
+            # The draft can't use it, but the editor still gets the original story's link.
+            mark(cand.url, "blocked", "The same story, but the site blocks the app: open it yourself.", same_story=True)
+            web = {"url": cand.url, "title": (cand.title or "")[:300], "readable": False}
+            check["on_web"].append(web)
+            check["found_on_web"] = check["found_on_web"] or web
         for row in look["results"]:
             if row["outcome"] == "not_opened":
                 row["why"] = ("Enough pages were already found." if len(pages) >= MAX_PAGES
@@ -971,6 +1186,51 @@ def sources_for_post_item(db: Session, item: DeskItem) -> tuple[list[RawArticle]
     # Items stored before the note kept the photo have it only on the item itself.
     post = post_source(db, {**note, "image_url": note.get("image_url") or item.image_url}, item.org_name, item.title)
     return [*pages, post], check
+
+
+def read_links_for_draft(db: Session, article: GeneratedArticle) -> list[RawArticle]:
+    """Rewrite of a Daily Desk draft: the links its post shares, or its website article's own documents (a report,
+    the program's page), that aren't among the draft's sources yet are read and checked, and the ones that pass
+    join the sources, so the rewrite combines them. Drafts written before links were followed get their report
+    this way; each link is tried once per draft. Returns the pages added; [] for other drafts. Never fails the
+    rewrite."""
+    item = db.scalar(select(DeskItem).where(DeskItem.article_id == article.id).limit(1))
+    if item is None:
+        return []
+    sc = dict((article.fact_check or {}).get("source_check") or {"left_out": [], "found_on_web": None})
+    tried = [r.get("url") for r in sc.get("post_links") or []]
+    check: dict = {"left_out": []}
+    note = dict((item.extra or {}).get("post") or {})  # a copy: saved as a new value
+    try:
+        if note:
+            if expand_links(note):
+                item.extra = {**(item.extra or {}), "post": note}
+            pages, background, report = post_link_pages(db, item, note, check, have=list(article.sources), done=tried)
+        else:
+            page = next((s for s in article.sources if s.url == item.url), None) or next(
+                (s for s in article.sources if not _is_post(s) and s.links), None)
+            if page is None:
+                return []
+            pages, background, report = story_link_pages(db, item, page, check, have=list(article.sources), done=tried)
+    except Exception as e:  # noqa: BLE001 - the rewrite goes on with the sources it has
+        log.warning("Couldn't read the links of %s for draft %s: %s", item.url, article.id, e)
+        db.rollback()
+        return []
+    for raw in pages:
+        if raw not in article.sources:
+            article.sources.append(raw)
+    rows = [r for r in report if r["linked"]]
+    if rows:
+        fresh = {r["url"] for r in rows}
+        sc["post_links"] = [r for r in sc.get("post_links") or [] if r.get("url") not in fresh] + rows
+    if background:
+        sc["background"] = list(dict.fromkeys([*(sc.get("background") or []), *background]))
+    if check["left_out"]:
+        sc["left_out"] = [*(sc.get("left_out") or []), *check["left_out"]]
+    if rows or background or check["left_out"]:
+        article.fact_check = {**(article.fact_check or {}), "source_check": sc}
+    db.commit()
+    return pages
 
 
 POST_ONLY_NOTE = (
@@ -994,19 +1254,52 @@ NO_PLATFORM_NOTE = (
 )
 
 
+REPORT_NOTE = (
+    "One source is the full report, study or document this news is about. Build the story on its findings. Name "
+    "the organization and its program in the headline and in the first sentence, and lead with the most important "
+    "result and its figure (the headline may lead with that figure too). Do not open with a city dateline unless a "
+    "source gives one. Name the report "
+    "and the period it covers, then give its main figures (money, numbers of companies or people, jobs, economic "
+    "impact, ratings), what the program did and whom it serves, and named examples, and close with a short "
+    "paragraph about the organization or program behind it. Keep every figure exactly as the report gives it: do "
+    "not round it (\"$8.7 million\", not \"close to $9 million\"). Do not give the report a release date unless a "
+    "source states when it was released (the day the organization posted about it is not that date). Attribute "
+    "findings and conclusions to the report (\"the report found\"), not to a person or the organization, unless a "
+    "source quotes them. Naming the report itself is fine (\"the program's impact report found...\"): it is the "
+    "news, not a place the facts were found."
+)
+
+
+def background_note(sources: list[RawArticle], background: list[str] | None) -> str | None:
+    """Pages a post links to that describe the organization or program in general ("Learn more about ..."): the
+    writer uses them for a short background paragraph, not as the news."""
+    ids = [str(s.id) for s in sources if s.url in set(background or [])]
+    if not ids:
+        return None
+    which = f"SOURCE {ids[0]} describes" if len(ids) == 1 else f"SOURCES {', '.join(ids)} describe"
+    return (f"{which} the organization or program in general, not this news: use it only for a short background "
+            "paragraph near the end.")
+
+
 def _is_post(raw: RawArticle) -> bool:
     return bool(re.search(r"(linkedin|facebook)\.com/", raw.url or ""))
 
 
-def style_note(sources: list[RawArticle], p24: bool = False) -> str | None:
+def style_note(sources: list[RawArticle], p24: bool = False, background: list[str] | None = None) -> str | None:
     """Drafts written from posts alone are briefs: a short post must not be padded with invented detail. A post
-    with pages that tell the same story is one full article from all of them. Potomac24 stories (p24) never name
-    where their facts were found: the sources are listed for the editors, not in the story."""
+    with pages that tell the same story is one full article from all of them; a report among them shapes the
+    story around its findings, and background pages only feed its closing paragraph. Potomac24 stories (p24) never
+    name where their facts were found: the sources are listed for the editors, not in the story."""
     notes = []
     if sources and all(_is_post(s) for s in sources):
         notes.append(POST_ONLY_NOTE)
     elif len(sources) > 1:  # a post with its pages, or a page with the same story from other sources
         notes.append(COMBINE_NOTE)
+    if any(is_document(s.text) for s in sources):
+        notes.append(REPORT_NOTE)
+    bg = background_note(sources, background)
+    if bg:
+        notes.append(bg)
     if p24:
         notes.append(NO_PLATFORM_NOTE)
     return " ".join(notes) or None

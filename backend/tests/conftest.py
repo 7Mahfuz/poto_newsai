@@ -71,6 +71,14 @@ def _no_live_story_checks(monkeypatch):
     from app.services import social_posts
 
     monkeypatch.setattr(social_posts, "ai_same_story", lambda *a, **k: (None, ""))
+    monkeypatch.setattr(social_posts, "ai_linked_role", lambda *a, **k: (None, ""))
+    # LinkedIn short links lead nowhere, and Apify reads nothing, unless a test says otherwise.
+    from app.services.fetch import apify_reader
+
+    monkeypatch.setattr(social_posts, "resolve_short", lambda url, http: None)
+    monkeypatch.setattr(apify_reader, "read", lambda urls, per_run=8: ({}, None))
+    monkeypatch.setattr(apify_reader, "fetch", lambda urls, per_run=8: ({}, None))
+    monkeypatch.setattr(apify_reader, "fetch_page", lambda url: None)
     s = get_settings()
     monkeypatch.setattr(s, "desk_web_search", False)
     monkeypatch.setattr(s, "desk_coverage_search", False)  # tests that want it switch it on

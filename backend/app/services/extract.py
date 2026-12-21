@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -69,9 +70,65 @@ def _links(html: str, url: str) -> list[dict]:
         return []
 
 
-def fetch_and_extract(url: str, http: httpx.Client) -> Extracted | None:
-    r = polite_get(http, url)
+MAX_PDF_BYTES = 25 * 1024 * 1024
+PAGE_MARK = "[Page 1]"  # how a PDF's text starts (documents._pdf): marks a report / document source
+
+
+def is_document(text: str | None) -> bool:
+    """A source read from a PDF (a report, a study, a guide): its text starts with the first page's marker."""
+    return (text or "").lstrip().startswith(PAGE_MARK)
+
+
+def looks_like_pdf(content: bytes, content_type: str | None = None) -> bool:
+    return "application/pdf" in (content_type or "").lower() or content[:5] == b"%PDF-"
+
+
+def extract_pdf(data: bytes, url: str) -> Extracted | None:
+    """A PDF (an impact report, a study, a guide) as a source: its text page by page ("[Page 1] ..."), its own
+    title (or the file name), and the day it was made as the publish date. None when it has no readable text."""
+    from urllib.parse import unquote, urlparse
+
+    from pypdf import PdfReader
+
+    from app.services.documents import DocumentError, _pdf
+
+    if len(data) > MAX_PDF_BYTES:
+        return None
+    try:
+        doc = _pdf(data)
+    except DocumentError:
+        return None
+    text = doc.text.strip()
+    if len(text) < 300:
+        return None
+    title = author = published = None
+    try:
+        meta = PdfReader(io.BytesIO(data)).metadata
+        if meta is not None:
+            title, author = (meta.title or "").strip() or None, (meta.author or "").strip() or None
+            made = meta.creation_date or meta.modification_date
+            published = pubdate.date_only(made.date()) if made else None
+    except Exception:  # noqa: BLE001 - the details are extras: the text is what counts
+        pass
+    if not title or len(title) < 6 or title.lower().endswith((".doc", ".docx", ".pdf", ".indd")):
+        name = unquote(urlparse(url).path.rsplit("/", 1)[-1])
+        title = re.sub(r"\.pdf$", "", name, flags=re.I).replace("_", " ").replace("-", " ").strip() or None
+    return Extracted(text=text, title=title, author=author, published_at=published, image_url=None, links=[])
+
+
+def extract_response(content: bytes, content_type: str | None, url: str, encoding: str | None = None) -> Extracted | None:
+    """A downloaded page or file (read directly or through Apify) as a source: a PDF or a web page."""
+    if looks_like_pdf(content, content_type):
+        return extract_pdf(content, url)
+    return extract_html(content.decode(encoding or "utf-8", errors="replace"), url)
+
+
+def fetch_and_extract(url: str, http: httpx.Client, apify: bool = False) -> Extracted | None:
+    """apify=True: a page the site refuses to the app is read through Apify instead (polite_get)."""
+    r = polite_get(http, url, apify=apify)
     r.raise_for_status()
+    if looks_like_pdf(r.content, r.headers.get("content-type")):
+        return extract_pdf(r.content, str(r.url))
     return extract_html(r.text, str(r.url))
 
 

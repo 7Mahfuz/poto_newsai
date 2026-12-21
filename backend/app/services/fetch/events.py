@@ -139,7 +139,10 @@ def parse_events(html_text: str, limit: int = 20, regions: set[str] | None = DEF
     return items
 
 
-def from_event_page(url: str, http: httpx.Client, limit: int, regions: set[str] | None = DEFAULT_REGIONS) -> list[FeedItem]:
-    r = polite_get(http, url)
+def from_event_page(
+    url: str, http: httpx.Client, limit: int, regions: set[str] | None = DEFAULT_REGIONS, apify: bool = False
+) -> list[FeedItem]:
+    """apify=True: an events page that refuses the app is read through Apify (its scripts, with the events, kept)."""
+    r = polite_get(http, url, apify=apify)
     r.raise_for_status()
     return parse_events(r.text, limit, regions)
