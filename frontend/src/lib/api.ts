@@ -1,5 +1,7 @@
 import { checkHealth } from '../components/wakeup/wakeupModel'
 import type {
+  AiModelTest,
+  AiModelTiers,
   AppConfig,
   ArticleDetail,
   ArticlePatch,
@@ -261,6 +263,13 @@ export const api = {
   saveAiOrder: (tier: string, order: string[], off: string[]) =>
     request<{ tiers: AiTier[] }>(`/api/settings/ai-order/${tier}`, { method: 'PUT', body: json({ order, off }) }),
   resetAiOrder: (tier: string) => request<{ tiers: AiTier[] }>(`/api/settings/ai-order/${tier}/reset`, { method: 'POST' }),
+  aiModels: () => request<AiModelTiers>('/api/settings/ai-models'),
+  saveAiModels: (tier: string, provider: string, order: string[], off: string[]) =>
+    request<AiModelTiers>(`/api/settings/ai-models/${tier}/${provider}`, { method: 'PUT', body: json({ order, off }) }),
+  resetAiModels: (tier: string, provider: string) =>
+    request<AiModelTiers>(`/api/settings/ai-models/${tier}/${provider}/reset`, { method: 'POST' }),
+  testAiModel: (provider: string, model: string) =>
+    request<AiModelTest>('/api/settings/ai-models/test', { method: 'POST', body: json({ provider, model }) }),
   webSearchTest: (query: string, provider?: string) =>
     request<WebSearchTest>('/api/settings/web-search/test', { method: 'POST', body: JSON.stringify({ query, provider: provider || null }) }),
   regenerate: (id: number, tone: string, note?: string) =>

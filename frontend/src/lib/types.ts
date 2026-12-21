@@ -305,6 +305,34 @@ export interface AiProviderChoice {
 }
 
 /** One kind of AI task with its provider order ("smart": writing & review, "fast": reading articles). */
+export interface AiModelChoice {
+  id: string
+  on: boolean
+  /** Typed in on the Settings page (not from .env). */
+  added: boolean
+}
+
+export interface AiGatewayModels {
+  key: string
+  name: string
+  /** Has its key(s) on the server. */
+  ready: boolean
+  customized: boolean
+  models: AiModelChoice[]
+}
+
+export interface AiModelTiers {
+  tiers: { key: 'smart' | 'fast'; title: string; providers: AiGatewayModels[] }[]
+}
+
+export interface AiModelTest {
+  ok: boolean
+  model: string
+  seconds: number
+  answer?: string
+  error?: string
+}
+
 export interface AiTier {
   key: 'smart' | 'fast'
   title: string

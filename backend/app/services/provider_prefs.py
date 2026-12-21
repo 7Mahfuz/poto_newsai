@@ -1,7 +1,9 @@
 """Provider choices an editor makes in Settings, kept in app_settings so they apply at once (no .env edit, no redeploy).
 
-Two sections:
+Three sections:
   "ai"     {"smart": {"order": [...], "off": [...]}, "fast": {...}}  which AI provider is asked first, per kind of task
+  "models" {"smart": {"freemodel": {"order": [...], "off": [...], "added": [...]}, ...}, "fast": {...}}
+           the models tried inside each free gateway (FreeModel, NaraRouter, TokenHarbor, OpenRouter)
   "search" {"order": [...], "on": {"duckduckgo": true, ...}}         the order of web searches and which are switched on
 
 Nothing saved means "use the built-in order and the .env switches". Readers (the AI router, web search) call `get()`; it is
@@ -35,7 +37,7 @@ def _read_db() -> dict:
 
 
 def get(section: str) -> dict:
-    """The saved choices for "ai" or "search" ({} when none). A database hiccup keeps the last known choices."""
+    """The saved choices for "ai", "models" or "search" ({} when none). A database hiccup keeps the last known choices."""
     global _cache
     with _lock:
         stamp, data = _cache

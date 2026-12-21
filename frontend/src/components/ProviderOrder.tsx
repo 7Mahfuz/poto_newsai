@@ -1,8 +1,8 @@
 import { clsx } from 'clsx'
-import { ArrowDown, ArrowUp, GripVertical, RotateCcw } from 'lucide-react'
+import { ArrowDown, ArrowUp, GripVertical, Plus, RotateCcw, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { Button, Toggle } from './ui'
+import { Button, Input, Toggle } from './ui'
 
 export interface OrderItem {
   key: string
@@ -12,6 +12,8 @@ export interface OrderItem {
   ready: boolean
   /** Small grey line under the name. */
   note?: ReactNode
+  /** Added by the editor: shows a remove button. */
+  removable?: boolean
 }
 
 const signature = (items: OrderItem[]) => items.map((i) => `${i.key}:${i.on ? 1 : 0}`).join(',')
@@ -29,6 +31,10 @@ export function ProviderOrder({
   onSave,
   onReset,
   beforeSwitchOn,
+  rowExtra,
+  add,
+  resetLabel = 'Built-in order',
+  resetTip = 'Forget your order and switches. Every provider is on again, in the built-in order.',
 }: {
   items: OrderItem[]
   customized: boolean
@@ -40,6 +46,12 @@ export function ProviderOrder({
   onReset: () => void
   /** Return false to stop a provider being switched on (e.g. after asking about cost). */
   beforeSwitchOn?: (item: OrderItem) => Promise<boolean>
+  /** More controls at the end of each row (e.g. a Test button). */
+  rowExtra?: (item: OrderItem) => ReactNode
+  /** Let the editor type in more rows (e.g. a model name). `check` returns a message when the name can't be used. */
+  add?: { placeholder: string; label: string; check?: (name: string) => string | null }
+  resetLabel?: string
+  resetTip?: string
 }) {
   const [draft, setDraft] = useState(items)
   const dirty = signature(draft) !== signature(items)
@@ -65,6 +77,31 @@ export function ProviderOrder({
       next.splice(to, 0, row)
       return next
     })
+
+  const [newName, setNewName] = useState('')
+  const addRow = () => {
+    if (!add) return
+    const name = newName.trim()
+    if (!name) return
+    if (draft.some((i) => i.key === name)) {
+      toast.error(`${name} is already in the list`)
+      return
+    }
+    const problem = add.check?.(name)
+    if (problem) {
+      toast.error(`Can't add ${name}`, { description: problem })
+      return
+    }
+    setDraft((d) => [...d, { key: name, name, on: true, ready: true, note: 'Added by you', removable: true }])
+    setNewName('')
+  }
+  const removeRow = (item: OrderItem) => {
+    if (item.on && working.length === 1 && working[0].key === item.key) {
+      toast.error(`Keep at least one ${noun} switched on`, { description: 'Switch another on before removing this one.' })
+      return
+    }
+    setDraft((d) => d.filter((i) => i.key !== item.key))
+  }
 
   const endDrag = () => {
     setDragKey(null)
@@ -123,7 +160,9 @@ export function ProviderOrder({
               </span>
               <span className="w-4 shrink-0 text-center font-mono text-[0.6875rem] text-faint">{index + 1}</span>
               <div className="min-w-0 flex-1">
-                <div className={clsx('truncate', active ? 'text-ink' : 'text-muted')}>{item.name}</div>
+                <div className={clsx('truncate', active ? 'text-ink' : 'text-muted')} title={item.name}>
+                  {item.name}
+                </div>
                 <div className="text-xs text-faint">
                   {!item.ready ? item.note : item.on ? (index === 0 ? 'Asked first' : item.note) : 'Switched off'}
                 </div>
@@ -150,6 +189,18 @@ export function ProviderOrder({
                 disabledReason="It is already last."
                 onClick={() => move(index, 1)}
               />
+              {rowExtra?.(item)}
+              {item.removable && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="!size-8 shrink-0 !px-0"
+                  icon={<X className="size-4 shrink-0" />}
+                  aria-label={`Remove ${item.name}`}
+                  tip={{ title: 'Remove', description: 'Take this one out of the list (after Save).' }}
+                  onClick={() => removeRow(item)}
+                />
+              )}
               {item.ready ? (
                 <Toggle
                   checked={item.on}
@@ -164,6 +215,36 @@ export function ProviderOrder({
           )
         })}
       </ol>
+      {add && (
+        <form
+          className="mt-2 flex items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            addRow()
+          }}
+        >
+          <Input
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder={add.placeholder}
+            aria-label={add.label}
+            className="!h-8 font-mono text-xs"
+            maxLength={120}
+          />
+          <Button
+            type="submit"
+            size="sm"
+            variant="outline"
+            className="shrink-0"
+            icon={<Plus className="size-3.5" />}
+            disabled={!newName.trim()}
+            disabledReason="Type a name first."
+            tip={{ title: add.label, description: 'Added at the end, switched on. Save to use it.' }}
+          >
+            Add
+          </Button>
+        </form>
+      )}
       {working.length === 0 && (
         <p className="mt-2 text-xs text-danger">Nothing switched on is set up yet, so this can't work. Switch on one that has its key.</p>
       )}
@@ -175,10 +256,10 @@ export function ProviderOrder({
           loading={resetting}
           disabled={!customized}
           disabledReason="You are already using the built-in order."
-          tip={{ title: 'Back to the built-in order', description: 'Forget your order and switches. Every provider is on again, in the built-in order.' }}
+          tip={{ title: resetLabel, description: resetTip }}
           onClick={onReset}
         >
-          Built-in order
+          {resetLabel}
         </Button>
         <Button
           size="sm"

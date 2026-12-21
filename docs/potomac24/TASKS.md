@@ -787,6 +787,18 @@ illustration in 13-14 s.
   Not tried in a browser yet. `test_openai_compat.py::test_not_available_without_keys` fails on this machine without
   these changes too (a FreeModel key in the local environment).
 
+## 44. Settings: drag to reorder; choose the models inside each free AI provider (2026-12-21) 👀
+- The order lists (AI order, Web search) can be dragged by the handle on the left; the up/down arrows were squeezed into
+  dots and are full size again.
+- **Models inside each provider** (AI order card, under each tab): FreeModel, NaraRouter, TokenHarbor and OpenRouter each
+  try a list of models on the same key. Drag or move them, switch one off, **Add** a model name to try (kept as "Added by
+  you", removable), and **Test** one model (one tiny request; shows the answer and seconds, or the error). Separate for
+  Writing and Reading, like the AI order. **.env models** goes back (with a confirm).
+- Saved in `provider_prefs` "models"; `OpenAICompatProvider.models_for()` uses it, else the `.env` lists. A model added to
+  `.env` later is appended. API: `GET /api/settings/ai-models`, `PUT|POST …/ai-models/{tier}/{provider}[/reset]`,
+  `POST /api/settings/ai-models/test`. Gemini and Groq use one model each, so they have no list.
+- Checked: backend `pytest` (5 new), frontend `tsc`, `vite build`. Not tried in a browser yet.
+
 ## Ideas for later
 - Mark the old published article as "superseded" when its update is published.
 - Quick edits on a selected paragraph only, not just the whole draft.

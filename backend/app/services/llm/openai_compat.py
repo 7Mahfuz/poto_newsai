@@ -25,10 +25,29 @@ import threading
 import httpx
 
 from app.config import get_settings
+from app.services import provider_prefs
 from app.services.llm.keypool import KeyPool
 from app.services.llm.router import LLMError, call_with_keys
 
 _NETWORK_REST = 300  # service down or too slow: try the key again in 5 minutes
+
+
+# The gateways whose model lists an editor can order in Settings (saved in provider_prefs "models").
+GATEWAYS = ("freemodel", "bynara", "tokenharbor", "openrouter")
+
+
+def model_choice(provider: str, tier: str, defaults: list[str], prefs: dict | None = None) -> dict:
+    """The editor's model list for one gateway and kind of task: {"order", "off", "added", "customized"}.
+
+    Saved as provider_prefs "models" -> {tier: {provider: {"order": [...], "off": [...], "added": [...]}}}. The .env models
+    are always in the list (a model added to .env later is appended); "added" are model names the editor typed in."""
+    saved = ((prefs if prefs is not None else provider_prefs.get("models")).get(tier) or {}).get(provider) or {}
+    added = [m for m in dict.fromkeys(saved.get("added") or []) if m not in defaults]
+    known = [*defaults, *added]
+    order = [m for m in dict.fromkeys(saved.get("order") or []) if m in known]
+    order += [m for m in known if m not in order]
+    off = [m for m in dict.fromkeys(saved.get("off") or []) if m in known]
+    return {"order": order, "off": off, "added": added, "customized": bool(saved)}
 
 
 class KeyUnavailable(Exception):
@@ -105,8 +124,26 @@ class OpenAICompatProvider:
         except httpx.TransportError as e:  # can't connect at all
             raise KeyUnavailable(f"can't reach {self.name}: {type(e).__name__}", _NETWORK_REST) from e
 
+    def default_models(self, tier: str) -> list[str]:
+        """The models from .env for this kind of task ("fast" or "smart")."""
+        return list(self.models.get(tier) or self.models["fast"])
+
+    def models_for(self, tier: str) -> list[str]:
+        """The models to try, in order: the editor's choice from Settings (switched-off ones left out), else .env's."""
+        defaults = self.default_models(tier)
+        if self.name not in GATEWAYS:
+            return defaults
+        choice = model_choice(self.name, tier, defaults)
+        return [m for m in choice["order"] if m not in choice["off"]] or defaults
+
     def complete(self, system: str, user: str, *, model_tier: str, json_mode: bool, temperature: float) -> str:
-        models = self.models.get(model_tier) or self.models["fast"]
+        return self._complete(self.models_for(model_tier), system, user, json_mode=json_mode, temperature=temperature)
+
+    def try_model(self, model: str, system: str, user: str) -> str:
+        """Ask one model only (Settings' Test button): same keys and error handling as a real call."""
+        return self._complete([model], system, user, json_mode=False, temperature=0.0)
+
+    def _complete(self, models: list[str], system: str, user: str, *, json_mode: bool, temperature: float) -> str:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
         def call(slot):

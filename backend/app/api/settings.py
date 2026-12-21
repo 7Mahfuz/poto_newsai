@@ -1,3 +1,6 @@
+import re
+import time
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -9,6 +12,7 @@ from app.db import get_db
 from app.models import Prompt
 from app.schemas import PromptIn, PromptOut
 from app.services import image_edit, provider_prefs, social_posts, websearch
+from app.services.llm.openai_compat import GATEWAYS, model_choice
 from app.services.llm.router import LABEL as LLM_LABEL
 from app.services.llm.router import TIERS, default_order, get_router, key_status, tier_choice
 from app.services.prompts_store import DEFAULT_PROMPTS, get_active, save_new_version
@@ -141,6 +145,108 @@ def reset_ai_order(tier: str, db: Session = Depends(get_db)):
     return _ai_view(db)
 
 
+# ---- Models inside each free gateway ----------------------------------------------------------------------------
+# A model name as the gateways write them: "glm-5.3-flash", "muse-ember-1.1:free", "meta/muse-ember-1.1:free".
+_MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,119}$")
+
+
+def _gateway(provider: str):
+    if provider not in GATEWAYS:
+        raise HTTPException(404, "This AI provider has no model list to order")
+    return get_router().providers[provider]
+
+
+def _models_view(db: Session) -> dict:
+    prefs = provider_prefs.read(db, "models")
+    live = get_router().providers
+    tiers = []
+    for tier, info in TIERS.items():
+        providers = []
+        for p in GATEWAYS:
+            gw = live[p]
+            defaults = gw.default_models(tier)
+            choice = model_choice(p, tier, defaults, prefs)
+            providers.append({
+                "key": p, "name": LLM_LABEL[p], "ready": gw.available(), "customized": choice["customized"],
+                "models": [{"id": m, "on": m not in choice["off"], "added": m in choice["added"]} for m in choice["order"]],
+            })
+        tiers.append({"key": tier, "title": info["title"], "providers": providers})
+    return {"tiers": tiers}
+
+
+class ModelChoice(BaseModel):
+    order: list[str] = Field(max_length=40)  # every model, the .env ones and the added ones, tried first to last
+    off: list[str] = Field(default_factory=list, max_length=40)
+
+
+@router.get("/ai-models")
+def ai_models(db: Session = Depends(get_db)):
+    """The models tried inside each free gateway, per kind of task, in order, and which are switched off."""
+    return _models_view(db)
+
+
+@router.put("/ai-models/{tier}/{provider}")
+def save_ai_models(tier: str, provider: str, body: ModelChoice, db: Session = Depends(get_db)):
+    """Save one gateway's model order for one kind of task. Names not in .env are kept as added models."""
+    if tier not in TIERS:
+        raise HTTPException(404, "Unknown kind of task")
+    defaults = _gateway(provider).default_models(tier)
+    order = [m.strip() for m in body.order]
+    bad = [m for m in order if not _MODEL_NAME.match(m)]
+    if bad:
+        raise HTTPException(422, f"\"{bad[0][:60]}\" isn't a model name. Use letters, numbers and . _ : / @ + - only.")
+    order = list(dict.fromkeys(order))
+    order += [m for m in defaults if m not in order]
+    off = [m for m in dict.fromkeys(m.strip() for m in body.off) if m in order]
+    if all(m in off for m in order):
+        raise HTTPException(409, "Keep at least one model switched on, or switch the whole provider off in the AI order.")
+    prefs = dict(provider_prefs.read(db, "models"))
+    tier_prefs = dict(prefs.get(tier) or {})
+    tier_prefs[provider] = {"order": order, "off": off, "added": [m for m in order if m not in defaults]}
+    prefs[tier] = tier_prefs
+    provider_prefs.put(db, "models", prefs)
+    return _models_view(db)
+
+
+@router.post("/ai-models/{tier}/{provider}/reset")
+def reset_ai_models(tier: str, provider: str, db: Session = Depends(get_db)):
+    """Back to the .env models for this gateway and kind of task (added models are forgotten)."""
+    if tier not in TIERS:
+        raise HTTPException(404, "Unknown kind of task")
+    _gateway(provider)
+    prefs = dict(provider_prefs.read(db, "models"))
+    tier_prefs = dict(prefs.get(tier) or {})
+    tier_prefs.pop(provider, None)
+    if tier_prefs:
+        prefs[tier] = tier_prefs
+    else:
+        prefs.pop(tier, None)
+    provider_prefs.put(db, "models", prefs or None)
+    return _models_view(db)
+
+
+class ModelTest(BaseModel):
+    provider: str
+    model: str = Field(min_length=1, max_length=120)
+
+
+@router.post("/ai-models/test")
+def test_ai_model(body: ModelTest):
+    """Ask one model of one gateway a tiny question, to see whether it answers right now (uses one request of quota)."""
+    gw = _gateway(body.provider)
+    model = body.model.strip()
+    if not _MODEL_NAME.match(model):
+        raise HTTPException(422, "That isn't a model name.")
+    if not gw.available():
+        return {"ok": False, "model": model, "seconds": 0, "error": f"No {LLM_LABEL[body.provider]} key is set on the server."}
+    start = time.monotonic()
+    try:
+        answer = gw.try_model(model, "You are a test. Answer in at most five words.", "Say: the model works.")
+    except Exception as e:  # noqa: BLE001 - shown to the editor as the test result
+        return {"ok": False, "model": model, "seconds": round(time.monotonic() - start, 1), "error": str(e)[:400]}
+    return {"ok": True, "model": gw.last_model or model, "seconds": round(time.monotonic() - start, 1), "answer": answer.strip()[:200]}
+
+
 class WebSearchTest(BaseModel):
     query: str = Field(min_length=3, max_length=200)
     provider: str | None = None  # one provider only; all that are on when empty
@@ -168,10 +274,8 @@ def config_view():
             "gemini_embedding": s.gemini_embedding_model,
             "groq_fast": s.groq_model_fast,
             "groq_smart": s.groq_model_smart,
-            "freemodel": " → ".join(s.freemodel_model_list("smart")),  # tried in this order
-            "bynara": " → ".join(s.bynara_model_list("smart")),
-            "tokenharbor": " → ".join(s.tokenharbor_model_list("smart")),
-            "openrouter": " → ".join(s.openrouter_model_list("smart")),
+            # tried in this order (the editor's choice from Settings, else .env)
+            **{p: " → ".join(get_router().providers[p].models_for("smart")) for p in GATEWAYS},
         },
         "keys": {
             "gemini_web": bool(s.gemini_web_url and s.gemini_web_key),

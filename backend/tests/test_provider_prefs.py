@@ -133,3 +133,69 @@ def test_testing_a_search_that_is_off_says_why(api, search_env):
     api.put("/api/settings/web-search", json={"order": [], "on": {"duckduckgo": False}})
     r = api.post("/api/settings/web-search/test", json={"query": "ocean atomics", "provider": "duckduckgo"})
     assert r.status_code == 409 and "not switched on" in r.json()["detail"]
+
+
+# ---- Models inside each free gateway ----------------------------------------------------------------------------
+def _gateway(name, fast=("a", "b", "c"), smart=("s1", "s2")):
+    from app.services.llm.openai_compat import OpenAICompatProvider
+
+    return OpenAICompatProvider(name, "https://gw.example/v1", ["k"], 30, list(fast), list(smart), 30)
+
+
+def test_models_view_lists_the_env_models_of_every_gateway(api):
+    view = api.get("/api/settings/ai-models").json()
+    assert [t["key"] for t in view["tiers"]] == ["smart", "fast"]
+    keys = [p["key"] for p in view["tiers"][0]["providers"]]
+    assert keys == ["freemodel", "bynara", "tokenharbor", "openrouter"]
+    free = view["tiers"][0]["providers"][0]
+    assert [m["id"] for m in free["models"]] == get_settings().freemodel_model_list("smart")
+    assert all(m["on"] and not m["added"] for m in free["models"]) and free["customized"] is False
+
+
+def test_saved_model_order_is_used_by_the_gateway(api):
+    defaults = get_settings().freemodel_model_list("fast")
+    last = defaults[-1]
+    r = api.put("/api/settings/ai-models/fast/freemodel", json={"order": [last, "my-test-model:free"], "off": [defaults[0]]})
+    assert r.status_code == 200
+    fast = next(t for t in r.json()["tiers"] if t["key"] == "fast")
+    free = fast["providers"][0]
+    ids = [m["id"] for m in free["models"]]
+    assert ids[:2] == [last, "my-test-model:free"] and set(defaults) <= set(ids)
+    assert next(m for m in free["models"] if m["id"] == "my-test-model:free")["added"] is True
+    assert free["customized"] is True
+
+    gw = _gateway("freemodel", fast=defaults)
+    assert gw.models_for("fast") == [m for m in ids if m != defaults[0]]
+    assert gw.models_for("smart") == ["s1", "s2"]  # the other kind of task keeps .env's
+    assert _gateway("bynara").models_for("fast") == ["a", "b", "c"]  # other gateways too
+
+    r = api.post("/api/settings/ai-models/fast/freemodel/reset")
+    assert r.status_code == 200
+    assert gw.models_for("fast") == defaults
+
+
+def test_model_order_validation(api):
+    assert api.put("/api/settings/ai-models/fast/groq", json={"order": []}).status_code == 404
+    assert api.put("/api/settings/ai-models/nope/freemodel", json={"order": []}).status_code == 404
+    assert api.put("/api/settings/ai-models/fast/freemodel", json={"order": ["bad name!"]}).status_code == 422
+    defaults = get_settings().freemodel_model_list("fast")
+    assert api.put("/api/settings/ai-models/fast/freemodel", json={"order": defaults, "off": defaults}).status_code == 409
+
+
+def test_model_test_reports_a_missing_key(api, monkeypatch):
+    from app.services.llm.router import get_router
+
+    monkeypatch.setattr(get_router().providers["bynara"], "available", lambda: False)
+    r = api.post("/api/settings/ai-models/test", json={"provider": "bynara", "model": "x-free"}).json()
+    assert r["ok"] is False and "key" in r["error"]
+
+
+def test_model_test_asks_only_that_model(api, monkeypatch):
+    from app.services.llm.router import get_router
+
+    gw = get_router().providers["tokenharbor"]
+    seen = []
+    monkeypatch.setattr(gw, "available", lambda: True)
+    monkeypatch.setattr(gw, "try_model", lambda model, system, user: seen.append(model) or "The model works.")
+    r = api.post("/api/settings/ai-models/test", json={"provider": "tokenharbor", "model": "muse:free"}).json()
+    assert r["ok"] is True and r["answer"] == "The model works." and seen == ["muse:free"]

@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
 import type { AiTier } from '../lib/types'
+import { AiModelsPanel } from './AiModelsPanel'
 import { ProviderOrder, type OrderItem } from './ProviderOrder'
 import { Card, Eyebrow } from './ui'
 
@@ -89,6 +90,7 @@ export function AiOrderCard() {
               onReset={() => void askReset(tab)}
             />
           </div>
+          <AiModelsPanel tier={tab.key} />
         </>
       )}
     </Card>
