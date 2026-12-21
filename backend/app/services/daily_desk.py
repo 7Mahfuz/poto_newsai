@@ -384,6 +384,7 @@ def write_item(db: Session, item: DeskItem, cats: list[dict] | None = None, base
     into a regular item (the same story) are added to its sources."""
     from app.services import social_posts
 
+    coverage = None  # a website story's same story from other sources (DESK_COVERAGE_SEARCH)
     if (item.extra or {}).get("post"):
         try:
             sources, source_check = social_posts.sources_for_post_item(db, item)
@@ -402,8 +403,19 @@ def write_item(db: Session, item: DeskItem, cats: list[dict] | None = None, base
             reason = skipped[0].reason if skipped else "no readable text"
             raise DeskSkip(f"Not written: {reason}.")
         sources += posts
+        db.commit()  # the story's own page is kept whatever the search below does
+        coverage = _coverage(db, item, sources)
+        if coverage:
+            sources += coverage.pop("read")
     db.commit()  # keep the stored page even if the AI fails, so a retry doesn't download it again
     gen = generate_from_sources(db, sources, style_note=social_posts.style_note(sources, p24=(item.stream or "p24") == "p24"))
+    if coverage:
+        # Research card: what was searched and found; their photos are offered (not chosen, rights to confirm).
+        from app.services import web_check
+
+        coverage["photos_added"] = add_photos(gen, web_check.coverage_photos(coverage, {s.image_url for s in sources if s.image_url}))
+        gen.fact_check = {**(gen.fact_check or {}), "web_check": coverage}
+        db.commit()
     if (item.stream or "p24") != "p24":  # General News Review, filtered by state
         gen.stream, gen.region = item.stream, item.region
         db.commit()
@@ -415,6 +427,31 @@ def write_item(db: Session, item: DeskItem, cats: list[dict] | None = None, base
         cats, _ = p24_categories.load(db)
     file_article(db, gen, item, cats, base_url=base_url)
     return gen
+
+
+def _coverage(db: Session, item: DeskItem, sources: list[RawArticle]) -> dict | None:
+    """The same story from other sources, for a website story's first draft (DESK_COVERAGE_SEARCH): search it on
+    the web (Google through Apify and every other search that is on), read the pages that tell the same story.
+    Returns the web check with "read": the stored pages to write from too; None when not searched. Events are
+    left alone (listings and calendars aren't stories). Never fails the draft."""
+    from app.services import web_check, websearch
+
+    page = next((s for s in sources if (s.url or "").startswith("http") and s.text), None)
+    if (not get_settings().desk_coverage_search or page is None or item.section == "events"
+            or not any(websearch.configured(p) for p in websearch.PROVIDERS)):
+        return None
+    try:
+        res = web_check.coverage(page.title or item.title, page.published_at or item.published_at, item.org_name, sources)
+        read, failed = web_check.read_pages(db, res.pop("to_add"))
+    except Exception as e:  # noqa: BLE001 - other coverage is a bonus
+        db.rollback()
+        log.info("Desk item %s: other coverage not searched (%s)", item.id, e)
+        return None
+    res["read"] = [r for r in read if r not in sources]
+    res["added"] = [{"url": r.url, "title": r.title, "outlet": web_check._host(r.url)} for r in res["read"]]
+    res["not_added"] = failed
+    log.info("Desk item %s: %d same-story pages from other sources", item.id, len(res["read"]))
+    return res
 
 
 def _ask_tags(db: Session, gen: GeneratedArticle, item: DeskItem, cats: list[dict]) -> dict:
@@ -500,7 +537,8 @@ def story_pictures(db: Session, gen: GeneratedArticle, item: DeskItem, base_url:
             c.update(provider="coverage", coverage_verdict="same")
             extra.append(c)
     has_real = any(c.get("provider") in ("source", "upload", "listing", "published") for c in cands + extra)
-    quick = _quick_searches() if not has_real and not note and get_settings().desk_web_search else []
+    searched = bool((gen.fact_check or {}).get("web_check"))  # other coverage was searched when it was written
+    quick = _quick_searches() if not has_real and not note and not searched and get_settings().desk_web_search else []
     if quick:
         # A website story with no photo of its own: look for the same story elsewhere and offer its photos.
         try:

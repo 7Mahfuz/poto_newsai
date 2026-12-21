@@ -462,3 +462,88 @@ def test_a_website_story_without_a_photo_gets_photos_from_other_coverage(db, fak
     cov = [c for c in gen.image_candidates if c["provider"] == "coverage"]
     assert [c["url"] for c in cov] == ["https://news.test/p.jpg"] and asked == [["bing_news"]]  # never Google: a minute and credit
     assert gen.image_credit == "Potomac24"  # offered, not chosen: the card shows until the editor picks
+
+
+# ---- a website story's first draft: the same story from other sources (DESK_COVERAGE_SEARCH) -----------------------
+def _coverage_on(monkeypatch, pages, readable=("https://news.test/same",)):
+    from app.config import get_settings
+    from app.services import picked, web_check
+
+    monkeypatch.setattr(get_settings(), "desk_coverage_search", True)
+    asked = []
+
+    def fake_check(headline, when=None, org_name=None, **k):
+        asked.append({"headline": headline, **k})
+        return {"pages": [dict(p) for p in pages], "same": sum(p["verdict"] == "same" for p in pages), "providers": ["apify_google", "bing_news"],
+                "errors": {}, "query": headline, "checked_at": NOW.isoformat()}
+
+    def store(db_, picks):
+        if picks[0].url not in readable:
+            return [], [type("Skip", (), {"reason": "the site asks programs not to read this page"})()]
+        src = db_.query(Source).first()
+        raw = RawArticle(source_id=src.id, url=picks[0].url, title=picks[0].title or "Page", text=TEXT_A + " Other outlet detail.",
+                         image_url="https://news.test/own.jpg", status="picked")
+        db_.add(raw)
+        db_.flush()
+        return [raw], []
+
+    monkeypatch.setattr(web_check, "check", fake_check)
+    monkeypatch.setattr(picked, "store_picks", store)
+    return asked
+
+
+def test_a_website_story_is_written_from_the_same_story_on_other_sites(db, fake, stored_page, ai_images, monkeypatch):
+    asked = _coverage_on(monkeypatch, [
+        {"url": "https://news.test/same", "title": "Acme raises $5M", "outlet": "news.test", "verdict": "same", "words": 0.9,
+         "image_url": "https://news.test/own.jpg"},
+        {"url": "https://blocked.test/x", "title": "Acme raises $5M", "outlet": "blocked.test", "verdict": "unreadable", "hint": "same",
+         "image_url": "https://blocked.test/photo.jpg"},
+        {"url": "https://news.test/other", "title": "Acme hires", "outlet": "news.test", "verdict": "different", "image_url": "https://news.test/x.jpg"},
+    ])
+    item = _queued(db)
+    stats = daily_desk.step_write(db, [], limit=5)
+    assert stats["written"] == 1
+    gen = db.get(GeneratedArticle, db.get(DeskItem, item.id).article_id)
+    urls = sorted(s.url for s in gen.sources)
+    assert urls == ["https://a.test/1", "https://news.test/same"]  # its own page + the same story elsewhere
+    assert asked[0].get("providers") is None  # every search that is on, Google included
+    wc = gen.fact_check["web_check"]
+    assert [x["url"] for x in wc["added"]] == ["https://news.test/same"]
+    photos = {c["url"]: c["provider"] for c in gen.image_candidates}
+    assert photos.get("https://news.test/own.jpg") == "source"  # the added page's own photo
+    assert photos.get("https://blocked.test/photo.jpg") == "coverage"  # a same-story page that blocks the app: photo only
+    assert "https://news.test/x.jpg" not in photos  # another story's photo never comes in
+    assert gen.image_url == "https://a.test/photo.jpg"  # the story's own photo stays chosen
+
+
+def test_coverage_search_can_be_switched_off_and_skips_events(db, fake, stored_page, ai_images, monkeypatch):
+    from app.config import get_settings
+
+    asked = _coverage_on(monkeypatch, [])
+    daily_desk.step_write(db, [], limit=5) if _queued(db, section="events", event_start=NOW + timedelta(days=3), url="https://a.test/ev") else None
+    assert asked == []  # an event listing isn't searched
+    monkeypatch.setattr(get_settings(), "desk_coverage_search", False)
+    _queued(db, url="https://a.test/2")
+    daily_desk.step_write(db, [], limit=5)
+    assert asked == []
+
+
+def test_a_failing_coverage_search_never_stops_the_draft(db, fake, stored_page, ai_images, monkeypatch):
+    from app.services import web_check
+
+    _coverage_on(monkeypatch, [])
+    monkeypatch.setattr(web_check, "coverage", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("search down")))
+    item = _queued(db)
+    assert daily_desk.step_write(db, [], limit=5)["written"] == 1
+    gen = db.get(GeneratedArticle, db.get(DeskItem, item.id).article_id)
+    assert [s.url for s in gen.sources] == ["https://a.test/1"]
+
+
+def test_stock_pictures_on_other_outlets_pages_are_not_offered():
+    from app.services import web_check
+
+    res = {"pages": [
+        {"url": "https://a.test/1", "outlet": "a.test", "verdict": "same", "image_url": "https://a.test/wp-content/uploads/AdobeStock_2204.jpeg"},
+        {"url": "https://b.test/1", "outlet": "b.test", "verdict": "maybe", "image_url": "https://media.gettyimages.com/id/1/photo.jpg"},
+        {"url": "https://c.test/1", "outlet": "c.test", "verdict": "same", "image_url": "https://c.test/terrion-lab.jpg"}]}
+    assert [c["url"] for c in web_check.coverage_photos(res)] == ["https://c.test/terrion-lab.jpg"]

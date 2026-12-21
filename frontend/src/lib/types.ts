@@ -281,6 +281,8 @@ export interface WebCheck {
   note?: string
   /** Photos from the same-story pages that were added to the picture list. */
   photos_added?: number
+  /** A Daily Desk website story: same-story pages from other sites it was written from, when first drafted. */
+  added?: { url: string; title: string; outlet: string }[]
 }
 
 /** used: combined into the draft · blocked: the site blocks the app · other_story / no_date: read and left out ·

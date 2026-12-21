@@ -334,22 +334,13 @@ def _add_web_pages(db: Session, a: GeneratedArticle) -> dict:
     tell the same story and add them to the draft's sources. Returns what happened, saved as fact_check.web_rewrite
     for the Review page: {"searched_at", "query", "providers", "errors", "added": [...], "not_added": [...],
     "same", "opened", "google_reused"}."""
-    from urllib.parse import urlparse
-
-    from app.services.picked import Pick, store_picks
-
     res = web_check.for_rewrite(db, a)
-    added, not_added = [], []
-    for p in res.pop("to_add"):
-        host = (urlparse(p["url"]).hostname or "").removeprefix("www.")
-        found, skipped = store_picks(db, [Pick(url=p["url"], title=(p.get("title") or "").strip(), outlet=host or "Web page",
-                                               category="Business")])
-        if not found:
-            not_added.append({"url": p["url"], "title": p.get("title"), "why": skipped[0].reason if skipped else "no article text"})
-            continue
-        if found[0] not in a.sources:
-            social_posts.add_to_draft(db, a.id, found[0], "web")
-            added.append({"url": p["url"], "title": p.get("title") or found[0].title, "outlet": p.get("outlet") or host})
+    added = []
+    got, not_added = web_check.read_pages(db, res.pop("to_add"))
+    for raw in got:
+        if raw not in a.sources:
+            social_posts.add_to_draft(db, a.id, raw, "web")
+            added.append({"url": raw.url, "title": raw.title, "outlet": web_check._host(raw.url)})
     res["photos_added"] = daily_desk.add_photos(a, web_check.coverage_photos(res, {s.image_url for s in a.sources if s.image_url}))
     summary = {"searched_at": res["checked_at"], "query": res["query"], "providers": res["providers"],
                "errors": res["errors"], "added": added, "not_added": not_added, "same": res["same"],

@@ -203,6 +203,10 @@ class Settings(BaseSettings):
     desk_max_drafts_per_run: int = 6
     desk_lookback_hours: int = 36
     desk_web_search: bool = True  # a post with no readable link: look its headline up on the web (search providers below)
+    # A website story, when its draft is first written: search the same story on the web (every search that is on,
+    # Google through Apify included: about a minute and $0.0045 a draft), read the pages that tell the same story,
+    # write from all of them and offer their photos. Off: written from its own page (and its posts) only.
+    desk_coverage_search: bool = True
 
     # Web search without AI: "Find this story on the web" (Review) and the social-post lookup above. Providers are
     # tried in WEB_SEARCH_PROVIDERS order; one that isn't switched on or has no key is skipped. Results are merged.

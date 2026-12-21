@@ -73,6 +73,7 @@ def _no_live_story_checks(monkeypatch):
     monkeypatch.setattr(social_posts, "ai_same_story", lambda *a, **k: (None, ""))
     s = get_settings()
     monkeypatch.setattr(s, "desk_web_search", False)
+    monkeypatch.setattr(s, "desk_coverage_search", False)  # tests that want it switch it on
     # Only Bing News (whose RSS read tests fake through fetch_source) may search; the rest would go online.
     for name, off in (("duckduckgo_enabled", False), ("ddgs_enabled", False), ("searxng_url", ""),
                       ("brave_api_key", ""), ("tavily_api_key", ""), ("exa_api_key", ""), ("apify_google_enabled", False)):

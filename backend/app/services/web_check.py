@@ -210,6 +210,11 @@ def check(headline: str, when: datetime | None = None, org_name: str | None = No
     return out
 
 
+# Other outlets often illustrate a story with a stock picture: not a real picture of it (the client refuses those).
+STOCK_PHOTO = re.compile(r"adobestock|shutterstock|gettyimages|istockphoto|\bistock|depositphotos|dreamstime|123rf|alamy|"
+                         r"stock[-_]?photo|bigstock|pexels|unsplash|pixabay", re.I)
+
+
 def coverage_photos(res: dict, known: set[str] | None = None) -> list[dict]:
     """Photos of the pages that tell the same story (or maybe do, or that couldn't be read but whose search result
     looks like it): the story's real pictures from other outlets. Rights unknown until the editor confirms them."""
@@ -219,7 +224,7 @@ def coverage_photos(res: dict, known: set[str] | None = None) -> list[dict]:
     for p in res.get("pages") or []:
         img = p.get("image_url")
         same = p["verdict"] in ("same", "maybe") or (p["verdict"] == "unreadable" and p.get("hint") in ("same", "maybe"))
-        if not img or not same or img in seen:
+        if not img or not same or img in seen or STOCK_PHOTO.search(img):
             continue
         seen.add(img)
         c = source_candidate(img, p.get("outlet"), p["url"])
@@ -273,13 +278,8 @@ def check_article(db, a, query: str | None = None, providers: list[str] | None =
     org = db.scalar(select(DeskItem.org_name).where(DeskItem.article_id == a.id).limit(1))
     judge_by = None
     if strict:
-        # A headline of a few words matches any page (relates() can't judge under 4 words): judge pages against
-        # the headline and its source's opening lines instead, the way a post's opening is judged.
-        from app.services.social_posts import _words
-
-        if len(_words(headline) - _words(org or "")) < 6:
-            lead = next((s.text for s in titled if s.title == headline and s.text), "") or (real[0].text if real and real[0].text else "")
-            judge_by = f"{headline}. {' '.join(lead.split())}"[:300] if lead else None
+        lead = next((s.text for s in titled if s.title == headline and s.text), "") or (real[0].text if real and real[0].text else "")
+        judge_by = fuller_headline(headline, org, lead)
     res = check(headline, when, org, draft_text=f"{a.headline}\n{a.dek or ''}\n{a.body_md}",
                 source_texts=[f"{s.title or ''}\n{s.text or ''}" for s in a.sources], own_urls=[s.url for s in real],
                 query=query, providers=providers, extra_hits=extra_hits, pages=pages, judge_by=judge_by)
@@ -287,9 +287,56 @@ def check_article(db, a, query: str | None = None, providers: list[str] | None =
     return res
 
 
-# ---- reading the web for a rewrite -------------------------------------------------------------------------
-REWRITE_OPEN = 8  # result pages opened when a rewrite reads the web
+# ---- the same story from other sources: for a new draft and for a rewrite ------------------------------------
+REWRITE_OPEN = 8  # result pages opened when a draft or a rewrite reads the web
 REWRITE_ADD = 4  # same-story pages at most added to the draft's sources
+
+
+def fuller_headline(headline: str, org_name: str | None, lead: str | None) -> str | None:
+    """A headline of a few words matches any page (relates() can't judge under 4 words): then pages are judged
+    against the headline and its source's opening lines, the way a post's opening is judged. None: the headline
+    is enough."""
+    from app.services.social_posts import _words
+
+    if len(_words(headline or "") - _words(org_name or "")) >= 6 or not (lead or "").strip():
+        return None
+    return f"{headline}. {' '.join(lead.split())}"[:300]
+
+
+def same_pages(res: dict, own_urls) -> list[dict]:
+    """The opened pages that tell the same story and aren't sources yet, best first, at most REWRITE_ADD. Only
+    "same": a "maybe" could be another story, and a wrong page would put wrong facts in the story."""
+    own = {websearch.norm_url(u) for u in own_urls if u}
+    same = [p for p in res["pages"] if p["verdict"] == "same" and websearch.norm_url(p["url"]) not in own]
+    same.sort(key=lambda p: p.get("words") or 0, reverse=True)
+    return same[:REWRITE_ADD]
+
+
+def read_pages(db, pages: list[dict]) -> tuple[list, list[dict]]:
+    """Read and store the chosen pages as articles: (stored articles, [{"url", "title", "why"}] not readable)."""
+    from app.services.picked import Pick, store_picks
+
+    got, failed = [], []
+    for p in pages:
+        found, skipped = store_picks(db, [Pick(url=p["url"], title=(p.get("title") or "").strip(),
+                                               outlet=_host(p["url"]) or "Web page", category="Business")])
+        if found:
+            got.append(found[0])
+        else:
+            failed.append({"url": p["url"], "title": p.get("title"), "why": skipped[0].reason if skipped else "no article text"})
+    return got, failed
+
+
+def coverage(headline: str, when: datetime | None, org_name: str | None, sources: list) -> dict:
+    """A new draft's story on the web (every search that is on, Google through Apify included): opens up to
+    REWRITE_OPEN result pages and judges each. "to_add": the same-story pages to write from as well."""
+    real = [s for s in sources if (s.url or "").startswith("http")]
+    lead = next((s.text for s in real if s.text and s.title == headline), "") or next((s.text for s in real if s.text), "")
+    res = check(headline, when, org_name, own_urls=[s.url for s in real], pages=REWRITE_OPEN,
+                judge_by=fuller_headline(headline, org_name, lead))
+    res["headline"] = headline
+    res["to_add"] = same_pages(res, [s.url for s in real])
+    return res
 
 
 def saved_google_hits(a) -> list[websearch.Hit]:
@@ -314,10 +361,7 @@ def for_rewrite(db, a) -> dict:
     if saved:
         providers = [p for p in websearch.order() if p != "apify_google" and websearch.configured(p)] or None
     res = check_article(db, a, providers=providers, extra_hits=saved, pages=REWRITE_OPEN, strict=True)
-    own = {websearch.norm_url(s.url) for s in a.sources if s.url}
-    same = [p for p in res["pages"] if p["verdict"] == "same" and websearch.norm_url(p["url"]) not in own]
-    same.sort(key=lambda p: p.get("words") or 0, reverse=True)
-    res["to_add"] = same[:REWRITE_ADD]
+    res["to_add"] = same_pages(res, [s.url for s in a.sources])
     res["google_reused"] = bool(saved)
     res["custom"] = None
     return res

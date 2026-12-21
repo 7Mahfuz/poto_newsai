@@ -103,6 +103,12 @@ export function ResearchCard({ article, onUpdated, onOpenGoogle }: { article: Ar
           </Tip>
         )}
       </div>
+      {wc?.added && wc.added.length > 0 && (
+        <p className="mt-3 rounded-lg bg-panel-2 px-3 py-2 text-xs text-muted">
+          Also written from the same story on {[...new Set(wc.added.map((x) => x.outlet))].join(', ')} (found when the draft was made).
+          {wc.photos_added ? ` ${wc.photos_added} photo${wc.photos_added === 1 ? '' : 's'} from other coverage ${wc.photos_added === 1 ? 'is' : 'are'} in the Images list.` : ''}
+        </p>
+      )}
       <Trail article={article} search={sc?.search} addButton={addButton} />
       <SearchAgain article={article} wc={wc} defaultQuery={wc?.query || sc?.search?.query || article.sources.find((s) => s.title)?.title || article.headline} onUpdated={onUpdated} />
       {wc && <WebCheckResult wc={wc} addButton={addButton} />}

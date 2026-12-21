@@ -838,3 +838,26 @@ pages, judge_by)`, `api/articles.regenerate_article` / `_add_web_pages`, `writer
 `schemas.RegenerateIn` (`min_words`, `max_words`, `use_web`), `models.GeneratedArticle.word_count`;
 `tests/test_rewrite_length_web.py` (8 new). Frontend: `lib/words.ts`, `Review.tsx` (Regenerate), `Queue.tsx`,
 `ResearchCard.tsx`, `types.ts`, `api.ts`.
+
+## 46. A website story's first draft combines the same story from other sites, with their photos (2026-12-21) 👀
+- When a Daily Desk **website** story is first written (hourly run, Refresh, Write draft; Potomac24 and General
+  News), it now searches the same story with every search that is on (**Google through Apify** first), opens up to
+  8 result pages, and writes from its own page + its organization's LinkedIn/Facebook posts that passed the checks +
+  up to 4 pages judged **the same story**. "Maybe" pages and other stories are never used. Post stories already did
+  this (#38).
+- **Photos:** the added pages' own photos join the picture list as source photos; same-story pages that block the
+  app give only their photo ("Other coverage"). Another story's photo never comes in. Nothing is chosen over the
+  story's own photo (or the news card when it has none); rights to confirm.
+  Pictures from stock libraries on other outlets' pages (AdobeStock, Getty, Shutterstock, ...) are never offered.
+- Research card: "Also written from the same story on …" and the search's results (`fact_check.web_check`).
+- Several sources always get the "combine into one complete article" writer note (before: only with a post).
+- `DESK_COVERAGE_SEARCH=true` (default). With Google on it adds about a minute and $0.0045 of Apify credit per
+  draft (a 30-draft refresh: roughly 15 more minutes with 2 drafts at a time, ~$0.14). Turn it off to go back.
+  A failing search never stops the draft. Events aren't searched.
+- **LinkedIn:** the organization's own LinkedIn/Facebook posts (read through Apify) are combined as before. Other
+  people's LinkedIn posts can't be searched or read: LinkedIn has no public search and asks programs not to read
+  its pages, so LinkedIn results from Google are not used.
+
+Code: `daily_desk._coverage` / `write_item`, `web_check.coverage` / `fuller_headline` / `same_pages` / `read_pages`,
+`social_posts.style_note`, `config.desk_coverage_search`; `tests/test_daily_desk.py` (3 new). Frontend:
+`ResearchCard.tsx`, `types.ts`.

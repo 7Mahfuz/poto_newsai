@@ -1005,7 +1005,7 @@ def style_note(sources: list[RawArticle], p24: bool = False) -> str | None:
     notes = []
     if sources and all(_is_post(s) for s in sources):
         notes.append(POST_ONLY_NOTE)
-    elif len(sources) > 1 and any(_is_post(s) for s in sources):
+    elif len(sources) > 1:  # a post with its pages, or a page with the same story from other sources
         notes.append(COMBINE_NOTE)
     if p24:
         notes.append(NO_PLATFORM_NOTE)
