@@ -94,7 +94,7 @@ def search_env(monkeypatch):
 
 
 def test_web_search_order_and_switches_are_saved_and_used(api, search_env):
-    assert websearch.order()[0] == "duckduckgo" and websearch.configured("duckduckgo")
+    assert websearch.order()[0] == "apify_google" and websearch.configured("duckduckgo")  # Google first by default
     r = api.put("/api/settings/web-search", json={"order": ["exa", "bing_news"], "on": {"duckduckgo": False}})
     assert r.status_code == 200 and r.json()["customized"] is True
     assert websearch.order()[:3] == ["exa", "bing_news", "duckduckgo"]  # the rest follow
@@ -124,7 +124,7 @@ def test_web_search_validation_and_reset(api, search_env):
 
     api.put("/api/settings/web-search", json={"order": ["exa"], "on": {"duckduckgo": False}})
     back = api.post("/api/settings/web-search/reset").json()
-    assert back["customized"] is False and websearch.configured("duckduckgo") and websearch.order()[0] == "duckduckgo"
+    assert back["customized"] is False and websearch.configured("duckduckgo") and websearch.order()[0] == "apify_google"
 
 
 def test_testing_a_search_that_is_off_says_why(api, search_env):

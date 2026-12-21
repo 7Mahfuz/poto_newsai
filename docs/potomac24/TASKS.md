@@ -808,3 +808,33 @@ illustration in 13-14 s.
 - **LinkedIn**: no official access to other organizations' pages (the API only serves pages you admin). Covered
   on demand through Apify instead (#28).
 - **Facebook**: no official access without page admin rights in the Meta Graph API. Covered through Apify (#28).
+
+## 45. Google through Apify by default; word counts and a word range; Rewrite reads the web (2026-12-21) 👀
+- **Google (Apify) is the default search:** on by default (`APIFY_GOOGLE_ENABLED=true`; it still needs an
+  `APIFY_TOKEN`) and first in `WEB_SEARCH_PROVIDERS`. Research > Search again ticks it by default (untick it for a
+  quick, free search). A choice saved in Settings > Web search still wins. The Daily Desk's background photo search
+  for website stories still skips it (a minute and credit for each draft).
+- **Word count:** every draft card ("612 words") and the Review page ("612 words · 3 min read" under the
+  subheadline; live in the Body label while editing). Counts the story body only: not the headline, subheadline,
+  link addresses or the "How to get involved" box. Server `draft_info.word_count`, browser `lib/words.ts` (same rule).
+- **Word range for Rewrite with AI:** presets Any / Short 250–350 / Standard 400–600 / Long 700–900, or From/To
+  (50–3,000). Kept per browser. It is the last line of the editor note, so it wins over the prompt's, the tone's
+  and the desk's lengths; the writer is told to write shorter rather than add anything the sources don't say. The
+  toast reports the length it came out at, and says why when it is short.
+- **Read Google and other web results first** (Rewrite, on by default, kept per browser): searches the story with
+  every search that is on (reuses the editor's last Google search from the Google panel instead of a new one),
+  opens up to 8 result pages, and adds at most 4 that are judged **the same story** to the draft's sources, then
+  writes from all of them. "Maybe" and other stories are never added. The result is saved as
+  `fact_check.web_check` (Research card) and `fact_check.web_rewrite` (what was added, what couldn't be read).
+  Takes about 1–3 minutes with Google; a seconds counter runs on the button.
+- **Short headlines:** a headline of under 6 meaningful words matched every page (the word check can't judge so
+  few words). The rewrite's web reading now judges pages against the headline plus its source's opening lines.
+- **Fixes on the way:** Rewrite of a story-cluster draft now keeps pages added to the draft (before, it wrote from
+  the cluster's articles only and dropped them); a rewrite keeps `source_check`, `web_check` and `google` (as
+  Re-run checks already did) instead of wiping them.
+
+Code: `config.py`, `websearch.py` (unchanged logic), `web_check.for_rewrite` / `saved_google_hits` / `check(extra_hits,
+pages, judge_by)`, `api/articles.regenerate_article` / `_add_web_pages`, `writer.word_range_note`,
+`schemas.RegenerateIn` (`min_words`, `max_words`, `use_web`), `models.GeneratedArticle.word_count`;
+`tests/test_rewrite_length_web.py` (8 new). Frontend: `lib/words.ts`, `Review.tsx` (Regenerate), `Queue.tsx`,
+`ResearchCard.tsx`, `types.ts`, `api.ts`.

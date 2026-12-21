@@ -796,6 +796,14 @@ function DraftCard({ a, i }: { a: ArticleCard; i: number }) {
             <Tip tip={{ title: 'Drafted', description: `${new Date(a.created_at).toLocaleString()} — when NewsAI wrote this draft.` }}>
               <span>Drafted {ago(a.created_at)}</span>
             </Tip>
+            {a.word_count > 0 && (
+              <>
+                <span aria-hidden>·</span>
+                <Tip tip={{ title: 'Length', description: `${a.word_count.toLocaleString()} words in the story body (about ${Math.max(1, Math.round(a.word_count / 230))} min read). Set a word range under Rewrite with AI on the draft.` }}>
+                  <span>{a.word_count.toLocaleString()} words</span>
+                </Tip>
+              </>
+            )}
             {a.link_count > 0 && (
               <>
                 <span aria-hidden>·</span>

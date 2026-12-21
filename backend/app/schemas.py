@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
 
 
 class ORM(BaseModel):
@@ -242,6 +242,7 @@ class ArticleCard(ORM):
     link_count: int = 0  # source pages plus the links found in them
     # Deadline and event day: [{"label", "at", "date_only", "time"?, "kind": deadline | event, "what"}]
     key_dates: list[dict] = []
+    word_count: int = 0  # words in the story's body
     created_at: datetime
 
 
@@ -265,6 +266,7 @@ class ArticleDetail(ORM):
     p24_categories: list | None = None
     story_type: str = "news"
     key_dates: list[dict] = []
+    word_count: int = 0  # words in the story's body
     status: str
     originality_score: float | None
     originality_detail: dict | None
@@ -366,6 +368,18 @@ class ImageRemakeIn(BaseModel):
 class RegenerateIn(BaseModel):
     tone: Literal["neutral", "explanatory", "brief", "detailed"] = "neutral"
     note: str | None = Field(None, max_length=500)
+    # Length of the rewritten story's body, in words (both or either; replaces the tone's length).
+    min_words: int | None = Field(None, ge=50, le=3000)
+    max_words: int | None = Field(None, ge=50, le=3000)
+    # Search the story on the web first (Google through Apify and the other searches that are on), read the pages
+    # that tell the same story, add them to the sources and write from all of them.
+    use_web: bool = False
+
+    @model_validator(mode="after")
+    def _range(self):
+        if self.min_words and self.max_words and self.min_words > self.max_words:
+            raise ValueError("The smallest word count is bigger than the largest. Swap them.")
+        return self
 
 
 class ComposeIn(BaseModel):

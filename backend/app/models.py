@@ -147,6 +147,13 @@ class GeneratedArticle(Base):
     cluster: Mapped[StoryCluster | None] = relationship(back_populates="generated")
     sources: Mapped[list[RawArticle]] = relationship(secondary="generated_article_sources")
 
+    @property
+    def word_count(self) -> int:
+        """Words in the story's body (not counting the "How to get involved" link box): read by the schemas."""
+        from app.services.draft_info import word_count
+
+        return word_count(self.body_md)
+
 
 class GeneratedArticleSource(Base):
     __tablename__ = "generated_article_sources"

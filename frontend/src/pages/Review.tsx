@@ -45,6 +45,8 @@ import { useConfirm } from '../lib/confirm'
 import { prepareImage, toBase64 } from '../lib/files'
 import { ago, easternDate, host, isDateOnly, pct } from '../lib/format'
 import { alpha, inkFor } from '../lib/ink'
+import { LENGTH_PRESETS, loadRewritePrefs, MAX_WORDS, MIN_WORDS, rangeProblem, saveRewritePrefs, wordCount, wordsLabel } from '../lib/words'
+import type { RewritePrefs } from '../lib/words'
 import { chosenImage, DEFAULT_OVERLAP_THRESHOLD, imageRightsUnconfirmed, reviewRisks } from '../lib/types'
 import type { ArticleDetail, ArticlePatch, FactCheck, HeadlineIdea, ImageCandidate, PolishAction, RawArticleDetail, ReviewAction, ReviewRisk, SourceLink, StoryType } from '../lib/types'
 
@@ -381,7 +383,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
                 <Field label="Subheadline">
                   <Input value={draft.dek} onChange={(e) => setDraft({ ...draft, dek: e.target.value })} placeholder="One sentence under the headline" />
                 </Field>
-                <Field label="Body" hint="Markdown: blank line between paragraphs, ## for subheads. Saving re-checks the wording against the sources.">
+                <Field label={`Body · ${wordCount(draft.body_md).toLocaleString()} words`} hint="Markdown: blank line between paragraphs, ## for subheads. Saving re-checks the wording against the sources.">
                   <Textarea value={draft.body_md} onChange={(e) => setDraft({ ...draft, body_md: e.target.value })} rows={22} className="font-serif text-[1.0625rem]" />
                 </Field>
                 <Field label="Summary">
@@ -400,7 +402,10 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
               <>
                 <h1 className="display mt-3 text-3xl font-bold leading-[1.05] sm:text-[2.6rem]">{article.headline}</h1>
                 {article.dek && <p className="mt-4 font-serif text-xl italic leading-snug text-muted">{article.dek}</p>}
-                <div className="prose dark:prose-invert mt-8 max-w-none font-serif text-[1.125rem] leading-[1.75] prose-p:text-ink/90 prose-headings:font-display prose-headings:tracking-tight prose-a:text-accent prose-strong:text-ink prose-blockquote:border-accent/60">
+                <Tip tip={{ title: 'Length', description: 'Words in the story body, not counting the headline, subheadline or the “How to get involved” box. Set a word range under Rewrite with AI.' }}>
+                  <p className="mt-4 inline-block text-xs uppercase tracking-wider text-faint">{wordsLabel(article.word_count)}</p>
+                </Tip>
+                <div className="prose dark:prose-invert mt-4 max-w-none font-serif text-[1.125rem] leading-[1.75] prose-p:text-ink/90 prose-headings:font-display prose-headings:tracking-tight prose-a:text-accent prose-strong:text-ink prose-blockquote:border-accent/60">
                   <Markdown>{article.body_md}</Markdown>
                 </div>
                 <p className="mt-8 border-t border-line-soft pt-4 text-sm text-faint">
@@ -1050,15 +1055,51 @@ function Regenerate({
 }) {
   const [tone, setTone] = useState('neutral')
   const [note, setNote] = useState('')
+  const [prefs, setPrefs] = useState<RewritePrefs>(loadRewritePrefs)
+  const update = (p: Partial<RewritePrefs>) =>
+    setPrefs((cur) => {
+      const next = { ...cur, ...p }
+      saveRewritePrefs(next)
+      return next
+    })
+  const problem = rangeProblem(prefs.min, prefs.max)
+  const ranged = prefs.min !== null || prefs.max !== null
+  const asked = prefs.min !== null && prefs.max !== null ? `${prefs.min}–${prefs.max}` : prefs.min !== null ? `at least ${prefs.min}` : prefs.max !== null ? `at most ${prefs.max}` : ''
+  const seconds = useSeconds()
   const regen = useMutation({
-    mutationFn: () => api.regenerate(article.id, tone, note || undefined),
+    mutationFn: () => {
+      seconds.start()
+      return api.regenerate(article.id, { tone, note: note || undefined, min_words: prefs.min, max_words: prefs.max, use_web: prefs.useWeb })
+    },
     onSuccess: (d) => {
       onDone(d)
-      toast.success('Draft rewritten', { description: d.headline })
+      const n = d.word_count
+      const short = prefs.min !== null && n < prefs.min * 0.9
+      const long = prefs.max !== null && n > prefs.max * 1.1
+      const length = ranged
+        ? ` ${n.toLocaleString()} words (you asked ${asked}).${short ? ' The sources may not hold enough facts for more: nothing is invented to fill it.' : long ? ' A bit long: use Shorter under AI tools, or rewrite again.' : ''}`
+        : ` ${n.toLocaleString()} words.`
+      const web = prefs.useWeb ? d.fact_check?.web_rewrite : undefined
+      if (web && web.added.length > 0) {
+        const outlets = [...new Set(web.added.map((x) => x.outlet))].join(', ')
+        toast.success(`Rewritten with ${web.added.length} more ${web.added.length === 1 ? 'page' : 'pages'} from the web`, {
+          description: `Added to the sources: ${outlets}.${length}`,
+        })
+      } else if (web) {
+        const failed = Object.keys(web.errors).length
+        toast.info('Rewritten from the existing sources', {
+          description: `${web.opened ? `No other page clearly told the same story (${web.opened} opened).` : 'The web search found no other pages.'}${failed ? ` ${failed} search${failed === 1 ? '' : 'es'} failed.` : ''} See Research for what was found.${length}`,
+        })
+      } else {
+        toast.success('Draft rewritten', { description: `${d.headline}.${length}` })
+      }
     },
     onError: (e: Error) => toast.error("Draft wasn't rewritten", { description: e.message }),
+    onSettled: () => seconds.stop(),
   })
   const signedOff = article.status === 'approved' || article.status === 'published'
+  const preset = LENGTH_PRESETS.find((p) => p.min === prefs.min && p.max === prefs.max)
+  const num = (v: string) => (v.trim() === '' ? null : Math.round(Number(v)) || null)
   return (
     <Card className="scroll-mt-24 p-5">
       <div id="rewrite-panel" />
@@ -1079,38 +1120,144 @@ function Regenerate({
           </Button>
         </div>
       ) : (
-        <div className="mt-3 space-y-2">
+        <div className="mt-3 space-y-3">
           <Select
             value={tone}
             onChange={(e) => setTone(e.target.value)}
             aria-label="Style"
             disabled={regen.isPending}
-            tip={{ title: 'Writing style', description: 'Choose the format and length for the rewritten draft.' }}
+            tip={{ title: 'Writing style', description: 'Choose the format for the rewritten draft. A word range below replaces the length of Brief and Detailed.' }}
           >
             <option value="neutral">Neutral news story</option>
             <option value="explanatory">Explainer (why it matters)</option>
-            <option value="brief">Brief (250–350 words)</option>
-            <option value="detailed">Detailed (600–800 words)</option>
+            <option value="brief">Brief{ranged ? '' : ' (250–350 words)'}</option>
+            <option value="detailed">Detailed{ranged ? ' (with subheads)' : ' (600–800 words)'}</option>
           </Select>
+
+          <fieldset disabled={regen.isPending} className="space-y-2">
+            <div className="flex items-baseline justify-between gap-2">
+              <legend className="text-[0.8125rem] font-medium text-muted">Length</legend>
+              <span className="text-xs text-faint">Now {article.word_count.toLocaleString()} words</span>
+            </div>
+            <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Length presets">
+              {LENGTH_PRESETS.map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  role="radio"
+                  aria-checked={preset === p}
+                  onClick={() => update({ min: p.min, max: p.max })}
+                  className={clsx(
+                    'rounded-full border px-2.5 py-0.5 text-xs transition-colors',
+                    preset === p ? 'border-accent bg-accent/10 text-ink' : 'border-line text-muted hover:text-ink',
+                  )}
+                >
+                  {p.label}
+                  {p.min !== null && <span className="text-faint"> {p.min}–{p.max}</span>}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2 text-sm text-muted">
+              <span>From</span>
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={MIN_WORDS}
+                max={MAX_WORDS}
+                step={50}
+                value={prefs.min ?? ''}
+                onChange={(e) => update({ min: num(e.target.value) })}
+                placeholder="any"
+                aria-label="Fewest words"
+                className="h-8 w-20 text-center"
+              />
+              <span>to</span>
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={MIN_WORDS}
+                max={MAX_WORDS}
+                step={50}
+                value={prefs.max ?? ''}
+                onChange={(e) => update({ max: num(e.target.value) })}
+                placeholder="any"
+                aria-label="Most words"
+                className="h-8 w-20 text-center"
+              />
+              <span>words</span>
+            </div>
+            {problem ? (
+              <p className="text-xs text-danger">{problem}</p>
+            ) : ranged ? (
+              <p className="text-xs text-faint">The AI aims for this length but never adds facts the sources don't have, so a thin story can come out shorter.</p>
+            ) : null}
+          </fieldset>
+
+          <label className={clsx('flex cursor-pointer items-start gap-2 text-sm', regen.isPending && 'pointer-events-none opacity-60')}>
+            <input
+              type="checkbox"
+              checked={prefs.useWeb}
+              onChange={(e) => update({ useWeb: e.target.checked })}
+              className="mt-1 accent-[var(--c-accent)]"
+            />
+            <span>
+              <span className="text-ink">Read Google and other web results first</span>
+              <span className="block text-xs text-faint">
+                Searches the story, opens the result pages, and adds the ones that tell the same story to the sources, then writes from all of them.
+                Pages about another story are left out. {article.fact_check?.google ? 'Uses your last Google search (no extra wait).' : 'Google takes about a minute and a little Apify credit.'}
+              </span>
+            </span>
+          </label>
+
           <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note to the writer (optional)" maxLength={500} disabled={regen.isPending} />
           <Button
             className="w-full"
             loading={regen.isPending}
-            disabled={editing}
-            tip={{ title: 'Rewrite draft with AI', description: 'Regenerate the full story in the selected style and re-run all checks.', effect: 'ai' }}
-            disabledReason={editing ? 'Save or cancel your text edits first.' : undefined}
+            disabled={editing || !!problem}
+            tip={{ title: 'Rewrite draft with AI', description: 'Regenerate the full story in the selected style and length, and re-run all checks.', effect: 'ai' }}
+            disabledReason={editing ? 'Save or cancel your text edits first.' : problem ?? undefined}
             icon={<RefreshCw className="size-4" />}
             onClick={() => regen.mutate()}
           >
-            {regen.isPending ? 'Rewriting… (up to a minute)' : 'Rewrite draft'}
+            {regen.isPending
+              ? `${prefs.useWeb ? 'Reading the web, then rewriting' : 'Rewriting'}… ${seconds.value}s`
+              : 'Rewrite draft'}
           </Button>
           <p className="text-xs text-faint">
-            {editing ? 'Save or cancel your text edits first.' : 'Replaces the current text and re-runs every check. Manual edits are not kept.'}
+            {editing
+              ? 'Save or cancel your text edits first.'
+              : regen.isPending
+              ? prefs.useWeb
+                ? 'This can take 2–3 minutes. You can keep reading the draft meanwhile.'
+                : 'Usually under a minute.'
+              : 'Replaces the current text and re-runs every check. Manual edits are not kept.'}
           </p>
         </div>
       )}
     </Card>
   )
+}
+
+/** A seconds counter for a long request. */
+function useSeconds() {
+  const [value, setValue] = useState(0)
+  const timer = useRef<number | null>(null)
+  useEffect(() => () => {
+    if (timer.current) window.clearInterval(timer.current)
+  }, [])
+  return {
+    value,
+    start: () => {
+      setValue(0)
+      if (timer.current) window.clearInterval(timer.current)
+      const t0 = Date.now()
+      timer.current = window.setInterval(() => setValue(Math.round((Date.now() - t0) / 1000)), 1000)
+    },
+    stop: () => {
+      if (timer.current) window.clearInterval(timer.current)
+      timer.current = null
+    },
+  }
 }
 
 const POLISH: { action: PolishAction; label: string; hint: string }[] = [

@@ -39,6 +39,7 @@ from app.services.writer import (
     polish_body,
     slugify,
     style_note_for,
+    word_range_note,
 )
 
 router = APIRouter(prefix="/api/articles", tags=["articles"], dependencies=[Depends(require_admin)])
@@ -324,16 +325,74 @@ def review_article(
     return _get(db, article_id)
 
 
+# What a rewrite keeps from the old fact_check: what the sources' double checks and the web searches found.
+KEPT_CHECKS = ("source_check", "web_check", "google")
+
+
+def _add_web_pages(db: Session, a: GeneratedArticle) -> dict:
+    """Rewrite > Use web search: find the story on the web (services/web_check.for_rewrite), read the pages that
+    tell the same story and add them to the draft's sources. Returns what happened, saved as fact_check.web_rewrite
+    for the Review page: {"searched_at", "query", "providers", "errors", "added": [...], "not_added": [...],
+    "same", "opened", "google_reused"}."""
+    from urllib.parse import urlparse
+
+    from app.services.picked import Pick, store_picks
+
+    res = web_check.for_rewrite(db, a)
+    added, not_added = [], []
+    for p in res.pop("to_add"):
+        host = (urlparse(p["url"]).hostname or "").removeprefix("www.")
+        found, skipped = store_picks(db, [Pick(url=p["url"], title=(p.get("title") or "").strip(), outlet=host or "Web page",
+                                               category="Business")])
+        if not found:
+            not_added.append({"url": p["url"], "title": p.get("title"), "why": skipped[0].reason if skipped else "no article text"})
+            continue
+        if found[0] not in a.sources:
+            social_posts.add_to_draft(db, a.id, found[0], "web")
+            added.append({"url": p["url"], "title": p.get("title") or found[0].title, "outlet": p.get("outlet") or host})
+    res["photos_added"] = daily_desk.add_photos(a, web_check.coverage_photos(res, {s.image_url for s in a.sources if s.image_url}))
+    summary = {"searched_at": res["checked_at"], "query": res["query"], "providers": res["providers"],
+               "errors": res["errors"], "added": added, "not_added": not_added, "same": res["same"],
+               "opened": len(res["pages"]), "google_reused": res["google_reused"]}
+    a.fact_check = {**(a.fact_check or {}), "web_check": res, "web_rewrite": summary}
+    db.commit()
+    db.refresh(a)
+    return summary
+
+
 @router.post("/{article_id}/regenerate", response_model=ArticleDetail)
 def regenerate_article(article_id: int, body: RegenerateIn, request: Request, db: Session = Depends(get_db)):
     a = _get(db, article_id)
     if a.status in ("approved", "published"):
         raise HTTPException(409, f"This article is {a.status}. Move it back to review before rewriting it.")
+    web = None
+    if body.use_web:
+        from app.services import websearch
+
+        if not any(websearch.configured(p) for p in websearch.PROVIDERS):
+            raise HTTPException(409, "No web search is switched on, so the web can't be read. Switch one on in "
+                                     "Settings > Web search, or rewrite without Use web search.")
+        if not a.sources and not a.headline:
+            raise HTTPException(409, "This draft has no headline or sources to search the web for.")
+        web = _add_web_pages(db, a)
+        a = _get(db, article_id)
+    kept = {k: v for k, v in (a.fact_check or {}).items() if k in KEPT_CHECKS and v}
     cluster = db.get(StoryCluster, a.cluster_id) if a.cluster_id else None
-    note = style_note_for(body.tone, body.note)
+    tone = body.tone if not (body.min_words or body.max_words) or body.tone not in ("brief", "detailed") else "neutral"
+    note = style_note_for(tone, body.note)
+    length = word_range_note(body.min_words, body.max_words)
     try:
         if cluster is not None:
-            generate_for_cluster(db, cluster, style_note=note, existing=a)
+            # The story's own articles, plus any page the editor (or Use web search) added to the draft.
+            from app.services.writer import MAX_COMPOSE_SOURCES, _pick_sources
+
+            note = " ".join(n for n in (note, length) if n) or None
+            own = _pick_sources(cluster)
+            added = [s for s in a.sources if s not in own and s.text]
+            if added:
+                generate_from_sources(db, (own + added)[:MAX_COMPOSE_SOURCES], cluster=cluster, style_note=note, existing=a)
+            else:
+                generate_for_cluster(db, cluster, style_note=note, existing=a)
         else:
             # Built from hand-picked articles (or its story was deleted): rewrite from the same sources.
             sources = list(a.sources)
@@ -360,11 +419,24 @@ def regenerate_article(article_id: int, body: RegenerateIn, request: Request, db
                 desk = db.scalar(select(DeskItem).where(DeskItem.article_id == a.id).limit(1))
                 desk_note = social_posts.style_note(sources, p24=desk.stream == "p24") if desk else None
                 note = " ".join(n for n in (desk_note, note) if n) or None
+            note = " ".join(n for n in (note, length) if n) or None  # the editor's length is said last: it wins
             generate_from_sources(db, sources, style_note=note, existing=a, **extra)
             if desk is not None:  # the news card again, with the organization's logo
                 daily_desk.story_pictures(db, a, desk, _public_base(request))
     except LLMError as e:
+        if web is not None and web["added"]:
+            raise HTTPException(503, f"{len(web['added'])} web page(s) were added to the sources, but the AI couldn't "
+                                     f"rewrite just now: {e} Try Rewrite again (without Use web search).") from e
         raise HTTPException(503, str(e)) from e
+    a = _get(db, article_id)
+    # The new checks are on the new text; what the source checks and web searches found stays known.
+    fc = dict(a.fact_check or {})
+    for k, v in kept.items():
+        fc.setdefault(k, v)
+    if web is not None:  # what this rewrite read on the web (the Review page reports it)
+        fc["web_rewrite"] = web
+    a.fact_check = fc
+    db.commit()
     return _get(db, article_id)
 
 

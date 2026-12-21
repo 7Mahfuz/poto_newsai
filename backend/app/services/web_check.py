@@ -134,14 +134,18 @@ def _read(url: str) -> tuple:
 # ---- the whole check ----------------------------------------------------------------------------------------
 def check(headline: str, when: datetime | None = None, org_name: str | None = None, draft_text: str = "",
           source_texts: list[str] | None = None, own_urls: list[str] | None = None, query: str | None = None,
-          providers: list[str] | None = None) -> dict:
+          providers: list[str] | None = None, extra_hits: list[websearch.Hit] | None = None,
+          pages: int | None = None, judge_by: str | None = None) -> dict:
     """Search `headline` (or the editor's own `query`, with only the chosen `providers`), open the top results and
     judge each against the headline; then look for the draft's numbers and names in its sources and in the pages
-    that tell the same story. Nothing is saved here."""
+    that tell the same story. `extra_hits` (results of an earlier search, e.g. the editor's Google search) join
+    the new ones; `pages` is how many are opened (default WEB_CHECK_PAGES); `judge_by` is the text pages are
+    judged against instead of the headline (a fuller one when the headline is too short). Nothing is saved here."""
     from app.services.social_posts import _is_social, is_article_link, search_query
 
     s = get_settings()
     query = " ".join((query or "").split()) or search_query(headline) or headline
+    judge_by = judge_by or headline
     found = websearch.search(query, providers)
     own = {websearch.norm_url(u) for u in own_urls or [] if u}
     out: dict = {
@@ -154,6 +158,14 @@ def check(headline: str, when: datetime | None = None, org_name: str | None = No
         "same": 0,
         "claims": [],
     }
+    seen = {websearch.norm_url(h.url) for h in found["hits"]}
+    for h in extra_hits or []:
+        key = websearch.norm_url(h.url)
+        if key and key not in seen:
+            seen.add(key)
+            found["hits"].append(h)
+            found["used"] = list(dict.fromkeys([*found["used"], *h.providers]))
+    out["providers"] = found["used"]
     hits = [h for h in found["hits"] if not _is_social(h.url) and is_article_link(h.url)]
     if not found["used"]:
         out["note"] = "No web search is switched on. Turn one on in .env (see docs/potomac24/SEARXNG_SETUP.md)."
@@ -163,10 +175,10 @@ def check(headline: str, when: datetime | None = None, org_name: str | None = No
     from app.services.social_posts import relates
 
     def first_look(h: websearch.Hit) -> float:
-        return relates(f"{h.title} {h.snippet}", headline, org_name)
+        return relates(f"{h.title} {h.snippet}", judge_by, org_name)
 
     ranked = sorted(hits, key=first_look, reverse=True)
-    to_open = [h for h in ranked if websearch.norm_url(h.url) not in own][: s.web_check_pages]
+    to_open = [h for h in ranked if websearch.norm_url(h.url) not in own][: pages or s.web_check_pages]
     with ThreadPoolExecutor(max_workers=READERS) as pool:
         pages = list(pool.map(lambda h: (h, _read(h.url)), to_open))
 
@@ -179,10 +191,10 @@ def check(headline: str, when: datetime | None = None, org_name: str | None = No
                "image_url": image or h.image_url}
         if err:
             # Judged from the search result's own title and snippet: a hint only.
-            hint = judge(h.title, h.snippet, h.published_at, headline, when, org_name)
+            hint = judge(h.title, h.snippet, h.published_at, judge_by, when, org_name)
             row.update(verdict="unreadable", hint=hint["verdict"], why=err, words=hint["words"])
         else:
-            row.update(judge(title or h.title, text, date or h.published_at, headline, when, org_name))
+            row.update(judge(title or h.title, text, date or h.published_at, judge_by, when, org_name))
             if row["verdict"] == "same":
                 same_texts.append(f"{title}\n{text}")
         out["pages"].append(row)
@@ -246,7 +258,8 @@ def summary(res: dict) -> str:
     return "; ".join(parts) + "."
 
 
-def check_article(db, a, query: str | None = None, providers: list[str] | None = None) -> dict:
+def check_article(db, a, query: str | None = None, providers: list[str] | None = None,
+                  extra_hits: list[websearch.Hit] | None = None, pages: int | None = None, strict: bool = False) -> dict:
     """The web check of a draft: searches its sources' own headline (ours is rewritten), dated like its sources,
     or the editor's own words. Pages are judged against that headline either way."""
     from sqlalchemy import select
@@ -258,8 +271,53 @@ def check_article(db, a, query: str | None = None, providers: list[str] | None =
     headline = (titled[0].title if titled else None) or a.headline
     when = as_utc(dated[0].published_at) if dated else as_utc(a.created_at)
     org = db.scalar(select(DeskItem.org_name).where(DeskItem.article_id == a.id).limit(1))
+    judge_by = None
+    if strict:
+        # A headline of a few words matches any page (relates() can't judge under 4 words): judge pages against
+        # the headline and its source's opening lines instead, the way a post's opening is judged.
+        from app.services.social_posts import _words
+
+        if len(_words(headline) - _words(org or "")) < 6:
+            lead = next((s.text for s in titled if s.title == headline and s.text), "") or (real[0].text if real and real[0].text else "")
+            judge_by = f"{headline}. {' '.join(lead.split())}"[:300] if lead else None
     res = check(headline, when, org, draft_text=f"{a.headline}\n{a.dek or ''}\n{a.body_md}",
                 source_texts=[f"{s.title or ''}\n{s.text or ''}" for s in a.sources], own_urls=[s.url for s in real],
-                query=query, providers=providers)
+                query=query, providers=providers, extra_hits=extra_hits, pages=pages, judge_by=judge_by)
     res["headline"] = headline
+    return res
+
+
+# ---- reading the web for a rewrite -------------------------------------------------------------------------
+REWRITE_OPEN = 8  # result pages opened when a rewrite reads the web
+REWRITE_ADD = 4  # same-story pages at most added to the draft's sources
+
+
+def saved_google_hits(a) -> list[websearch.Hit]:
+    """The results of the editor's last Google search (Review > Google top news), as search hits."""
+    out = []
+    for r in ((a.fact_check or {}).get("google") or {}).get("results") or []:
+        if isinstance(r, dict) and r.get("url"):
+            out.append(websearch.Hit(url=r["url"], title=r.get("title") or "", snippet=r.get("snippet") or "",
+                                     published_at=websearch._date(r.get("published_at")), source=r.get("outlet"),
+                                     providers=["apify_google"]))
+    return out
+
+
+def for_rewrite(db, a) -> dict:
+    """Search the draft's story on the web with every search that is on (Google through Apify included), open the
+    top pages and judge each. A Google search the editor already ran on the Review page is used instead of a new
+    one (no extra minute or credit). Returns the web check, with "to_add": the pages that tell the same story and
+    aren't sources yet (best first, at most REWRITE_ADD). Only "same" pages: a "maybe" could be another story,
+    and a wrong page would put wrong facts in the story."""
+    saved = saved_google_hits(a)
+    providers = None
+    if saved:
+        providers = [p for p in websearch.order() if p != "apify_google" and websearch.configured(p)] or None
+    res = check_article(db, a, providers=providers, extra_hits=saved, pages=REWRITE_OPEN, strict=True)
+    own = {websearch.norm_url(s.url) for s in a.sources if s.url}
+    same = [p for p in res["pages"] if p["verdict"] == "same" and websearch.norm_url(p["url"]) not in own]
+    same.sort(key=lambda p: p.get("words") or 0, reverse=True)
+    res["to_add"] = same[:REWRITE_ADD]
+    res["google_reused"] = bool(saved)
+    res["custom"] = None
     return res

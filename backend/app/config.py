@@ -206,7 +206,7 @@ class Settings(BaseSettings):
 
     # Web search without AI: "Find this story on the web" (Review) and the social-post lookup above. Providers are
     # tried in WEB_SEARCH_PROVIDERS order; one that isn't switched on or has no key is skipped. Results are merged.
-    web_search_providers: str = "duckduckgo,bing_news,apify_google,searxng,brave,tavily,exa,ddgs"
+    web_search_providers: str = "apify_google,duckduckgo,bing_news,searxng,brave,tavily,exa,ddgs"
     web_search_max_results: int = 8  # per provider
     web_check_pages: int = 6  # result pages opened and compared with the story
     # DuckDuckGo's plain HTML page (html.duckduckgo.com: its robots.txt allows programs). Free, no key.
@@ -223,10 +223,11 @@ class Settings(BaseSettings):
     brave_api_key: str = ""  # https://api-dashboard.search.brave.com (News Search)
     tavily_api_key: str = ""  # https://app.tavily.com
     exa_api_key: str = ""  # https://dashboard.exa.ai
-    # Google results through Apify's "Google Search Results Scraper" (same APIFY_TOKEN as social posts). Off by
-    # default: each search costs about $0.0045 of the free plan's $5 a month (one page of about 10 results) and
-    # takes about a minute (Apify starts a run per search). Scraping Google is against Google's terms; the owner accepts that by switching it on.
-    apify_google_enabled: bool = False
+    # Google results through Apify's "Google Search Results Scraper" (same APIFY_TOKEN as social posts). On by
+    # default (the owner's choice, 2026-12-21; it only runs when APIFY_TOKEN is set): each search costs about $0.0045
+    # of the free plan's $5 a month (one page of about 10 results) and takes about a minute (Apify starts a run per
+    # search). Scraping Google is against Google's terms; the owner accepted that. APIFY_GOOGLE_ENABLED=false turns it off.
+    apify_google_enabled: bool = True
     apify_google_actor: str = "apify~google-search-scraper"
     apify_google_country: str = "us"
     # General News (regional news websites in DC, MD, VA, PA).

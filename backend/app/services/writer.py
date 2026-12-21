@@ -44,6 +44,22 @@ def style_note_for(tone: str, note: str | None) -> str | None:
     return " ".join(n for n in (TONE_NOTES.get(tone), (note or "").strip()) if n) or None
 
 
+def word_range_note(min_words: int | None, max_words: int | None) -> str | None:
+    """The editor's length for a rewrite, as the last line of the editor note (it wins over the prompt's, the tone's
+    and the desk's lengths). Accuracy comes first: the writer is told to stop short rather than pad."""
+    if min_words and max_words:
+        want = f"between {min_words} and {max_words} words" if min_words != max_words else f"about {min_words} words"
+    elif min_words:
+        want = f"at least {min_words} words"
+    elif max_words:
+        want = f"at most {max_words} words"
+    else:
+        return None
+    return (f"LENGTH: body_md must be {want} (count only body_md). This replaces any other length given above. "
+            "Never add facts, quotes, numbers or background that are not in the fact sheets to reach it: if the facts "
+            "run out, write shorter.")
+
+
 def slugify(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:120] or "article"
 

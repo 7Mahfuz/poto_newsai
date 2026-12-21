@@ -272,8 +272,10 @@ export const api = {
     request<AiModelTest>('/api/settings/ai-models/test', { method: 'POST', body: json({ provider, model }) }),
   webSearchTest: (query: string, provider?: string) =>
     request<WebSearchTest>('/api/settings/web-search/test', { method: 'POST', body: JSON.stringify({ query, provider: provider || null }) }),
-  regenerate: (id: number, tone: string, note?: string) =>
-    request<ArticleDetail>(`/api/articles/${id}/regenerate`, { method: 'POST', body: json({ tone, note }) }),
+  /** Rewrite with AI. `min_words` / `max_words`: the body's length. `use_web`: first search the story (Google and the
+   *  other searches), read the pages that tell the same story and add them to the sources. */
+  regenerate: (id: number, opts: { tone: string; note?: string; min_words?: number | null; max_words?: number | null; use_web?: boolean }) =>
+    request<ArticleDetail>(`/api/articles/${id}/regenerate`, { method: 'POST', body: json(opts) }),
   headlineIdeas: (id: number) => request<{ options: HeadlineIdea[] }>(`/api/articles/${id}/headlines`, { method: 'POST' }),
   polish: (id: number, action: PolishAction, body_md?: string) =>
     request<{ body_md: string; summary_of_changes: string | null }>(`/api/articles/${id}/polish`, {

@@ -208,9 +208,9 @@ function SearchAgain({ article, wc, defaultQuery, onUpdated }: { article: Articl
   const list = useQuery({ queryKey: ['web-search'], queryFn: api.webSearchProviders, staleTime: 5 * 60_000 })
   const on = (list.data?.providers ?? []).filter((p) => p.on)
   const [query, setQuery] = useState(defaultQuery)
-  // Google through Apify is slow and paid: asked only when the editor ticks it.
+  // Every search that is on, Google through Apify included (the default search; untick it for a quick, free search).
   const [picked, setPicked] = useState<string[] | null>(null)
-  const chosen = picked ?? on.filter((p) => p.key !== 'apify_google').map((p) => p.key)
+  const chosen = picked ?? on.map((p) => p.key)
   const run = useMutation({
     mutationFn: () => api.webCheck(article.id, query, chosen),
     onSuccess: (d) => {

@@ -350,7 +350,7 @@ def test_google_panel_searches_the_story_and_keeps_the_top_results(api, db, monk
 
 def test_settings_list_and_test_providers(api, providers):
     r = api.get("/api/settings/web-search").json()
-    assert [p["key"] for p in r["providers"]][:2] == ["duckduckgo", "bing_news"]
+    assert [p["key"] for p in r["providers"]][:3] == ["apify_google", "duckduckgo", "bing_news"]  # Google first by default
     providers["bing_news"] = [_hit("https://c.test/3", "C", NOW)]
     t = api.post("/api/settings/web-search/test", json={"query": "ocean atomics", "provider": "bing_news"}).json()
     assert t["used"] == ["bing_news"] and t["hits"][0]["published_at"] == NOW.isoformat()

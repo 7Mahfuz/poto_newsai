@@ -3,12 +3,14 @@
 - key dates: the application deadline and the event / pitch day of the Funding / Pitch / Events cards behind
   it, or the event's start for a Daily desk event,
 - action links: how to apply, register, donate, volunteer or take part, from every source,
-- reading the source pages again for drafts written before links were kept.
+- reading the source pages again for drafts written before links were kept,
+- the story's length in words.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date
 
 from sqlalchemy import select
@@ -21,6 +23,21 @@ from app.services.opportunity_story import opportunity_id_from_url
 log = logging.getLogger(__name__)
 
 MAX_ACTION_LINKS = 5
+
+_MD_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+_MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_BARE_URL = re.compile(r"https?://\S+")
+# A word: letters or digits, joined by an apostrophe, dot, comma or hyphen ("don't", "$1.5", "1,200", "co-founder").
+_WORD = re.compile(r"[^\W_]+(?:['’.,-][^\W_]+)*")
+
+
+def word_count(body_md: str | None) -> int:
+    """Words a reader sees in the story's body: link texts count, addresses, markdown marks and the "How to get
+    involved" box don't. frontend/src/lib/words.ts counts the same way (live while editing)."""
+    text = link_tools.strip_action_box(body_md)
+    text = _BARE_URL.sub(" ", _MD_LINK.sub(r"\1", _MD_IMAGE.sub(" ", text)))
+    return len(_WORD.findall(text))
+
 
 _DEADLINE = {"funding": "Apply by", "pitch": "Apply by", "event": "Register by"}
 _EVENT_DAY = {"funding": "Program event", "pitch": "Pitch day", "event": "Event"}

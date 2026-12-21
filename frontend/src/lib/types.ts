@@ -148,6 +148,8 @@ export interface ArticleCard {
   /** Source pages plus the links found in them. */
   link_count: number
   key_dates: KeyDate[]
+  /** Words in the story's body (not the link box). */
+  word_count: number
   /** When we drafted this article. */
   created_at: string
 }
@@ -222,6 +224,22 @@ export interface FactCheck {
   web_check?: WebCheck
   /** The Review page's Google panel: Google's top results (through Apify) for this story or the editor's words. */
   google?: GoogleSearch
+  /** What the last Rewrite with "Read the web first" found: pages added to the sources, and ones it couldn't read. */
+  web_rewrite?: WebRewrite
+}
+
+export interface WebRewrite {
+  searched_at: string
+  query: string
+  providers: string[]
+  errors: Record<string, string>
+  added: { url: string; title: string; outlet: string }[]
+  not_added: { url: string; title: string | null; why: string }[]
+  /** Pages judged the same story, and pages opened. */
+  same: number
+  opened: number
+  /** The editor's earlier Google search was used instead of a new one. */
+  google_reused: boolean
 }
 
 export interface GoogleSearch {
@@ -420,6 +438,8 @@ export interface ArticleDetail {
   p24_categories: string[] | null
   story_type: StoryType
   key_dates: KeyDate[]
+  /** Words in the story's body (not the link box). */
+  word_count: number
   status: ArticleStatus
   originality_score: number | null
   originality_detail: Originality | null
