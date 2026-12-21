@@ -1,5 +1,5 @@
 import { clsx } from 'clsx'
-import { ArrowDown, ArrowUp, RotateCcw } from 'lucide-react'
+import { ArrowDown, ArrowUp, GripVertical, RotateCcw } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Button, Toggle } from './ui'
@@ -17,7 +17,7 @@ export interface OrderItem {
 const signature = (items: OrderItem[]) => items.map((i) => `${i.key}:${i.on ? 1 : 0}`).join(',')
 
 /**
- * A short list an editor can reorder (arrows) and switch on or off, saved with one button. Used for the AI order and the
+ * A short list an editor can reorder (drag a row, or the arrows) and switch on or off, saved with one button. Used for the AI order and the
  * web searches. The first row is asked first. Mount it with `key` set to the saved list, so it starts from what is saved.
  */
 export function ProviderOrder({
@@ -45,12 +45,31 @@ export function ProviderOrder({
   const dirty = signature(draft) !== signature(items)
   const working = draft.filter((i) => i.on && i.ready)
 
+  const [dragKey, setDragKey] = useState<string | null>(null)
+  const [overIndex, setOverIndex] = useState<number | null>(null)
+
   const move = (index: number, by: -1 | 1) =>
     setDraft((d) => {
       const next = [...d]
       ;[next[index], next[index + by]] = [next[index + by], next[index]]
       return next
     })
+
+  /** Drop the dragged row at `to` (the row it was dropped on). */
+  const moveTo = (key: string, to: number) =>
+    setDraft((d) => {
+      const from = d.findIndex((i) => i.key === key)
+      if (from < 0 || from === to) return d
+      const next = [...d]
+      const [row] = next.splice(from, 1)
+      next.splice(to, 0, row)
+      return next
+    })
+
+  const endDrag = () => {
+    setDragKey(null)
+    setOverIndex(null)
+  }
 
   const setOn = async (item: OrderItem, on: boolean) => {
     if (!on && item.ready && working.length === 1 && working[0].key === item.key) {
@@ -69,7 +88,39 @@ export function ProviderOrder({
         {draft.map((item, index) => {
           const active = item.on && item.ready
           return (
-            <li key={item.key} className="flex items-center gap-2.5 py-2 text-sm">
+            <li
+              key={item.key}
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = 'move'
+                e.dataTransfer.setData('text/plain', item.key)
+                setDragKey(item.key)
+              }}
+              onDragOver={(e) => {
+                if (!dragKey) return
+                e.preventDefault()
+                e.dataTransfer.dropEffect = 'move'
+                if (overIndex !== index) setOverIndex(index)
+              }}
+              onDrop={(e) => {
+                e.preventDefault()
+                if (dragKey) moveTo(dragKey, index)
+                endDrag()
+              }}
+              onDragEnd={endDrag}
+              className={clsx(
+                'flex items-center gap-2 py-2 text-sm transition-colors',
+                dragKey === item.key && 'opacity-40',
+                dragKey && overIndex === index && dragKey !== item.key && 'bg-accent/10',
+              )}
+            >
+              <span
+                className="grid size-6 shrink-0 cursor-grab place-items-center rounded text-faint hover:bg-panel-2 hover:text-ink active:cursor-grabbing"
+                title="Drag to change the order"
+                aria-hidden
+              >
+                <GripVertical className="size-4 shrink-0" />
+              </span>
               <span className="w-4 shrink-0 text-center font-mono text-[0.6875rem] text-faint">{index + 1}</span>
               <div className="min-w-0 flex-1">
                 <div className={clsx('truncate', active ? 'text-ink' : 'text-muted')}>{item.name}</div>
@@ -80,8 +131,8 @@ export function ProviderOrder({
               <Button
                 size="sm"
                 variant="ghost"
-                className="size-7 px-0"
-                icon={<ArrowUp className="size-3.5" />}
+                className="!size-8 shrink-0 !px-0"
+                icon={<ArrowUp className="size-4 shrink-0" />}
                 aria-label={`Move ${item.name} up`}
                 disabled={index === 0}
                 tip={{ title: 'Move up', description: 'Ask this one earlier.' }}
@@ -91,8 +142,8 @@ export function ProviderOrder({
               <Button
                 size="sm"
                 variant="ghost"
-                className="size-7 px-0"
-                icon={<ArrowDown className="size-3.5" />}
+                className="!size-8 shrink-0 !px-0"
+                icon={<ArrowDown className="size-4 shrink-0" />}
                 aria-label={`Move ${item.name} down`}
                 disabled={index === draft.length - 1}
                 tip={{ title: 'Move down', description: 'Ask this one later.' }}
