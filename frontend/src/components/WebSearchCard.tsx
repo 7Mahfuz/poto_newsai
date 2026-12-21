@@ -1,43 +1,85 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { clsx } from 'clsx'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
 import { useState } from 'react'
+import { toast } from 'sonner'
+import { ProviderOrder, type OrderItem } from './ProviderOrder'
 import { Button, Card, Eyebrow, Input, Select } from './ui'
 import { api } from '../lib/api'
+import { useConfirm } from '../lib/confirm'
 import { easternDate, host } from '../lib/format'
+import type { WebSearchList } from '../lib/types'
 
-/** Settings: the web searches used to find a story on other sites (no AI), which are on, and a test box for a
- *  new key or a SearXNG server. Keys live in .env; none are shown here. */
+/** Settings: the web searches used to find a story on other sites (no AI): which are on and in what order, and a
+ *  test box for a new key or a SearXNG server. Keys live in .env; none are shown here. */
 export function WebSearchCard() {
+  const qc = useQueryClient()
+  const confirm = useConfirm()
   const list = useQuery({ queryKey: ['web-search'], queryFn: api.webSearchProviders })
+  const saved = (data: WebSearchList) => qc.setQueryData(['web-search'], data)
+  const save = useMutation({
+    mutationFn: (items: OrderItem[]) =>
+      // Only providers that are set up carry a switch: one waiting for its key keeps its default for when the key arrives.
+      api.saveWebSearch(items.map((i) => i.key), Object.fromEntries(items.filter((i) => i.ready).map((i) => [i.key, i.on]))),
+    onSuccess: (data) => {
+      saved(data)
+      toast.success('Web searches saved', { description: 'The order and switches apply at once.' })
+    },
+    onError: (e: Error) => toast.error("The web searches weren't saved", { description: e.message }),
+  })
+  const reset = useMutation({
+    mutationFn: api.resetWebSearch,
+    onSuccess: (data) => {
+      saved(data)
+      toast.success('Back to the built-in web searches')
+    },
+    onError: (e: Error) => toast.error("The web searches weren't reset", { description: e.message }),
+  })
+  const askReset = async () => {
+    const ok = await confirm({
+      title: 'Go back to the built-in web searches?',
+      body: <p>Your order and switches are forgotten. The order and on/off choices from the server's .env file apply again.</p>,
+      confirmLabel: 'Use built-in',
+    })
+    if (ok) reset.mutate()
+  }
+  const askBeforeCredit = async (item: OrderItem) => {
+    if (!list.data?.providers.find((p) => p.key === item.key)?.costs_credit) return true
+    return confirm({
+      title: `Switch on ${item.name}?`,
+      body: <p>Each search uses a little Apify credit (about $0.0045) and takes about a minute, so story lookups that include it become slower.</p>,
+      confirmLabel: 'Switch on',
+    })
+  }
   const [query, setQuery] = useState('Maryland startup raises seed funding')
   const [provider, setProvider] = useState('')
   const test = useMutation({ mutationFn: () => api.webSearchTest(query.trim(), provider || undefined) })
   const providers = list.data?.providers ?? []
+  const items: OrderItem[] = providers.map((p) => ({ key: p.key, name: p.name, on: p.on, ready: p.ready, note: p.needs }))
   const on = providers.filter((p) => p.on)
   const tooShort = query.trim().length < 3
   return (
     <Card className="p-5">
       <Eyebrow>Web search</Eyebrow>
       <p className="mt-1 text-xs text-faint">
-        Finds a story on other news sites (Review page, On the web; social posts with no readable link). No AI. Asked in
-        this order; set them in <code className="font-mono">.env</code>.
+        Finds a story on other news sites (Review page, On the web; social posts with no readable link). No AI. Every search that is
+        on runs at the same time; the order decides whose results are listed first. Keys are set in <code className="font-mono">.env</code>.
       </p>
       {list.isError && <p className="mt-3 text-xs text-danger">Couldn't load the search list: {(list.error as Error).message}</p>}
-      <ul className="mt-3 space-y-2">
-        {providers.map((p) => (
-          <li key={p.key} className="flex items-start gap-2.5 text-sm">
-            <span className={clsx('mt-1.5 size-2 shrink-0 rounded-full', p.on ? 'bg-success' : 'bg-line')} />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className={p.on ? 'text-ink' : 'text-muted'}>{p.name}</span>
-                <span className={clsx('font-mono text-[0.6875rem]', p.on ? 'text-success' : 'text-faint')}>{p.on ? 'on' : 'off'}</span>
-              </div>
-              {!p.on && <p className="text-xs text-faint">{p.needs}</p>}
-            </div>
-          </li>
-        ))}
-      </ul>
+      {list.data && (
+        <div className="mt-3">
+          <ProviderOrder
+            key={providers.map((p) => `${p.key}${p.on ? 1 : 0}`).join('')}
+            items={items}
+            customized={list.data.customized}
+            saving={save.isPending}
+            resetting={reset.isPending}
+            noun="web search"
+            onSave={(draft) => save.mutate(draft)}
+            onReset={() => void askReset()}
+            beforeSwitchOn={askBeforeCredit}
+          />
+        </div>
+      )}
       <form
         className="mt-4 space-y-2 border-t border-line-soft pt-4"
         onSubmit={(e) => {
@@ -60,7 +102,7 @@ export function WebSearchCard() {
             icon={<Search className="size-3.5" />}
             loading={test.isPending}
             disabled={tooShort || on.length === 0}
-            disabledReason={on.length === 0 ? 'No web search is on. Set one in .env.' : tooShort ? 'Type at least 3 letters.' : undefined}
+            disabledReason={on.length === 0 ? 'No web search is on. Switch one on above, or add its key in .env.' : tooShort ? 'Type at least 3 letters.' : undefined}
           >
             Search
           </Button>

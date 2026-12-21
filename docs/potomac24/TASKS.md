@@ -774,6 +774,19 @@ illustration in 13-14 s.
   days at once (before, the page stayed on **Fetch news**, so the new drafts never appeared by themselves). The
   cards then appear as the drafts finish.
 
+## 43. Settings: choose the AI order and the web searches (2026-12-21) 👀
+- **AI order** (Settings, new card): two lists, **Writing, rewriting & review** and **Reading articles**. Move a provider
+  up or down and switch it off; the first one is asked first and the next takes over when it is busy, out of quota or fails.
+  Applies at once, also to jobs already waiting. **Built-in order** goes back (with a confirm). Saved in `app_settings`
+  (`provider_prefs`), read by the router (`route_providers`); the built-in per-task orders are unchanged until you save one.
+- **Web search** (same card as before): the same list for the searches, plus switching **Google (Apify)** and **ddgs** on
+  from Settings (Google asks first: it uses Apify credit and takes about a minute). All searches still run together; the
+  order decides whose results are listed first. A provider with no key shows "not set" and can't be switched on.
+- Guards: at least one provider stays on (the page explains it; the server refuses too).
+- Checked: backend `pytest` (10 new in `tests/test_provider_prefs.py`), frontend `tsc`, `vite build`.
+  Not tried in a browser yet. `test_openai_compat.py::test_not_available_without_keys` fails on this machine without
+  these changes too (a FreeModel key in the local environment).
+
 ## Ideas for later
 - Mark the old published article as "superseded" when its update is published.
 - Quick edits on a selected paragraph only, not just the whole draft.

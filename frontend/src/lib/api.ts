@@ -12,7 +12,8 @@ import type {
   DeskRefresh,
   DeskSettings,
   NewsOrg,
-  WebSearchProvider,
+  AiTier,
+  WebSearchList,
   WebSearchTest,
   RefreshMode,
   SocialPlatform,
@@ -252,7 +253,14 @@ export const api = {
   redrawCard: (id: number) => request<ArticleDetail>(`/api/articles/${id}/images/card`, { method: 'POST' }),
   imageFromLink: (id: number, url: string, credit?: string) =>
     request<ArticleDetail>(`/api/articles/${id}/images/link`, { method: 'POST', body: json({ url, credit: credit || null }) }),
-  webSearchProviders: () => request<{ providers: WebSearchProvider[] }>('/api/settings/web-search'),
+  webSearchProviders: () => request<WebSearchList>('/api/settings/web-search'),
+  saveWebSearch: (order: string[], on: Record<string, boolean>) =>
+    request<WebSearchList>('/api/settings/web-search', { method: 'PUT', body: json({ order, on }) }),
+  resetWebSearch: () => request<WebSearchList>('/api/settings/web-search/reset', { method: 'POST' }),
+  aiOrder: () => request<{ tiers: AiTier[] }>('/api/settings/ai-order'),
+  saveAiOrder: (tier: string, order: string[], off: string[]) =>
+    request<{ tiers: AiTier[] }>(`/api/settings/ai-order/${tier}`, { method: 'PUT', body: json({ order, off }) }),
+  resetAiOrder: (tier: string) => request<{ tiers: AiTier[] }>(`/api/settings/ai-order/${tier}/reset`, { method: 'POST' }),
   webSearchTest: (query: string, provider?: string) =>
     request<WebSearchTest>('/api/settings/web-search/test', { method: 'POST', body: JSON.stringify({ query, provider: provider || null }) }),
   regenerate: (id: number, tone: string, note?: string) =>

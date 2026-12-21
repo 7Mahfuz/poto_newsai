@@ -3,6 +3,7 @@ import { clsx } from 'clsx'
 import { History, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { AiOrderCard } from '../components/AiOrderCard'
 import { AppearanceCard } from '../components/AppearanceCard'
 import { ConnectionsCard } from '../components/ConnectionsCard'
 import { FreeSourcesCard } from '../components/FreeSources'
@@ -70,6 +71,7 @@ export function Settings() {
         <div className="space-y-4">
           <FreeSourcesCard />
           <AppearanceCard />
+          <AiOrderCard />
           {config.data && <ConnectionsCard config={config.data} />}
           <WebSearchCard />
           <Card className="p-5">

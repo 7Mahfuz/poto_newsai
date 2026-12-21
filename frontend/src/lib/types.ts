@@ -281,8 +281,36 @@ export interface PostSearch {
 export interface WebSearchProvider {
   key: string
   name: string
+  /** Switched on and usable now. */
   on: boolean
+  /** Has what it needs (a key, a server, the Apify token): only then can it be switched on. */
+  ready: boolean
   needs: string
+  /** Each search uses paid credit. */
+  costs_credit: boolean
+}
+
+export interface WebSearchList {
+  providers: WebSearchProvider[]
+  /** An order or switch was saved in Settings (otherwise the .env choices apply). */
+  customized: boolean
+}
+
+export interface AiProviderChoice {
+  key: string
+  name: string
+  /** Has its key(s) on the server. */
+  ready: boolean
+  on: boolean
+}
+
+/** One kind of AI task with its provider order ("smart": writing & review, "fast": reading articles). */
+export interface AiTier {
+  key: 'smart' | 'fast'
+  title: string
+  description: string
+  customized: boolean
+  providers: AiProviderChoice[]
 }
 
 export interface WebSearchTest {

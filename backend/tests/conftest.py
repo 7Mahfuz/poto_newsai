@@ -52,6 +52,18 @@ def api(sqlite_session_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_saved_provider_choices(monkeypatch):
+    """The AI order and web searches saved in Settings are read from the database; tests start with none saved
+    (and never reach the real database through the cache)."""
+    from app.services import provider_prefs
+
+    monkeypatch.setattr(provider_prefs, "_read_db", lambda: {})
+    provider_prefs.forget()
+    yield
+    provider_prefs.forget()
+
+
+@pytest.fixture(autouse=True)
 def _no_live_story_checks(monkeypatch):
     """The social posts' same-story AI check and Bing News lookup never reach the network in tests; tests of
     them switch them back on with fakes."""

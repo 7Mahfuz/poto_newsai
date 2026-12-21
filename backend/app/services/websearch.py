@@ -25,8 +25,9 @@ from urllib.parse import parse_qs, quote_plus, unquote, urlparse, urlunparse
 import httpx
 
 from app.config import get_settings
+from app.services import provider_prefs
 
-log = logging.getLogger(__name__)
+log =logging.getLogger(__name__)
 
 PROVIDERS = ("duckduckgo", "bing_news", "apify_google", "searxng", "brave", "tavily", "exa", "ddgs")
 LABEL = {
@@ -60,18 +61,39 @@ class Hit:
 
 
 # ---- which providers are usable ---------------------------------------------------------------------------
-def configured(name: str) -> bool:
+def ready(name: str) -> bool:
+    """Whether the provider has what it needs to run: its key or server, the Apify token, the installed package."""
     s = get_settings()
     return {
-        "duckduckgo": s.duckduckgo_enabled,
-        "bing_news": s.bing_news_enabled,
-        "apify_google": s.apify_google_enabled and bool(s.apify_tokens),
+        "duckduckgo": True,
+        "bing_news": True,
+        "apify_google": bool(s.apify_tokens),
         "searxng": bool(s.searxng_url.strip()),
         "brave": bool(s.brave_api_key.strip()),
         "tavily": bool(s.tavily_api_key.strip()),
         "exa": bool(s.exa_api_key.strip()),
-        "ddgs": s.ddgs_enabled and _ddgs_installed(),
+        "ddgs": _ddgs_installed(),
     }.get(name, False)
+
+
+def default_on(name: str) -> bool:
+    """Whether it is switched on when Settings has no choice saved: the .env switches (the ones that cost credit or
+    present themselves as a browser are off by default; the key-only providers are on as soon as they have a key)."""
+    s = get_settings()
+    return {
+        "duckduckgo": s.duckduckgo_enabled,
+        "bing_news": s.bing_news_enabled,
+        "apify_google": s.apify_google_enabled,
+        "ddgs": s.ddgs_enabled,
+    }.get(name, True)
+
+
+def configured(name: str) -> bool:
+    """Usable now: it has what it needs and is switched on (the choice saved in Settings wins over .env)."""
+    if name not in PROVIDERS or not ready(name):
+        return False
+    chosen = (provider_prefs.get("search").get("on") or {}).get(name)
+    return default_on(name) if chosen is None else bool(chosen)
 
 
 def _ddgs_installed() -> bool:
@@ -83,8 +105,10 @@ def _ddgs_installed() -> bool:
 
 
 def order() -> list[str]:
-    """The providers in WEB_SEARCH_PROVIDERS order (unknown names dropped, missing ones appended)."""
-    asked = [p.strip().lower() for p in get_settings().web_search_providers.split(",") if p.strip()]
+    """The providers in the order chosen in Settings, else WEB_SEARCH_PROVIDERS (unknown names dropped, missing ones appended)."""
+    saved = provider_prefs.get("search").get("order")
+    asked = [p.strip().lower() for p in (saved if isinstance(saved, list) else get_settings().web_search_providers.split(","))
+             if isinstance(p, str) and p.strip()]
     first = [p for p in dict.fromkeys(asked) if p in PROVIDERS]
     return first + [p for p in PROVIDERS if p not in first]
 
@@ -92,17 +116,18 @@ def order() -> list[str]:
 def status() -> list[dict]:
     """Every provider, in the order used, with whether it is on and what it needs (for Settings)."""
     needs = {
-        "duckduckgo": "Free, no key. DUCKDUCKGO_ENABLED.",
-        "bing_news": "Free, no key. BING_NEWS_ENABLED.",
-        "apify_google": "APIFY_GOOGLE_ENABLED=true and APIFY_TOKEN. About $0.0045 a search from the Apify credit; each search takes about a minute.",
+        "duckduckgo": "Free, no key.",
+        "bing_news": "Free, no key.",
+        "apify_google": "Needs APIFY_TOKEN in .env. About $0.0045 a search from the Apify credit; each search takes about a minute.",
         "searxng": "Your own SearXNG server: SEARXNG_URL (docs/potomac24/SEARXNG_SETUP.md).",
         "brave": "BRAVE_API_KEY (api-dashboard.search.brave.com).",
         "tavily": "TAVILY_API_KEY (app.tavily.com).",
         "exa": "EXA_API_KEY (dashboard.exa.ai).",
-        "ddgs": "DDGS_ENABLED=true. Presents itself as a web browser." if _ddgs_installed()
-                else "The ddgs package isn't installed (pip install ddgs).",
+        "ddgs": "Presents itself as a web browser." if _ddgs_installed()
+                else "The ddgs package isn't installed on the server (pip install ddgs).",
     }
-    return [{"key": p, "name": LABEL[p], "on": configured(p), "needs": needs[p]} for p in order()]
+    return [{"key": p, "name": LABEL[p], "on": configured(p), "ready": ready(p), "needs": needs[p],
+             "costs_credit": p == "apify_google"} for p in order()]
 
 
 # ---- helpers ----------------------------------------------------------------------------------------------

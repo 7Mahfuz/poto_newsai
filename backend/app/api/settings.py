@@ -8,8 +8,9 @@ from app.config import get_settings
 from app.db import get_db
 from app.models import Prompt
 from app.schemas import PromptIn, PromptOut
-from app.services import image_edit, social_posts, websearch
-from app.services.llm.router import key_status
+from app.services import image_edit, provider_prefs, social_posts, websearch
+from app.services.llm.router import LABEL as LLM_LABEL
+from app.services.llm.router import TIERS, default_order, get_router, key_status, tier_choice
 from app.services.prompts_store import DEFAULT_PROMPTS, get_active, save_new_version
 
 router = APIRouter(prefix="/api/settings", tags=["settings"], dependencies=[Depends(require_admin)])
@@ -47,9 +48,97 @@ def apify_tokens():
 
 
 @router.get("/web-search")
-def web_search_status():
+def web_search_status(db: Session = Depends(get_db)):
     """The web search providers in the order they're asked, which are on and what each needs (no keys returned)."""
-    return {"providers": websearch.status()}
+    return _web_search_view(db)
+
+
+def _web_search_view(db: Session) -> dict:
+    return {"providers": websearch.status(), "customized": bool(provider_prefs.read(db, "search"))}
+
+
+class WebSearchChoice(BaseModel):
+    order: list[str] = Field(max_length=20)  # every provider, first asked first
+    on: dict[str, bool] = Field(max_length=20)  # switched on (true) or off (false), by provider
+
+
+@router.put("/web-search")
+def save_web_search(body: WebSearchChoice, db: Session = Depends(get_db)):
+    """Save the order of the web searches and which are switched on. Takes effect at once."""
+    unknown = [p for p in [*body.order, *body.on] if p not in websearch.PROVIDERS]
+    if unknown:
+        raise HTTPException(404, f"Unknown search provider: {unknown[0]}")
+    order = list(dict.fromkeys(body.order))
+    order += [p for p in websearch.PROVIDERS if p not in order]
+    on = {p: bool(body.on.get(p, websearch.default_on(p))) for p in websearch.PROVIDERS}
+    if not any(on[p] and websearch.ready(p) for p in websearch.PROVIDERS):
+        raise HTTPException(409, "Keep at least one web search switched on, or stories can't be looked up on other sites.")
+    provider_prefs.put(db, "search", {"order": order, "on": on})
+    return _web_search_view(db)
+
+
+@router.post("/web-search/reset")
+def reset_web_search(db: Session = Depends(get_db)):
+    """Forget the saved choice: the order and switches from .env apply again."""
+    provider_prefs.put(db, "search", None)
+    return _web_search_view(db)
+
+
+# ---- AI provider order ------------------------------------------------------------------------------------------
+def _ai_view(db: Session) -> dict:
+    prefs = provider_prefs.read(db, "ai")
+    live = get_router().providers
+    tiers = []
+    for tier, info in TIERS.items():
+        order, off = tier_choice(tier, prefs)
+        tiers.append({
+            "key": tier, "title": info["title"], "description": info["description"], "customized": bool(prefs.get(tier)),
+            "providers": [{"key": p, "name": LLM_LABEL[p], "ready": bool(live.get(p) and live[p].available()), "on": p not in off}
+                          for p in order],
+        })
+    return {"tiers": tiers}
+
+
+class AiChoice(BaseModel):
+    order: list[str] = Field(max_length=20)  # every provider, asked first to last
+    off: list[str] = Field(default_factory=list, max_length=20)  # switched off
+
+
+@router.get("/ai-order")
+def ai_order(db: Session = Depends(get_db)):
+    """Which AI provider is asked first, for each kind of task, and which are switched off (no keys returned)."""
+    return _ai_view(db)
+
+
+@router.put("/ai-order/{tier}")
+def save_ai_order(tier: str, body: AiChoice, db: Session = Depends(get_db)):
+    """Save the order for one kind of task. Takes effect at once, also for jobs already waiting."""
+    if tier not in TIERS:
+        raise HTTPException(404, "Unknown kind of task")
+    known = default_order(tier)
+    unknown = [p for p in [*body.order, *body.off] if p not in known]
+    if unknown:
+        raise HTTPException(404, f"Unknown AI provider: {unknown[0]}")
+    order = list(dict.fromkeys(body.order))
+    order += [p for p in known if p not in order]
+    off = [p for p in dict.fromkeys(body.off)]
+    if all(p in off for p in known):
+        raise HTTPException(409, "Keep at least one AI provider switched on, or nothing can be written.")
+    prefs = dict(provider_prefs.read(db, "ai"))
+    prefs[tier] = {"order": order, "off": off}
+    provider_prefs.put(db, "ai", prefs)
+    return _ai_view(db)
+
+
+@router.post("/ai-order/{tier}/reset")
+def reset_ai_order(tier: str, db: Session = Depends(get_db)):
+    """Go back to the built-in order for this kind of task (every provider on)."""
+    if tier not in TIERS:
+        raise HTTPException(404, "Unknown kind of task")
+    prefs = dict(provider_prefs.read(db, "ai"))
+    prefs.pop(tier, None)
+    provider_prefs.put(db, "ai", prefs or None)
+    return _ai_view(db)
 
 
 class WebSearchTest(BaseModel):
@@ -63,7 +152,8 @@ def web_search_test(body: WebSearchTest):
     if body.provider and body.provider not in websearch.PROVIDERS:
         raise HTTPException(404, "Unknown search provider")
     if body.provider and not websearch.configured(body.provider):
-        raise HTTPException(409, f"{websearch.LABEL[body.provider]} is not switched on in .env.")
+        why = "switched on" if websearch.ready(body.provider) else "set up (its key or server is missing in .env)"
+        raise HTTPException(409, f"{websearch.LABEL[body.provider]} is not {why}.")
     res = websearch.search(body.query, [body.provider] if body.provider else None)
     return {**res, "hits": [h.as_dict() for h in res["hits"]]}
 

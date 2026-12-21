@@ -18,6 +18,8 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.services import provider_prefs
+
 log = logging.getLogger(__name__)
 
 
@@ -120,6 +122,45 @@ ROUTES: dict[str, Route] = {
 }
 
 
+LABEL = {
+    "gemini": "Gemini", "groq": "Groq", "freemodel": "FreeModel", "bynara": "NaraRouter free models",
+    "tokenharbor": "TokenHarbor free models", "openrouter": "OpenRouter free models", "gemini_web": "Gemini web API",
+}
+
+# What an editor can order in Settings: every "smart" task (writing, rewriting, review ...) shares one order and every
+# "fast" task (reading each article, screening) another. The built-in order of each is that of one typical task.
+TIERS: dict[str, dict] = {
+    "smart": {"title": "Writing, rewriting & review", "default_task": "writer",
+              "description": "Writes the story, rewrites it, checks facts, suggests headlines, quick edits, transcripts, the social pack."},
+    "fast": {"title": "Reading articles", "default_task": "facts",
+             "description": "Pulls the facts out of each source article, screens events, files the Daily Desk drafts, checks same-story."},
+}
+
+
+def default_order(tier: str) -> list[str]:
+    return list(ROUTES[TIERS[tier]["default_task"]].providers)
+
+
+def tier_choice(tier: str, prefs: dict | None = None) -> tuple[list[str], list[str]]:
+    """(the order, the providers switched off) for a tier: the saved choice, else the built-in order. A provider added
+    to the code later is appended, so a saved order never hides it."""
+    saved = (prefs if prefs is not None else provider_prefs.get("ai")).get(tier) or {}
+    base = default_order(tier)
+    order = [p for p in dict.fromkeys(saved.get("order") or []) if p in base]
+    order += [p for p in base if p not in order]
+    off = [p for p in dict.fromkeys(saved.get("off") or []) if p in base]
+    return order, off
+
+
+def route_providers(route: Route) -> list[str]:
+    """The providers to try for a route: the editor's order for its tier (switched-off ones left out), else the route's own."""
+    prefs = provider_prefs.get("ai")
+    if not prefs.get(route.model_tier):
+        return route.providers
+    order, off = tier_choice(route.model_tier, prefs)
+    return [p for p in order if p not in off]
+
+
 _JSON_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
 
 
@@ -153,7 +194,7 @@ class LLMRouter:
     def _complete(self, task: str, system: str, user: str, *, json_mode: bool):
         route = ROUTES[task]
         errors: list[str] = []
-        for pname in route.providers:
+        for pname in route_providers(route):
             provider = self.providers.get(pname)
             if provider is None or not provider.available():
                 errors.append(f"{pname}: not configured")
