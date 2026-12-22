@@ -49,3 +49,11 @@ def test_clean_text_is_one_short_line():
     assert image_edit.clean_text("  a\n b  ") == "a b"
     assert len(image_edit.clean_text("x" * 200)) == image_edit.MAX_TEXT
     assert image_edit.clean_text(None) == ""
+
+
+def test_design_adds_a_border_or_layout_to_the_prompt(monkeypatch):
+    sent = _capture(monkeypatch)
+    image_edit.generate("Baltimore harbor at dawn", design="frame")
+    assert "white border" in sent["prompt"] and "No text" in sent["prompt"]
+    image_edit.generate("Baltimore harbor at dawn", design="nonsense")  # unknown: the plain prompt
+    assert "border" not in sent["prompt"] and ". . " not in sent["prompt"]

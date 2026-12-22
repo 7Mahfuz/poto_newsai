@@ -618,7 +618,7 @@ def generate_image(article_id: int, body: ImageGenerateIn, request: Request, db:
     first in the image list and becomes the draft's image, credited as an AI-generated illustration."""
     a = _get(db, article_id)
     try:
-        cand = daily_desk.ai_image(db, body.description.strip(), _public_base(request), body.image_text)
+        cand = daily_desk.ai_image(db, body.description.strip(), _public_base(request), body.image_text, body.design)
     except image_edit.ImageEditError as e:
         raise HTTPException(503 if not image_edit.available() else 502, str(e)) from e
     daily_desk.add_candidate(a, cand, select=True)
@@ -649,6 +649,84 @@ def redraw_news_card(article_id: int, request: Request, db: Session = Depends(ge
     if card is None:
         raise HTTPException(502, "The news card couldn't be drawn. Try again.")
     a.image_url, a.image_credit = card["url"], card["credit"]
+    db.commit()
+    return _get(db, article_id)
+
+
+@router.get("/{article_id}/images/photo")
+def card_photo(article_id: int, url: str = Query(..., min_length=8, max_length=2000), db: Session = Depends(get_db)):
+    """One of this draft's own pictures (or its organization's logo), sent through the API so the news card
+    studio in the browser may draw it into a card (other sites don't let a page copy their pictures). Only
+    pictures already in the draft's list: not a way to fetch any address. Shrunk to at most 1600 px."""
+    import io
+
+    from PIL import Image, UnidentifiedImageError
+
+    a = _get(db, article_id)
+    allowed = set()
+    for c in a.image_candidates or []:
+        allowed.update(u for u in (c.get("url"), c.get("thumb"), (c.get("card") or {}).get("logo_url")) if u)
+    if url not in allowed:
+        raise HTTPException(404, "That picture isn't in this draft's image list. Pick one from the Images panel.")
+    try:
+        data = daily_desk.photo_bytes(db, url)
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except image_edit.ImageEditError as e:
+        raise HTTPException(502, str(e)) from e
+    except (UnidentifiedImageError, OSError) as e:
+        raise HTTPException(422, "That picture couldn't be read. Pick another one.") from e
+    img.thumbnail((1600, 1600), Image.LANCZOS)
+    buf = io.BytesIO()
+    if img.mode in ("RGBA", "LA", "P") and (img.mode != "P" or "transparency" in img.info):
+        img.convert("RGBA").save(buf, "PNG", optimize=True)  # a logo keeps its see-through background
+        ctype = "image/png"
+    else:
+        img.convert("RGB").save(buf, "JPEG", quality=88)
+        ctype = "image/jpeg"
+    return Response(content=buf.getvalue(), media_type=ctype, headers={"Cache-Control": "private, max-age=3600"})
+
+
+class DesignedCardIn(BaseModel):
+    upload_id: str = Field(..., min_length=32, max_length=32)
+    template: str = Field(..., min_length=1, max_length=40)
+    photo_url: str | None = Field(None, max_length=2000)
+
+
+@router.post("/{article_id}/images/design", response_model=ArticleDetail)
+def use_designed_card(article_id: int, body: DesignedCardIn, request: Request, db: Session = Depends(get_db)):
+    """Use a news card the editor designed in the card studio (made in the browser from a template, then uploaded).
+    With a photo on it, the card keeps that photo's credit and rights status: another outlet's photo still needs
+    the editor to confirm rights. It goes first in the image list and becomes the draft's image."""
+    a = _get(db, article_id)
+    up = db.get(Upload, body.upload_id)
+    if up is None or not (up.content_type or "").startswith("image/"):
+        raise HTTPException(404, "The card picture wasn't found. Make it again.")
+    photo = None
+    if body.photo_url:
+        photo = next((c for c in a.image_candidates or [] if body.photo_url in (c.get("url"), c.get("thumb"))), None)
+        if photo is None:
+            raise HTTPException(404, "The photo on the card isn't in this draft's image list any more. Pick another.")
+    url = daily_desk.upload_url(up.id, _public_base(request))
+    cand = {
+        "url": url,
+        "thumb": url,
+        "credit": "Potomac24",
+        "provider": "design",
+        "design_template": body.template.strip(),
+        "license": "Potomac24 news card: free to use",
+        "safe": True,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if photo is not None:
+        cand.update(
+            credit=photo.get("credit") or "Photo",
+            license=f"Potomac24 news card with a photo: {photo.get('license') or photo.get('credit') or 'see credit'}",
+            safe=bool(photo.get("safe")),
+            based_on=photo.get("url"),
+            **{k: photo[k] for k in ("outlet", "rights_confirmed", "rights_confirmed_by") if photo.get(k)},
+        )
+    daily_desk.add_candidate(a, cand, select=True)
     db.commit()
     return _get(db, article_id)
 

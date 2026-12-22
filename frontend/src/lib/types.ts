@@ -165,13 +165,17 @@ export interface ImageCandidate {
   credit: string
   link?: string
   /** upload | listing | published | source (the story's own photo) | company (the organization's website photo) |
-   *  card (the Potomac24 news card) | pexels | unsplash | openverse | wikimedia | congress (official portrait) |
+   *  card (the Potomac24 news card) | design (a card made in the news card studio) | pexels | unsplash | openverse | wikimedia | congress (official portrait) |
    *  ai_edit | ai_generated | text (a picture with the editor's text on it) */
   provider: string
   /** Found by keywords in a stock library: shows nothing of the story itself. */
   stock?: boolean
   /** A photo from another outlet's page telling the same story (coverage), and how sure that match is. */
   coverage_verdict?: 'same' | 'maybe' | null
+  /** A card made in the news card studio: which template. Its photo, if any, is in based_on. */
+  design_template?: string
+  /** An AI picture's border, frame or layout (AI_DESIGNS id). */
+  design?: string
   /** The Potomac24 news card: what it was drawn from. */
   card?: { headline: string; label?: string | null; org_name?: string | null; logo_url?: string | null }
   license?: string

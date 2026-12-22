@@ -225,8 +225,19 @@ def _edit(data: bytes, prompt: str) -> tuple[bytes, str]:
 # No site or brand name in the prompt: the model letters any name it is given onto the picture.
 GENERATE_PROMPT = (
     "Illustration for a regional business and innovation news story. Subject: {description}. "
-    "Style: {style}. {shape}. {text_rule}."
+    "Style: {style}. {design}{shape}. {text_rule}."
 )
+# How the picture is laid out and framed ("Design" under New AI picture, 2026-12-22). "plain" adds nothing.
+DESIGNS = {
+    "plain": "",
+    "frame": "Framed design: the scene sits inside a clean, even white border with a thin coloured inner line, like a printed card",
+    "poster": "Editorial poster design: bold layout with a strong focal point, large geometric shapes and layered colour blocks, "
+              "a solid border around the whole picture",
+    "rounded": "The scene sits in a rounded-corner panel with a soft shadow, centred on a plain solid background",
+    "badge": "Circular badge design: the scene inside a bold round emblem with a double ring border, on a plain background",
+    "collage": "Paper collage design: cut-paper layers with torn edges and visible paper texture, framed by a thin border",
+    "duotone": "Duotone design in deep navy and cobalt blue with a red accent, high contrast, framed by a thin white border",
+}
 NO_TEXT_GEN = "No text, captions, logos, watermarks or recognizable real people"
 SHAPES = {
     "wide": ("wide 16:9 composition", "1024", "576"),
@@ -273,9 +284,10 @@ def gen_model(text: str | None = None) -> str:
     return s.image_gen_model
 
 
-def generate(description: str, shape: str = "wide", text: str | None = None) -> tuple[bytes, str]:
+def generate(description: str, shape: str = "wide", text: str | None = None, design: str | None = None) -> tuple[bytes, str]:
     """A new picture from a text description (no photo to start from). Returns (image bytes, content type).
-    `text`: words to letter onto the picture; empty keeps it free of text.
+    `text`: words to letter onto the picture; empty keeps it free of text. `design`: a DESIGNS key (border,
+    frame or layout); unknown or empty is "plain".
 
     Same accounts and rotation as `remake`. FLUX.1 [schnell] takes JSON; FLUX.2 models take a form. With
     lettering the FLUX.2 editing model draws it (when that is the edit model): schnell often misspells words."""
@@ -295,7 +307,9 @@ def generate(description: str, shape: str = "wide", text: str | None = None) -> 
     else:
         rule = NO_TEXT_GEN
     style = " ".join((getattr(s, "image_house_style", "") or "").split()).rstrip(".") or "Modern editorial illustration, not a photograph"
-    prompt = GENERATE_PROMPT.format(description=description, style=style, shape=words[0].upper() + words[1:], text_rule=rule)[:2000]
+    framing = DESIGNS.get(design or "plain", "")
+    prompt = GENERATE_PROMPT.format(description=description, style=style, design=f"{framing}. " if framing else "",
+                                    shape=words[0].upper() + words[1:], text_rule=rule)[:2000]
     model = gen_model(text)
     pool = _pool()
     failures: list[AccountUnusable] = []

@@ -1,6 +1,6 @@
 """The Potomac24 news card: a story's picture made without AI.
 
-The headline on Potomac24's own design (charcoal with the brand's blue and red, the potomac24 wordmark), with
+The headline on Potomac24's own design (charcoal with the brand's blue and red; no Potomac24 logo), with
 the story's label (Funding, Events, ...) and the organization's logo when one is known. Every press-release story
 gets the same clean look instead of an unrelated stock photo or an AI drawing. Drawn by the server in a moment.
 """
@@ -12,7 +12,6 @@ import logging
 import re
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 
 from PIL import Image, ImageDraw, UnidentifiedImageError
 
@@ -27,7 +26,6 @@ CHARCOAL_2 = (34, 39, 46)
 BLUE = (51, 102, 204)  # #3366cc, the brand mark's blue
 RED = (254, 0, 0)  # #fe0000, the brand mark's red
 MUTED = (201, 206, 214)
-WORDMARK = Path(__file__).resolve().parent.parent / "data" / "potomac24-logo-white.png"
 LOGO_BOX = 112
 MAX_LINES = 4
 
@@ -93,25 +91,16 @@ def render(headline: str, label: str | None = None, org_name: str | None = None,
         col = tuple(round(CHARCOAL[k] + (CHARCOAL_2[k] - CHARCOAL[k]) * t) for k in range(3))
         draw.line([(W - i, 0), (W, i)], fill=col, width=6)
 
-    # Top: the potomac24 wordmark, and the story's label in a blue pill on the right.
+    # Top: the story's label in a blue pill. No Potomac24 logo on the card (owner, 2026-12-22).
     top = 56
-    try:
-        mark = Image.open(WORDMARK).convert("RGBA")
-        mark.thumbnail((250, 62), Image.LANCZOS)
-        img.paste(mark, (MARGIN, top), mark)
-        mark_h = mark.height
-    except OSError:
-        draw.text((MARGIN, top), "potomac24", font=_font(FONTS_BOLD, 40), fill=(255, 255, 255))
-        mark_h = 48
+    top_h = 0
     if label:
         lfont = _font(FONTS_BOLD, 22)
         text = re.sub(r"\s+", " ", label).strip().upper()[:40]
         tw = draw.textlength(text, font=lfont)
-        x1 = W - MARGIN
-        x0 = x1 - tw - 36
-        y0 = top + (mark_h - 44) // 2
-        draw.rounded_rectangle((x0, y0, x1, y0 + 44), radius=22, fill=BLUE)
-        draw.text((x0 + 18, y0 + 22), text, font=lfont, fill=(255, 255, 255), anchor="lm")
+        draw.rounded_rectangle((MARGIN, top, MARGIN + tw + 36, top + 44), radius=22, fill=BLUE)
+        draw.text((MARGIN + 18, top + 22), text, font=lfont, fill=(255, 255, 255), anchor="lm")
+        top_h = 44
 
     # Footer: the organization's logo and name.
     foot_y = H - MARGIN - LOGO_BOX - 6
@@ -131,7 +120,7 @@ def render(headline: str, label: str | None = None, org_name: str | None = None,
         draw.text((name_x, foot_y + LOGO_BOX // 2), name, font=nfont, fill=MUTED, anchor="lm")
 
     # The headline fills the space between.
-    head_top = top + mark_h + 52
+    head_top = top + top_h + (52 if top_h else 0)
     head_bottom = foot_y - 40 if (tile is not None or org_name) else H - MARGIN - 20
     font, lines, line_h = _fit_headline(draw, headline, W - 2 * MARGIN, head_bottom - head_top)
     y = head_top + max(0, (head_bottom - head_top - len(lines) * line_h) // 2)

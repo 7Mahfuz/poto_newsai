@@ -339,6 +339,7 @@ class ImageGenerateIn(BaseModel):
 
     description: str = Field(min_length=3, max_length=600)
     image_text: str | None = Field(None, max_length=60)  # words to letter onto the picture; empty: no text
+    design: str | None = Field(None, max_length=20)  # border / frame / layout: an image_edit.DESIGNS key
 
 
 class ImageUploadIn(BaseModel):

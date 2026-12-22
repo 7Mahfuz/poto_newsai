@@ -290,8 +290,14 @@ export const api = {
   /** `image_text`: words to letter onto the picture; leave out for no text. */
   remakeImage: (id: number, source_url: string, instruction: string, image_text?: string) =>
     request<ArticleDetail>(`/api/articles/${id}/images/remake`, { method: 'POST', body: json({ source_url, instruction, image_text }) }),
-  generateImage: (id: number, description: string, image_text?: string) =>
-    request<ArticleDetail>(`/api/articles/${id}/images/generate`, { method: 'POST', body: json({ description, image_text }) }),
+  /** `design`: a border, frame or layout for the picture (an AI_DESIGNS id); leave out for a plain one. */
+  generateImage: (id: number, description: string, image_text?: string, design?: string) =>
+    request<ArticleDetail>(`/api/articles/${id}/images/generate`, { method: 'POST', body: json({ description, image_text, design }) }),
+  /** One of the draft's own pictures (or its organization's logo), for the news card studio to draw. */
+  cardPhoto: (id: number, url: string) => request<Blob>(`/api/articles/${id}/images/photo${qs({ url })}`),
+  /** Use a card made in the news card studio (uploaded first with uploadImage). */
+  useDesignedCard: (id: number, upload_id: string, template: string, photo_url?: string) =>
+    request<ArticleDetail>(`/api/articles/${id}/images/design`, { method: 'POST', body: json({ upload_id, template, photo_url: photo_url || null }) }),
   useUploadedImage: (id: number, upload_id: string, credit?: string) =>
     request<ArticleDetail>(`/api/articles/${id}/images/upload`, { method: 'POST', body: json({ upload_id, credit: credit || null }) }),
 

@@ -10,6 +10,7 @@ import {
   FileText,
   HandHeart,
   ImageOff,
+  LayoutTemplate,
   Link2,
   LoaderCircle,
   Pencil,
@@ -37,6 +38,7 @@ import { ACTION_BOX_TITLE, ACTION_LINK_KINDS, STORY_TYPES, storyTypeMeta } from 
 import { platformOf, PLATFORM_LABEL } from '../lib/social'
 import { Tip } from '../components/Tooltip'
 import { GooglePanel } from '../components/GooglePanel'
+import { NewsCardStudio } from '../components/cardstudio/NewsCardStudio'
 import { ResearchCard } from '../components/ResearchCard'
 import { Button, Card, Chip, Eyebrow, Field, ImageTextOption, imageTextMissing, imageTextToSend, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
 import { api, mediaUrl } from '../lib/api'
@@ -1716,6 +1718,7 @@ function kindOf(c: ImageCandidate): string {
   if (c.ai_edited) return 'AI remake'
   if (c.ai_generated) return 'AI picture'
   if (c.provider === 'card') return 'News card'
+  if (c.provider === 'design') return 'Designed card'
   if (c.provider === 'source') return 'Story photo'
   if (c.provider === 'company') return 'Company photo'
   if (c.provider === 'coverage') return c.coverage_verdict === 'maybe' ? 'Other coverage?' : 'Other coverage'
@@ -1732,6 +1735,7 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
   const [showStock, setShowStock] = useState(false)
   const candidates = showStock ? all : all.filter((c) => !stock.includes(c))
   const card = all.find((c) => c.provider === 'card')
+  const [studioOpen, setStudioOpen] = useState(false)
   const redraw = useMutation({
     mutationFn: () => api.redrawCard(article.id),
     onSuccess: (d) => {
@@ -1903,6 +1907,19 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
           size="sm"
           variant="ghost"
           className="h-7 px-2 text-xs"
+          icon={<LayoutTemplate className="size-3.5" />}
+          tip={{
+            title: 'Design a news card',
+            description: 'Choose from 10 templates and set the picture, fonts, border, colour and size (wide, square or tall). Made in your browser, no AI.',
+          }}
+          onClick={() => setStudioOpen(true)}
+        >
+          Design a news card
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-7 px-2 text-xs"
           loading={coverage.isPending}
           icon={<Search className="size-3.5" />}
           tip={{
@@ -1943,6 +1960,7 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
       <UploadImage article={article} onUpdated={onUpdated} />
       <GenerateImage article={article} onUpdated={onUpdated} />
       <RemakeImage article={article} onUpdated={onUpdated} />
+      <NewsCardStudio article={article} open={studioOpen} onClose={() => setStudioOpen(false)} onUpdated={onUpdated} />
     </Card>
   )
 }
@@ -2093,15 +2111,27 @@ function UploadImage({ article, onUpdated }: { article: ArticleDetail; onUpdated
   )
 }
 
+/** Borders, frames and layouts for a new AI picture: the ids match image_edit.DESIGNS on the server. */
+const AI_DESIGNS = [
+  { id: 'plain', name: 'Plain', hint: 'Just the scene, no border.' },
+  { id: 'frame', name: 'White border frame', hint: 'The scene inside an even white border with a thin coloured line, like a printed card.' },
+  { id: 'poster', name: 'Editorial poster', hint: 'Bold layout, big shapes and colour blocks, with a border around it.' },
+  { id: 'rounded', name: 'Rounded panel', hint: 'The scene in a rounded panel with a soft shadow on a plain background.' },
+  { id: 'badge', name: 'Round badge', hint: 'The scene inside a round emblem with a double ring.' },
+  { id: 'collage', name: 'Paper collage', hint: 'Cut-paper layers with torn edges and a thin border.' },
+  { id: 'duotone', name: 'Duotone blue', hint: 'Navy and blue with a red accent, framed by a thin white border.' },
+]
+
 /** A brand-new AI picture from the editor's description (free Cloudflare Workers AI on the server). */
 function GenerateImage({ article, onUpdated }: { article: ArticleDetail; onUpdated: (d: ArticleDetail) => void }) {
   const config = useQuery({ queryKey: ['config'], queryFn: api.config, staleTime: 5 * 60_000 })
   const lastAi = (article.image_candidates ?? []).find((c) => c.ai_generated)
   const [description, setDescription] = useState('')
   const [imageText, setImageText] = useState<string | null>(null)
+  const [design, setDesign] = useState('plain')
   const text = description.trim()
   const generate = useMutation({
-    mutationFn: () => api.generateImage(article.id, text, imageTextToSend(imageText)),
+    mutationFn: () => api.generateImage(article.id, text, imageTextToSend(imageText), design === 'plain' ? undefined : design),
     onSuccess: (d) => {
       onUpdated(d)
       toast.success('New AI picture ready', { description: 'It is now the article image. Click another thumbnail to switch back.' })
@@ -2142,6 +2172,15 @@ function GenerateImage({ article, onUpdated }: { article: ArticleDetail; onUpdat
           Start from the last description
         </button>
       )}
+      <div className="mt-2">
+        <Field label="Design" hint={AI_DESIGNS.find((d) => d.id === design)?.hint}>
+          <Select value={design} onChange={(e) => setDesign(e.target.value)} disabled={generate.isPending} className="h-9 text-sm">
+            {AI_DESIGNS.map((d) => (
+              <option key={d.id} value={d.id}>{d.name}</option>
+            ))}
+          </Select>
+        </Field>
+      </div>
       <div className="mt-2">
         <ImageTextOption value={imageText} onChange={setImageText} disabled={generate.isPending} />
       </div>

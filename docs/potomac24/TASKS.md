@@ -717,7 +717,7 @@ Big Idea CONNECTpreneur's LinkedIn is a **group**: its posts aren't public, so o
     organization's website photo ("Company photo"), free portraits of people in the story. Stock photos are only
     searched when there's no real picture, never chosen on their own, and hidden behind "Show stock photos".
   - **Potomac24 news card** (no AI, `services/news_card.py`): the headline on charcoal with the brand's blue and
-    red, the potomac24 wordmark, the category, and the organization's logo (from its LinkedIn/Facebook page, else
+    red (no Potomac24 logo since 2026-12-22), the category, and the organization's logo (from its LinkedIn/Facebook page, else
     its website: `services/org_images.py`, cached a week). Made for every draft; chosen when there's no real photo.
     "Redraw news card" after editing the headline (`POST /api/articles/{id}/images/card`).
   - No automatic AI picture or remake (Daily Desk and card stories). "New AI picture" draws with FLUX.2 [dev]
@@ -997,3 +997,27 @@ The client asked for Reuters style. Every writing prompt said "AP style".
 Code: `prompts_store.REUTERS_STYLE` / `house_system` / `PREVIOUS_DEFAULTS` (AP -> Reuters); `writer.write_article` /
 `rewrite_article` / `headline_options` / `polish_body`; `workspace.context` / polish; `Review.tsx` (Tighten hint);
 `tests/test_reuters_style.py` (4 new).
+
+## 51. News card studio: templates in HTML/CSS; no Potomac24 logo on cards; designs for AI pictures (2026-12-22) 👀
+
+- The plain news card (server, no AI) no longer carries the potomac24 wordmark; the story's label moved to the top
+  left.
+- Review > Images > **Design a news card** opens the card studio: 10 templates (Charcoal classic, Photo overlay,
+  Split, Magazine, Broadsheet, Bulletin, Bold block, Minimal, Snapshot, Quote), each with its own layout, fonts,
+  border and colour, shown as live previews with the story's headline. The editor changes size (wide 1200 x 675,
+  square 1080 x 1080, tall 1080 x 1350), the picture (any of the draft's photos or AI pictures, or none), headline,
+  label, date, organization and logo, headline font (12 Google fonts), border (none, thin frame, double line, thick
+  edge, rounded, corner marks) and accent colour. The headline is sized to fit; a note says when it can't.
+  The last template and look are remembered in the browser.
+- The card is drawn in the browser (HTML in an SVG foreignObject, onto a canvas, saved as JPEG; only the letters on
+  the card are embedded from Google Fonts). **Use this card** uploads it and makes it the article image (provider
+  `design`); **Download** saves it for social media. A card with another outlet's photo keeps that photo's credit
+  and needs rights confirmed before approving.
+- New AI picture: a **Design** choice adds a border or layout to the prompt (plain, white border frame, editorial
+  poster, rounded panel, round badge, paper collage, duotone blue).
+- Checked locally: all templates and sizes exported to JPEG in headless Edge with their fonts.
+
+Code: `frontend/src/components/cardstudio/` (`templates.tsx`, `CardCanvas.tsx`, `render.ts`, `NewsCardStudio.tsx`);
+`GET /api/articles/{id}/images/photo` (only the draft's own pictures, so the browser may draw them);
+`POST /api/articles/{id}/images/design`; `image_edit.DESIGNS`; `news_card.render` (no wordmark);
+`tests/test_news_card.py` (2 new), `tests/test_image_text.py` (1 new).

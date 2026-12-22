@@ -79,3 +79,41 @@ def test_redraw_card_endpoint_uses_the_current_headline(api, db):
     assert body["image_url"] == cards[0]["url"]
     again = api.post(f"/api/articles/{a.id}/images/card").json()
     assert len([c for c in again["image_candidates"] if c["provider"] == "card"]) == 1  # replaced, not piled up
+
+
+def _draft_with_photo(db, safe=False):
+    from app.models import GeneratedArticle, Upload
+
+    up = Upload(id="a" * 32, filename="p.png", content_type="image/png", size=0, data=_png(800, 500, (10, 90, 200, 255)))
+    db.add(up)
+    photo = {"url": "/api/uploads/" + "a" * 32, "credit": "Photo: TEDCO", "provider": "source", "safe": safe, "outlet": "TEDCO"}
+    a = GeneratedArticle(headline="Acme raises $5M", slug="d", body_md="Text.", status="draft", image_candidates=[photo])
+    db.add(a)
+    db.commit()
+    return a, photo
+
+
+def test_card_studio_gets_only_the_drafts_own_pictures(api, db):
+    a, photo = _draft_with_photo(db)
+    r = api.get(f"/api/articles/{a.id}/images/photo", params={"url": photo["url"]})
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"  # see-through kept
+    r = api.get(f"/api/articles/{a.id}/images/photo", params={"url": "http://169.254.169.254/latest/meta-data"})
+    assert r.status_code == 404  # not an open proxy
+
+
+def test_designed_card_keeps_the_photos_credit_and_rights(api, db):
+    from app.models import Upload
+
+    a, photo = _draft_with_photo(db, safe=False)
+    db.add(Upload(id="b" * 32, filename="card.jpg", content_type="image/jpeg", size=3, data=b"\xff\xd8\xff"))
+    db.add(Upload(id="c" * 32, filename="card2.jpg", content_type="image/jpeg", size=3, data=b"\xff\xd8\xff"))
+    db.commit()
+    body = api.post(f"/api/articles/{a.id}/images/design", json={"upload_id": "b" * 32, "template": "overlay", "photo_url": photo["url"]}).json()
+    card = body["image_candidates"][0]
+    assert card["provider"] == "design" and card["design_template"] == "overlay"
+    assert card["credit"] == "Photo: TEDCO" and card["safe"] is False and card["based_on"] == photo["url"]
+    assert body["image_url"] == card["url"]
+    plain = api.post(f"/api/articles/{a.id}/images/design", json={"upload_id": "c" * 32, "template": "classic"}).json()["image_candidates"][0]
+    assert plain["credit"] == "Potomac24" and plain["safe"] is True
+    r = api.post(f"/api/articles/{a.id}/images/design", json={"upload_id": "c" * 32, "template": "x", "photo_url": "https://elsewhere.test/p.jpg"})
+    assert r.status_code == 404
