@@ -440,7 +440,9 @@ def recheck_article(article_id: int, db: Session = Depends(get_db)):
     a = _get(db, article_id)
     editorial.recheck_originality(a)
     old = a.fact_check or {}
-    a.fact_check = {**fact_check(db, a.body_md, list(a.sources)), "overrides": old.get("overrides") or []}
+    # The general background the writer added is still background (the ones the editor kept in the text).
+    a.fact_check = {**fact_check(db, a.body_md, list(a.sources), background=old.get("background")),
+                    "overrides": old.get("overrides") or []}
     for keep in ("source_check", "web_check", "google"):  # what the sources' double checks and the web search found stays known
         if old.get(keep):
             a.fact_check[keep] = old[keep]

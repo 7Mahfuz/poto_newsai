@@ -28,10 +28,11 @@ export const MAX_WORDS = 3000
 
 /** Quick choices for a rewrite's length. */
 export const LENGTH_PRESETS: { label: string; min: number | null; max: number | null }[] = [
-  { label: 'Any', min: null, max: null },
+  // Auto: the app's own length, 700–800 words or 900–1,000 when the sources are detailed.
+  { label: 'Auto', min: null, max: null },
   { label: 'Short', min: 250, max: 350 },
-  { label: 'Standard', min: 400, max: 600 },
-  { label: 'Long', min: 700, max: 900 },
+  { label: 'Standard', min: 700, max: 800 },
+  { label: 'Long', min: 900, max: 1000 },
 ]
 
 export interface RewritePrefs {

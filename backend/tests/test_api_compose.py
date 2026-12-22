@@ -107,7 +107,7 @@ def test_composed_draft_can_be_regenerated_from_its_own_sources(api, db, fake_ll
     r = api.post(f"/api/articles/{draft_id}/regenerate", json={"tone": "detailed"})
     assert r.status_code == 200, r.text
     assert sorted(s["id"] for s in r.json()["sources"]) == sorted([a.id, b.id])
-    assert "600-800 words" in fake_llm.writer_inputs[-1]
+    assert "900-1,000 words" in fake_llm.writer_inputs[-1]
     assert db.query(GeneratedArticle).count() == 1  # rewritten in place, not duplicated
 
 

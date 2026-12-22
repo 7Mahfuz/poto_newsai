@@ -1078,9 +1078,11 @@ function Regenerate({
       const n = d.word_count
       const short = prefs.min !== null && n < prefs.min * 0.9
       const long = prefs.max !== null && n > prefs.max * 1.1
-      const length = ranged
-        ? ` ${n.toLocaleString()} words (you asked ${asked}).${short ? ' The sources may not hold enough facts for more: nothing is invented to fill it.' : long ? ' A bit long: use Shorter under AI tools, or rewrite again.' : ''}`
-        : ` ${n.toLocaleString()} words.`
+      const bg = d.fact_check?.background?.length ?? 0
+      const background = bg > 0 ? ` Includes ${bg} sentence${bg === 1 ? '' : 's'} of general background to check (listed under the fact check).` : ''
+      const length = (ranged
+        ? ` ${n.toLocaleString()} words (you asked ${asked}).${short ? ' Shorter than asked: rewrite again, or read the web first for more sources.' : long ? ' A bit long: use Shorter under AI tools, or rewrite again.' : ''}`
+        : ` ${n.toLocaleString()} words.`) + background
       const web = prefs.useWeb ? d.fact_check?.web_rewrite : undefined
       if (web && web.added.length > 0) {
         const outlets = [...new Set(web.added.map((x) => x.outlet))].join(', ')
@@ -1133,7 +1135,7 @@ function Regenerate({
             <option value="neutral">Neutral news story</option>
             <option value="explanatory">Explainer (why it matters)</option>
             <option value="brief">Brief{ranged ? '' : ' (250–350 words)'}</option>
-            <option value="detailed">Detailed{ranged ? ' (with subheads)' : ' (600–800 words)'}</option>
+            <option value="detailed">Detailed{ranged ? ' (with subheads)' : ' (900–1,000 words)'}</option>
           </Select>
 
           <fieldset disabled={regen.isPending} className="space-y-2">
@@ -1191,8 +1193,13 @@ function Regenerate({
             {problem ? (
               <p className="text-xs text-danger">{problem}</p>
             ) : ranged ? (
-              <p className="text-xs text-faint">The AI aims for this length but never adds facts the sources don't have, so a thin story can come out shorter.</p>
-            ) : null}
+              <p className="text-xs text-faint">
+                When the sources run out, the AI adds general background (what the organization does, its field) to reach this length. You'll find those sentences
+                under the fact check, to verify.
+              </p>
+            ) : (
+              <p className="text-xs text-faint">Auto: 700–800 words, or 900–1,000 when the sources are detailed (a report or several full articles).</p>
+            )}
           </fieldset>
 
           <label className={clsx('flex cursor-pointer items-start gap-2 text-sm', regen.isPending && 'pointer-events-none opacity-60')}>
@@ -1485,6 +1492,22 @@ function Checks({
             </ul>
           )}
           {fc?.notes && <p className="mt-2 text-xs text-faint">{fc.notes}</p>}
+          {fc?.background && fc.background.length > 0 && (
+            <div className="mt-3">
+              <p className="text-xs font-medium text-accent">General background to check ({fc.background.length})</p>
+              <p className="mt-0.5 text-xs text-faint">
+                Not from the sources: the AI added these from general knowledge to reach the story's length. Check each one, and edit or delete it if it's
+                wrong or out of date.
+              </p>
+              <ul className="mt-2 space-y-2">
+                {fc.background.map((b, i) => (
+                  <li key={i} className="rounded-lg border-l-2 border-accent bg-panel-2 p-2.5 text-xs text-ink">
+                    {b}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
         {fc?.source_check && <SourceCheck check={fc.source_check} />}
       </div>

@@ -262,7 +262,7 @@ function StoryPanel({ wsId, itemId, starred }: { wsId: number; itemId: number; s
           <option value="neutral">Neutral news story</option>
           <option value="brief">Brief (250–350 words)</option>
           <option value="explanatory">Explainer</option>
-          <option value="detailed">Detailed (600–800 words)</option>
+          <option value="detailed">Detailed (900–1,000 words)</option>
         </Select>
         <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note to the writer (optional)" maxLength={800} />
       </div>

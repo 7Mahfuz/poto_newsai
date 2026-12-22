@@ -218,7 +218,7 @@ def test_regenerating_a_transcript_draft_keeps_its_prompt_and_photos(api, db, fa
     r = api.post(f"/api/articles/{draft_id}/regenerate", json={"tone": "detailed"})
     assert r.status_code == 200, r.text
     assert len(fake_llm.systems("Potomac24, a regional news site")) == 2
-    assert "600-800 words" in fake_llm.systems("Potomac24, a regional news site")[-1]
+    assert "900-1,000 words" in fake_llm.systems("Potomac24, a regional news site")[-1]
     assert r.json()["image_url"] == up["url"] and r.json()["image_credit"] == "Photo provided to Potomac24"
     assert db.query(GeneratedArticle).count() == 1
 

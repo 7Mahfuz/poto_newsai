@@ -108,7 +108,7 @@ def test_recheck_reruns_fact_check(api, monkeypatch, db, draft):
     from app.api import articles
 
     _set(db, draft, fact_check={"verdict": "fail", "unsupported": [], "stale": True})
-    monkeypatch.setattr(articles, "fact_check", lambda db, body, sources: {"verdict": "pass", "unsupported": []})
+    monkeypatch.setattr(articles, "fact_check", lambda db, body, sources, **k: {"verdict": "pass", "unsupported": []})
     r = api.post(f"/api/articles/{draft.id}/recheck")
     assert r.status_code == 200
     fc = r.json()["fact_check"]

@@ -40,8 +40,9 @@ def test_rewrite_takes_a_word_range_that_replaces_the_tones_length(api, fake_llm
     r = api.post(f"/api/articles/{draft['id']}/regenerate", json={"tone": "detailed", "min_words": 400, "max_words": 600})
     assert r.status_code == 200, r.text
     asked = fake_llm.writer_inputs[-1]
-    assert "between 400 and 600 words" in asked and "600-800 words" not in asked
-    assert "write shorter" in asked  # never padded with facts the sources don't have
+    assert "between 400 and 600 words" in asked and "900-1,000 words" not in asked
+    assert asked.count("LENGTH:") == 1 and "700-800 words" not in asked  # the editor's range, not the default
+    assert "GENERAL BACKGROUND" in asked and "Never invent anything about this news" in asked
     only_max = api.post(f"/api/articles/{draft['id']}/regenerate", json={"max_words": 300})
     assert only_max.status_code == 200 and "at most 300 words" in fake_llm.writer_inputs[-1]
     swapped = api.post(f"/api/articles/{draft['id']}/regenerate", json={"min_words": 700, "max_words": 300})

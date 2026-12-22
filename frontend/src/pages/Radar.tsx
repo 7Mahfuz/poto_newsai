@@ -291,7 +291,7 @@ function WriteDialog({ signals, onClose, onDone }: { signals: Signal[]; onClose:
             <option value="brief">Brief (250–350 words)</option>
             <option value="neutral">Neutral news story</option>
             <option value="explanatory">Explainer (why it matters)</option>
-            <option value="detailed">Detailed (600–800 words)</option>
+            <option value="detailed">Detailed (900–1,000 words)</option>
           </Select>
         </Field>
         <Field label="Note to the writer (optional)" hint="E.g. an angle, or what you know from your own reporting (it is used only as direction, not as fact).">

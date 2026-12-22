@@ -1338,16 +1338,16 @@ def read_links_for_draft(db: Session, article: GeneratedArticle) -> list[RawArti
 
 
 POST_ONLY_NOTE = (
-    "The only source is one short social media post. Write a short news brief (about 120-250 words) that uses "
-    "only what the post says. Do not add quotes, numbers, names, titles, background or details that are not in "
-    "the post, and do not describe what was discussed beyond the post's own words."
+    "The only source is one short social media post. Everything about this news comes from the post alone: do not "
+    "add quotes, numbers, names, titles or details about it that are not in the post, and do not describe what was "
+    "discussed beyond the post's own words. Reach the length with general background as the LENGTH rule says."
 )
 
 
 COMBINE_NOTE = (
-    "Several sources tell this same story. Combine them into one complete, well-written news article (about "
-    "400-700 words): lead with the news, then the details, people, numbers and what happens next. Use every "
-    "relevant fact from every source, and keep each detail as the sources give it."
+    "Several sources tell this same story. Combine them into one complete, well-written news article: lead with "
+    "the news, then the details, people, numbers and what happens next. Use every relevant fact from every source, "
+    "and keep each detail as the sources give it."
 )
 
 NO_PLATFORM_NOTE = (
@@ -1406,8 +1406,9 @@ PEOPLE_NOTE = (
 )
 
 PEOPLE_BRIEF_NOTE = (
-    "The news itself is one short social media post. Write a short news story (about 200-350 words): the post's "
-    "news first, then who the person is from the profile. Add nothing that neither source says."
+    "The news itself is one short social media post. Lead with the post's news, then who the person is from the "
+    "profile. Add nothing about the news or the person that neither source says; any other length comes from general "
+    "background as the LENGTH rule says."
 )
 
 
@@ -1419,7 +1420,8 @@ def people_note(sources: list[RawArticle]) -> str | None:
 
 
 def style_note(sources: list[RawArticle], p24: bool = False, background: list[str] | None = None) -> str | None:
-    """Drafts written from posts alone are briefs: a short post must not be padded with invented detail. A post
+    """A draft written from a post alone takes its news from the post only (the length rule fills it out with general
+    background, never with invented detail about the news). A post
     with pages that tell the same story is one full article from all of them; a report among them shapes the
     story around its findings, and background pages only feed its closing paragraph. Potomac24 stories (p24) never
     name where their facts were found: the sources are listed for the editors, not in the story."""

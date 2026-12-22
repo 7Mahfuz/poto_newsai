@@ -38,8 +38,56 @@ TONE_NOTES = {
     "neutral": None,
     "explanatory": "Explain the background and why it matters; add a short 'What it means' section.",
     "brief": "Keep it tight: 250-350 words.",
-    "detailed": "Go deeper: 600-800 words with subheads.",
+    "detailed": "Go deeper: 900-1,000 words with subheads.",
 }
+
+# How long a draft is (the client's rule, 2026-12-22): at least 700-800 words, 900-1,000 when the sources are detailed
+# (a report, or several full articles). Short sources are filled out with general background (the owner's choice
+# over writing shorter), which the writer lists so the fact check and the editors can tell it from the news.
+STANDARD_WORDS = (700, 800)
+DETAILED_WORDS = (900, 1000)
+FULL_SOURCE_CHARS = 1500  # a full article or page, not a short post (about 250 words)
+DETAILED_SOURCE_CHARS = 8000  # two full articles with this much text between them are detailed
+
+BACKGROUND_RULE = (
+    "First use every relevant fact, figure, name, quote and detail in the fact sheets. If they run out before the "
+    "length, reach it with GENERAL BACKGROUND from well-established public knowledge that helps a reader understand "
+    "this news, closest to the story first: (1) the organization, program, agency or institution in it: what it is, "
+    "who runs or funds it, when it started, what else it does; (2) the subject of the news in the region: the "
+    "sector, the need or issue it addresses, and how such programs, awards, rounds or events usually work. Every "
+    "background paragraph must be tied to this story: no textbook explanations of basic ideas (what a loan, an "
+    "investor, a grant or a startup is). This is the only exception to writing just what the sources say. "
+    "Background must be general and widely known. Never invent anything about this news itself: no names, titles, "
+    "numbers, dates, quotes, plans, reasons or outcomes the fact sheets don't give, and nothing about the people in "
+    "it beyond what the fact sheets say. Leave out anything you are not sure is true. Put background in its own "
+    "paragraphs after the news, never in the lead, and no filler or repetition. Also return \"background\": every "
+    "background sentence you added, copied word for word from body_md ([] when there is none)."
+)
+
+
+def detailed_sources(sources: list[RawArticle]) -> bool:
+    """Sources with enough detail for a long story: a report (PDF), three full articles or pages, or two with a lot
+    of text between them. A person's profile is about who they are, not the news: it doesn't count."""
+    from app.services.extract import is_document
+    from app.services.fetch import linkedin_profiles
+
+    news = [s for s in sources if s.text and not linkedin_profiles.is_profile(s.url)]
+    if any(is_document(s.text) for s in news):
+        return True
+    full = [s for s in news if len(s.text) >= FULL_SOURCE_CHARS]
+    return len(full) >= 3 or (len(full) >= 2 and sum(len(s.text) for s in full) >= DETAILED_SOURCE_CHARS)
+
+
+def draft_length(sources: list[RawArticle]) -> tuple[int, int]:
+    return DETAILED_WORDS if detailed_sources(sources) else STANDARD_WORDS
+
+
+def length_note(sources: list[RawArticle]) -> str:
+    """Every draft's length, unless the editor set one (a word range, Brief, or their own note)."""
+    lo, hi = draft_length(sources)
+    return (f"LENGTH: body_md must be {lo:,}-{hi:,} words, never fewer than {lo:,}: aim for about {(lo + hi) // 2:,} "
+            "(count only body_md). If the EDITOR NOTE asks for another length, use that one instead. This replaces any "
+            f"other length given above. {BACKGROUND_RULE}")
 
 
 def style_note_for(tone: str, note: str | None) -> str | None:
@@ -48,7 +96,7 @@ def style_note_for(tone: str, note: str | None) -> str | None:
 
 def word_range_note(min_words: int | None, max_words: int | None) -> str | None:
     """The editor's length for a rewrite, as the last line of the editor note (it wins over the prompt's, the tone's
-    and the desk's lengths). Accuracy comes first: the writer is told to stop short rather than pad."""
+    and the desk's lengths). A smallest length is reached with general background when the facts run out."""
     if min_words and max_words:
         want = f"between {min_words} and {max_words} words" if min_words != max_words else f"about {min_words} words"
     elif min_words:
@@ -58,8 +106,25 @@ def word_range_note(min_words: int | None, max_words: int | None) -> str | None:
     else:
         return None
     return (f"LENGTH: body_md must be {want} (count only body_md). This replaces any other length given above. "
-            "Never add facts, quotes, numbers or background that are not in the fact sheets to reach it: if the facts "
-            "run out, write shorter.")
+            + (BACKGROUND_RULE if min_words else "Never add facts the fact sheets don't give."))
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
+
+
+def background_in(body_md: str, background) -> list[str]:
+    """The background sentences the writer listed that are still in the story (matched loosely: markdown, quotes and
+    spacing aside), so an edit or a rewrite that dropped one doesn't leave it on the list."""
+    body = _plain(body_md)
+    out = []
+    for b in background or []:
+        if not isinstance(b, str) or not b.strip():
+            continue
+        key = _plain(b)[:80]
+        if key and key in body and b.strip() not in out:
+            out.append(b.strip())
+    return out[:40]
 
 
 def slugify(text: str) -> str:
@@ -156,6 +221,8 @@ def _clean_article(data: dict, valid_ids: set[int]) -> dict:
         "tags": [str(t) for t in (data.get("tags") or [])][:8],
         "fact_map": fact_map,
         "p24_categories": [str(c) for c in data.get("p24_categories") or [] if isinstance(c, str)][:6],
+        # General background the writer added to reach the length (not from the sources): checked by the editors.
+        "background": [str(b) for b in data.get("background") or [] if isinstance(b, str) and b.strip()][:40],
     }
 
 
@@ -213,6 +280,8 @@ def write_article(
         user = f"PUBLISHED VERSION:\nHEADLINE: {previous.headline}\nDEK: {previous.dek or ''}\n\n{old_body}\n\n" + user
     if style_note:
         user += f"\n\nEDITOR NOTE: {style_note}"
+    if "LENGTH:" not in (style_note or ""):  # the editor's word range is in the note already
+        user += f"\n\n{length_note(sources)}"
     user += _action_instruction(link_tools.story_action_links(sources))
     # The saved list (refreshed whenever the site is read), so writing a draft never waits on potomac24.com.
     cats, _ = p24_categories.load(db, live=False)
@@ -227,7 +296,8 @@ def write_article(
 REWRITE_KEEP = (
     "KEEP: every name (organizations, programs, people, places), number and date exactly as the draft has them, and "
     "keep the organization and the subject named in the headline and the first sentence. Use plain news wording "
-    "(\"more than\", not \"north of\" or \"upward of\"). Add nothing the draft does not say."
+    "(\"more than\", not \"north of\" or \"upward of\"). Add nothing the draft does not say. Keep the length, and "
+    "list the general background sentences, as reworded, in \"background\"."
 )
 
 
@@ -247,7 +317,10 @@ def rewrite_article(
     data, model = get_router().complete_json("rewrite", house_system(prompt.system), user)
     if not data.get("body_md"):
         return article, ""
-    return _clean_article(data, {a.id for a in sources}), model
+    new = _clean_article(data, {a.id for a in sources})
+    # The general background (its new wording when the rewrite returns it) stays known to the fact check.
+    new["background"] = new["background"] or article.get("background") or []
+    return new, model
 
 
 POLISH_INSTRUCTIONS = {
@@ -288,17 +361,33 @@ def polish_body(db: Session, body_md: str, action: str, note: str | None = None)
     return {"body_md": text, "summary_of_changes": data.get("summary_of_changes"), "model": model}
 
 
-def fact_check(db: Session, body_md: str, sources: list[RawArticle]) -> dict:
+BACKGROUND_CHECK = (
+    "GENERAL BACKGROUND: the writer added the sentences below on purpose, from general knowledge, to reach the "
+    "story's length; they are not in the fact sheets. Do not list them as unsupported and do not lower the verdict "
+    "because of them. List one under unsupported, with a reason starting \"Background:\", only if it looks wrong or "
+    "states something specific about this news (a name, number, date, quote, plan or outcome) that the fact sheets "
+    "don't give."
+)
+
+
+def fact_check(db: Session, body_md: str, sources: list[RawArticle], background: list[str] | None = None) -> dict:
+    """The AI fact check of a story against its fact sheets. `background`: the general background the writer added
+    (kept on the result, so the Review page can show it for the editors to verify)."""
     prompt = get_active(db, "factcheck")
     user = f"ARTICLE:\n{body_md}\n\nFACT SHEETS:\n{_fact_sheets(sources)}"
+    background = background_in(body_md, background)
+    if background:
+        user += f"\n\n{BACKGROUND_CHECK}\n" + "\n".join(f"- {b}" for b in background)
     try:
         result, model = get_router().complete_json("factcheck", prompt.system, user)
         result["model"] = model
         if result.get("verdict") not in ("pass", "warn", "fail"):
             result["verdict"] = "warn"
-        return result
     except LLMError as e:
-        return {"verdict": "unknown", "unsupported": [], "notes": f"Fact check unavailable: {e}"}
+        result = {"verdict": "unknown", "unsupported": [], "notes": f"Fact check unavailable: {e}"}
+    if background:
+        result["background"] = background
+    return result
 
 
 def image_candidates(
@@ -418,7 +507,7 @@ def generate_from_sources(
     detail["flagged"] = (1 - score) > s.originality_max_overlap
     detail["threshold"] = s.originality_max_overlap  # what this draft was judged against (UI colours use it)
 
-    checks = fact_check(db, article["body_md"], sources)
+    checks = fact_check(db, article["body_md"], sources, background=article.get("background"))
     # Apply / register / donate / volunteer / take-part links, highlighted at the end (after the checks, so
     # the box's link texts never count as copied wording or as claims).
     article["body_md"] = link_tools.with_action_box(article["body_md"], link_tools.story_action_links(sources))

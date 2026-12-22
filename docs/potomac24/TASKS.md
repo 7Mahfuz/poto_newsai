@@ -1021,3 +1021,33 @@ Code: `frontend/src/components/cardstudio/` (`templates.tsx`, `CardCanvas.tsx`, 
 `GET /api/articles/{id}/images/photo` (only the draft's own pictures, so the browser may draw them);
 `POST /api/articles/{id}/images/design`; `image_edit.DESIGNS`; `news_card.render` (no wordmark);
 `tests/test_news_card.py` (2 new), `tests/test_image_text.py` (1 new).
+
+## 52. Every draft is at least 700–800 words; 900–1,000 when the sources are detailed (2026-12-22) 👀
+Client: "Some news are very short cause stories are short. Can we always draft news 700-800 words minimum. If sources
+have detail and many sources then we can draft 900-1000 words."
+- **Length:** every first draft and every rewrite without a word range asks for **700–800 words** (never fewer than
+  700, aim for about 750). **900–1,000** when the sources are detailed: a report (PDF), three full articles or pages,
+  or two with 8,000+ characters between them. A person's LinkedIn profile doesn't count as detail. Applies to every
+  writer: Daily Desk / General News, composed drafts, clusters, transcripts, funding / pitch / event stories, Scoop
+  Radar briefs, updates. An editor's own length still wins: a word range, Brief (250–350), Detailed (now 900–1,000)
+  or a length in their note.
+- **Thin sources (owner's choice):** when the facts run out, the AI fills the length with **general background** from
+  well-known public knowledge, closest to the story first: the organization or program (what it is, who runs it,
+  when it started, other programs), then the subject in the region. Never anything new about the news itself (no
+  names, numbers, dates, quotes, plans or outcomes the sources don't give), no textbook explanations, never in the
+  lead. The writer lists every background sentence; the fact check is told they are background (it doesn't fail the
+  draft for them, but flags one that looks wrong or adds specifics); the Review page shows them under the fact check
+  as **"General background to check"**. Re-run checks keeps the ones still in the text.
+- Rewrite with AI: presets **Auto** (the rule above; was "Any") / Short 250–350 / **Standard 700–800** / **Long
+  900–1,000**. The toast says how many background sentences there are to check.
+- Built-in prompts move to the new lengths when the server starts (prompts edited in Settings are left alone; the
+  length rule overrides their length anyway). Social post notes no longer ask for 120–250 / 200–350-word briefs.
+- Tried locally on a three-line TEDCO post: 710 words, fact check passed; the background was TEDCO, its Maryland
+  Innovation Initiative and Maryland's research economy, then general points on funding young companies. With news
+  this thin most of a 700-word story is background, so editors should read that list before approving.
+
+Code: `writer.length_note` / `draft_length` / `detailed_sources` / `BACKGROUND_RULE` / `background_in`,
+`writer.fact_check(background=)`, `writer.word_range_note`, `prompts_store` (lengths, `LENGTH_CHANGES` migration, Reuters
+exception for background), `social_posts` notes, `api/articles.recheck_article`; `tests/test_draft_length.py` (4 new).
+Frontend: `lib/words.ts`, `Review.tsx` (background list, toast, hints), `types.ts`, tone labels in `NewsScan.tsx`,
+`LiveDesk.tsx`, `OpportunityStoryDialog.tsx`, `Radar.tsx`.

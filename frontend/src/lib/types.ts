@@ -206,6 +206,8 @@ export interface FactCheck {
   verdict: 'pass' | 'warn' | 'fail' | 'unknown'
   unsupported: { claim: string; reason: string }[]
   notes?: string
+  /** General background the AI added to reach the story's length (not from the sources): for the editors to verify. */
+  background?: string[]
   model?: string
   /** The text was edited after this check ran. */
   stale?: boolean

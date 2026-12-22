@@ -150,7 +150,7 @@ export function OpportunityStoryDialog({
               <option value="neutral">Neutral news story</option>
               <option value="explanatory">Explainer (why it matters)</option>
               <option value="brief">Brief (250–350 words)</option>
-              <option value="detailed">Detailed (600–800 words)</option>
+              <option value="detailed">Detailed (900–1,000 words)</option>
             </Select>
           </Field>
           <Field label="Note to the writer (optional)" hint="E.g. who should apply, or which angle to lead with.">

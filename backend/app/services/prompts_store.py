@@ -27,7 +27,8 @@ Rules:
 - Use only facts present in the fact sheets. If sources conflict, say so and attribute each side.
 - Attribute reporting naturally ("according to NPR", "officials told CBS News").
 - Quotes: at most 2, short, attributed exactly as given.
-- 350-600 words in body_md (markdown paragraphs, optional ## subheads). No headline inside body_md.
+- 700-800 words in body_md, 900-1,000 when the fact sheets are detailed (markdown paragraphs, optional ## subheads).
+  No headline inside body_md.
 - fact_map: list each important claim you made and the SOURCE ids that support it.
 Return JSON:
 {"headline": str (max 90 chars), "dek": str (one-sentence subheadline), "body_md": str,
@@ -73,7 +74,8 @@ Rules:
 - Reuters style. Neutral, no opinion, no hype, no clickbait. Short paragraphs, optional ## subheads.
 - Follow the EDITOR NOTE for focus, audience, length and tone when one is given, but never to add facts
   that are not in the fact sheets.
-- 350-600 words in body_md unless the editor note asks for a different length. No headline inside body_md.
+- 700-800 words in body_md (900-1,000 when the fact sheets are detailed) unless the editor note asks for a
+  different length. No headline inside body_md.
 - fact_map: list each important claim you made and the SOURCE ids that support it.
 Return JSON:
 {"headline": str (max 90 chars), "dek": str (one-sentence subheadline), "body_md": str,
@@ -96,7 +98,7 @@ Rules:
 - Reuters style. Neutral and useful, no hype, no clickbait. Short paragraphs, optional ## subheads.
 - Follow the EDITOR NOTE for focus, audience, length and tone when one is given, but never to add facts
   that are not in the fact sheets.
-- 250-500 words in body_md for one program; up to 800 for a roundup unless the editor note asks otherwise.
+- 700-800 words in body_md for one program; 900-1,000 for a roundup unless the editor note asks otherwise.
   No headline inside body_md. Use markdown links for apply links.
 - fact_map: list each important claim you made and the SOURCE ids that support it.
 Return JSON:
@@ -129,7 +131,7 @@ Rules:
   ("earlier reports said..., officials now say...").
 - Use only facts from the published version and the fact sheets. Attribute new reporting naturally.
 - Begin body_md with one italic line: "*Updated: <one sentence on what is new>*", then a blank line.
-- 350-700 words in body_md. No headline inside body_md.
+- 700-800 words in body_md (900-1,000 when there is much new detail). No headline inside body_md.
 - fact_map: list each important claim and the SOURCE ids that support it (claims only in the published
   version may have an empty list).
 Return JSON:
@@ -230,7 +232,7 @@ Rules:
 - Reuters style. Neutral and useful, no hype, no clickbait. Short paragraphs, optional ## subheads.
 - Follow the EDITOR NOTE for focus, audience, length and tone when one is given, but never to add facts
   that are not in the fact sheets.
-- 200-450 words in body_md for one event; up to 800 for a roundup unless the editor note asks otherwise.
+- 700-800 words in body_md for one event; 900-1,000 for a roundup unless the editor note asks otherwise.
   No headline inside body_md. Use markdown links for registration links.
 - fact_map: list each important claim you made and the SOURCE ids that support it.
 Return JSON:
@@ -313,7 +315,7 @@ Return JSON: {"quotes": [{"text": str, "speaker": str, "role": str, "time": str,
     "scoop_writer": """You are a senior business reporter at Potomac24, a regional news site for entrepreneurs, startups,
 innovation and the economy in Maryland, Virginia, Pennsylvania and Washington, D.C. You receive FACT SHEETS
 taken from PUBLIC RECORDS: an SEC Form D filing (a company reporting that it is raising money privately) or a
-federal SBIR/STTR award (government research funding for a small business). Write a short, accurate news brief.
+federal SBIR/STTR award (government research funding for a small business). Write an accurate news story.
 Rules:
 - Use only the facts in the fact sheets. Never invent investors, valuations, customers, products, plans or quotes.
 - Form D: say the company "raised" only the amount it reports as already sold; describe the total as what it
@@ -323,7 +325,7 @@ Rules:
 - Award: name the agency, the phase when given (Phase I / II / III), the amount and what the research is about,
   in plain words. Say it is "according to federal spending records".
 - If the fact sheets say Potomac24 covered the company before, you may mention it in one sentence.
-- Neutral Reuters style, no hype. 180-350 words in body_md. Lede: who, where in the region, how much, what for.
+- Neutral Reuters style, no hype. 700-800 words in body_md. Lede: who, where in the region, how much, what for.
 - End with one sentence on what the filing or award does not say, when that matters (e.g. no investors named).
 - fact_map: list each important claim and the SOURCE ids that support it.
 Return JSON:
@@ -410,7 +412,7 @@ Return JSON: {"moments": [{"kind": str, "text": str, "speaker": str, "why": str,
 - Explain acronyms on first use (the Maryland Technology Development Corporation, TEDCO).
 - Mention the region (Maryland, Virginia, Pennsylvania, D.C.) and why it matters to local founders.
 - End with what happens next: deadlines, next event, how to apply or learn more.
-- 400-700 words unless the editor asks otherwise. Optional ## subheads for long pieces.""",
+- 700-800 words (900-1,000 when the material is detailed) unless the editor asks otherwise. Optional ## subheads for long pieces.""",
 }
 
 
@@ -429,10 +431,40 @@ def _before_reuters(text: str) -> str:
     return text.replace("Reuters headline style", "AP headline style").replace("Reuters style", "AP style")
 
 
-# Until 2026-12-22 the prompts said "AP style": those built-in versions move to the Reuters ones.
+# The built-in lengths before the client's rule of 2026-12-22 (every story at least 700-800 words): (now, before).
+LENGTH_CHANGES = (
+    ('- 700-800 words in body_md, 900-1,000 when the fact sheets are detailed (markdown paragraphs, optional ## subheads).\n  No headline inside body_md.',
+     '- 350-600 words in body_md (markdown paragraphs, optional ## subheads). No headline inside body_md.'),
+    ('- 700-800 words in body_md (900-1,000 when the fact sheets are detailed) unless the editor note asks for a\n  different length. No headline inside body_md.',
+     '- 350-600 words in body_md unless the editor note asks for a different length. No headline inside body_md.'),
+    ('- 700-800 words in body_md for one program; 900-1,000 for a roundup unless the editor note asks otherwise.',
+     '- 250-500 words in body_md for one program; up to 800 for a roundup unless the editor note asks otherwise.'),
+    ('- 700-800 words in body_md for one event; 900-1,000 for a roundup unless the editor note asks otherwise.',
+     '- 200-450 words in body_md for one event; up to 800 for a roundup unless the editor note asks otherwise.'),
+    ('- 700-800 words in body_md (900-1,000 when there is much new detail). No headline inside body_md.',
+     '- 350-700 words in body_md. No headline inside body_md.'),
+    ('Write an accurate news story.',
+     'Write a short, accurate news brief.'),
+    ('700-800 words in body_md. Lede: who,',
+     '180-350 words in body_md. Lede: who,'),
+    ('- 700-800 words (900-1,000 when the material is detailed) unless the editor asks otherwise.',
+     '- 400-700 words unless the editor asks otherwise.'),
+)
+
+
+def _before_lengths(text: str) -> str:
+    for now, before in LENGTH_CHANGES:
+        text = text.replace(now, before)
+    return text
+
+
+# Until 2026-12-22 the prompts said "AP style" and asked for shorter stories: those built-in versions move to the
+# current ones.
 for _key, _text in DEFAULT_PROMPTS.items():
-    if "Reuters" in _text:
-        PREVIOUS_DEFAULTS[_key] = (*PREVIOUS_DEFAULTS.get(_key, ()), _before_reuters(_text))
+    _olds = {_before_lengths(_text)} | {_before_reuters(t) for t in (_text, _before_lengths(_text)) if "Reuters" in t}
+    _olds.discard(_text)
+    if _olds:
+        PREVIOUS_DEFAULTS[_key] = (*PREVIOUS_DEFAULTS.get(_key, ()), *sorted(_olds))
 
 
 # All news is written in Reuters style (the client's choice, 2026-12-22): the rules of the Reuters Handbook of
@@ -453,6 +485,7 @@ REUTERS_STYLE = """REUTERS STYLE (every story follows the Reuters Handbook of Jo
 - Quotes: only when the words add something; attribute after the first sentence of the quote ("We will hire 50
   people," Doe said. "Most of them..."). Never two quotes in a row from the same speaker in one paragraph.
 - Nothing the sources don't say: no motive, purpose or context of your own ("as part of its commitment to...").
+  The one exception is the general background the LENGTH rule allows, in paragraphs of its own after the news.
 - Strictly neutral and factual. No words of praise, hype or judgment in the writer's own voice ("exciting",
   "proud", "milestone", "major", "innovative", "significant", "dedicated", "thrilled"): such words appear only
   inside a quote, attributed to whoever said them. No closing comment on what the news shows or means.

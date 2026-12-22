@@ -252,7 +252,7 @@ def test_web_check_endpoint_saves_the_result_and_recheck_keeps_it(api, db, provi
     wc = r.json()["fact_check"]["web_check"]
     assert wc["headline"] == HEADLINE  # the source's real headline is searched, not our rewrite
     assert wc["same"] == 1 and r.json()["fact_check"]["verdict"] == "pass"
-    monkeypatch.setattr("app.api.articles.fact_check", lambda db, body, sources: {"verdict": "pass", "unsupported": []})
+    monkeypatch.setattr("app.api.articles.fact_check", lambda db, body, sources, **k: {"verdict": "pass", "unsupported": []})
     again = api.post(f"/api/articles/{a.id}/recheck").json()
     assert again["fact_check"]["web_check"]["same"] == 1
 
@@ -337,7 +337,7 @@ def test_google_panel_searches_the_story_and_keeps_the_top_results(api, db, monk
     assert asked[1:] == ["floating reactor seed", "floating reactor seed"]
     assert api.post(f"/api/articles/{a.id}/google", json={"query": "x"}).status_code == 422
 
-    monkeypatch.setattr("app.api.articles.fact_check", lambda db, body, sources: {"verdict": "pass", "unsupported": []})
+    monkeypatch.setattr("app.api.articles.fact_check", lambda db, body, sources, **k: {"verdict": "pass", "unsupported": []})
     assert api.post(f"/api/articles/{a.id}/recheck").json()["fact_check"]["google"]["query"] == "floating reactor seed"
 
     def broken(query, limit):
