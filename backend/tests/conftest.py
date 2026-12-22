@@ -52,6 +52,14 @@ def api(sqlite_session_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_claude_key(monkeypatch):
+    """Tests never call the paid Claude API (a key may be in the local .env): tests of it set a key and a fake client."""
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
+
+
+@pytest.fixture(autouse=True)
 def _no_saved_provider_choices(monkeypatch):
     """The AI order and web searches saved in Settings are read from the database; tests start with none saved
     (and never reach the real database through the cache)."""

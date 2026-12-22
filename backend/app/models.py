@@ -194,6 +194,27 @@ class AppSetting(Base):
     value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(JSON)
 
 
+class ClaudeUsage(Base):
+    """One paid Claude call (services/claude.py): its tokens, web searches and estimated cost (list prices), for the
+    spend shown in Settings and the monthly limit. The Claude Console has the official figures."""
+
+    __tablename__ = "claude_usage"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    feature: Mapped[str] = mapped_column(String(40), index=True)  # research | read_pictures | picture_prompt | ...
+    model: Mapped[str] = mapped_column(String(60))
+    article_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cache_write_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cache_read_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    web_searches: Mapped[int] = mapped_column(Integer, default=0)
+    web_fetches: Mapped[int] = mapped_column(Integer, default=0)
+    cost: Mapped[float] = mapped_column(Float, default=0.0)  # US dollars, estimated
+    ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(String(300))
+
+
 class Upload(Base):
     """A photo an editor attached to a transcript draft. Stored in the database (the API host's disk is
     ephemeral) and served publicly at /api/uploads/{id}, so published posts can show it."""

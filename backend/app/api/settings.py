@@ -11,7 +11,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.models import Prompt
 from app.schemas import PromptIn, PromptOut
-from app.services import image_edit, provider_prefs, social_posts, websearch
+from app.services import claude, image_edit, provider_prefs, social_posts, websearch
 from app.services.llm.openai_compat import GATEWAYS, model_choice
 from app.services.llm.router import LABEL as LLM_LABEL
 from app.services.llm.router import TIERS, default_order, get_router, key_status, tier_choice
@@ -262,6 +262,42 @@ def web_search_test(body: WebSearchTest):
         raise HTTPException(409, f"{websearch.LABEL[body.provider]} is not {why}.")
     res = websearch.search(body.query, [body.provider] if body.provider else None)
     return {**res, "hits": [h.as_dict() for h in res["hits"]]}
+
+
+class ClaudePrefsIn(BaseModel):
+    monthly_limit: float | None = Field(None, ge=0, le=1000)
+    model: str | None = Field(None, max_length=60)
+    features: dict[str, bool] | None = None  # switch Claude features on or off (claude.SWITCHES keys)
+    effort: str | None = Field(None, max_length=10)  # default effort: low | medium | high | xhigh | max | auto
+    feature_prefs: dict[str, dict[str, str | None]] | None = None  # {feature: {"model"?, "effort"?}}; "" = default
+
+
+@router.get("/claude")
+def claude_status(db: Session = Depends(get_db)):
+    """Claude (paid): set up or not, the model, this month's and today's estimated spend by feature, the monthly
+    limit and the latest calls."""
+    return claude.status(db)
+
+
+@router.put("/claude")
+def claude_save(body: ClaudePrefsIn, db: Session = Depends(get_db)):
+    try:
+        claude.save_preferences(db, limit=body.monthly_limit, model_id=body.model, features=body.features,
+                                effort_id=body.effort, feature_prefs=body.feature_prefs)
+    except claude.ClaudeError as e:
+        raise HTTPException(422, str(e)) from e
+    return claude.status(db)
+
+
+@router.post("/claude/test")
+def claude_test(db: Session = Depends(get_db)):
+    """A one-line answer from Claude (about $0.001), to show the key works."""
+    try:
+        return claude.test_call(db)
+    except claude.ClaudeUnavailable as e:
+        raise HTTPException(409, str(e)) from e
+    except claude.ClaudeError as e:
+        raise HTTPException(502, str(e)) from e
 
 
 @router.get("/config")

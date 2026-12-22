@@ -27,7 +27,7 @@ from app.schemas import (
 )
 from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
-from app.services import daily_desk, draft_info, editorial, image_edit, images, p24_categories, pdf_export, photo_text, radar, social, social_posts
+from app.services import claude, daily_desk, draft_info, news_card, editorial, image_edit, images, p24_categories, pdf_export, photo_text, radar, social, social_posts
 from app.services import opportunity_story, web_check
 from app.services import links as link_tools
 from app.services.opportunity_story import is_card_source, regenerate_note, regenerate_prompt
@@ -326,7 +326,7 @@ def review_article(
 
 
 # What a rewrite keeps from the old fact_check: what the sources' double checks and the web searches found.
-KEPT_CHECKS = ("source_check", "web_check", "google")
+KEPT_CHECKS = ("source_check", "web_check", "google", "claude_research", "picture_reading")
 
 
 def _add_web_pages(db: Session, a: GeneratedArticle) -> dict:
@@ -393,16 +393,17 @@ def regenerate_article(article_id: int, body: RegenerateIn, request: Request, db
                 raise HTTPException(409, "The source articles for this draft no longer exist, so it can't be rewritten.")
             extra = {}
             desk = None
-            if all(is_card_source(s.url) for s in sources):
+            own = [s for s in sources if not claude.is_note(s.url)] or sources  # Claude's notes don't pick the writer
+            if all(is_card_source(s.url) for s in own):
                 # Written from Funding / Pitch competition / Event cards: same writer, and the card pictures again.
                 photos = [c for c in a.image_candidates or [] if c.get("provider") in ("upload", "listing")]
                 extra = {"writer_prompt": regenerate_prompt(db, sources), "provided_images": photos}
                 note = regenerate_note(db, sources, note)
-            elif all(s.url.startswith(radar.INTERNAL_SOURCE_URL + "/") for s in sources):
+            elif all(s.url.startswith(radar.INTERNAL_SOURCE_URL + "/") for s in own):
                 # Written from Scoop Radar records (SEC filings, federal awards): the scoop writer's rules again.
                 extra = {"writer_prompt": "scoop_writer"}
                 note = radar.roundup_note(len(sources), note)
-            elif all(s.status == "manual" for s in sources):
+            elif all(s.status == "manual" for s in own):
                 # Written from a submitted transcript: keep its writer prompt and the editor's own photos.
                 photos = [c for c in a.image_candidates or [] if c.get("provider") == "upload"]
                 extra = {"writer_prompt": "transcript_writer", "provided_images": photos}
@@ -443,7 +444,7 @@ def recheck_article(article_id: int, db: Session = Depends(get_db)):
     # The general background the writer added is still background (the ones the editor kept in the text).
     a.fact_check = {**fact_check(db, a.body_md, list(a.sources), background=old.get("background")),
                     "overrides": old.get("overrides") or []}
-    for keep in ("source_check", "web_check", "google"):  # what the sources' double checks and the web search found stays known
+    for keep in KEPT_CHECKS:  # what the sources' double checks, the web searches and Claude found stays known
         if old.get(keep):
             a.fact_check[keep] = old[keep]
     db.commit()
@@ -623,9 +624,73 @@ def generate_image(article_id: int, body: ImageGenerateIn, request: Request, db:
         cand = daily_desk.ai_image(db, body.description.strip(), _public_base(request), body.image_text, body.design)
     except image_edit.ImageEditError as e:
         raise HTTPException(503 if not image_edit.available() else 502, str(e)) from e
+    if body.check and claude.feature_reason(db, "picture_check") is None:
+        cand = _claude_checked(db, a, cand, body, _public_base(request))
     daily_desk.add_candidate(a, cand, select=True)
     db.commit()
     return _get(db, article_id)
+
+
+def _claude_checked(db: Session, a: GeneratedArticle, cand: dict, body: ImageGenerateIn, base_url: str | None) -> dict:
+    """Claude looks at the new AI picture (likeness, logos, stray or misspelled words, broken hands or faces). With a
+    problem, the picture is made once more from Claude's corrected description and checked again; the first one is
+    dropped. A check that can't run leaves the picture as it is, noted as not checked."""
+    def check(c: dict) -> dict:
+        return claude.check_picture(db, daily_desk.photo_bytes(db, c["url"]), c["instruction"], body.image_text, a.id)
+
+    try:
+        first = check(cand)
+    except (claude.ClaudeError, image_edit.ImageEditError) as e:
+        return {**cand, "claude_check": {"ok": None, "error": str(e)[:300]}}
+    if first["ok"] or not first["better_description"]:
+        return {**cand, "claude_check": {"ok": first["ok"], "problems": first["problems"], "cost": first["cost"]}}
+    try:
+        again = daily_desk.ai_image(db, first["better_description"], base_url, body.image_text, body.design)
+        second = check(again)
+    except (claude.ClaudeError, image_edit.ImageEditError) as e:
+        return {**cand, "claude_check": {"ok": False, "problems": first["problems"], "cost": first["cost"],
+                                         "redraw_error": str(e)[:300]}}
+    news_card.drop_uploads(db, [cand])  # the first picture is replaced, not kept
+    return {**again, "claude_check": {"ok": second["ok"], "problems": second["problems"], "redrawn": True,
+                                      "first_problems": first["problems"], "first_description": cand["instruction"],
+                                      "cost": round(first["cost"] + second["cost"], 4)}}
+
+
+def _claude_call(fn, *args):
+    try:
+        return fn(*args)
+    except claude.ClaudeUnavailable as e:
+        raise HTTPException(409, str(e)) from e
+    except claude.ClaudeError as e:
+        raise HTTPException(502, str(e)) from e
+
+
+@router.post("/{article_id}/claude/research", response_model=ArticleDetail)
+def claude_research(article_id: int, db: Session = Depends(get_db)):
+    """Claude searches the web for this story and reads what it finds (about 1-2 minutes). Its notes, each fact with
+    its page, join the draft's sources; the text isn't changed until the editor rewrites."""
+    a = _get(db, article_id)
+    if a.status in ("approved", "published"):
+        raise HTTPException(409, f"This article is {a.status}. Move it back to review before researching it.")
+    _claude_call(claude.research, db, a)
+    return _get(db, article_id)
+
+
+@router.post("/{article_id}/claude/read-pictures", response_model=ArticleDetail)
+def claude_read_pictures(article_id: int, db: Session = Depends(get_db)):
+    """Claude reads the story's photos and flyers: their text and facts join the draft's sources, and what each
+    shows becomes its alt text."""
+    a = _get(db, article_id)
+    if a.status in ("approved", "published"):
+        raise HTTPException(409, f"This article is {a.status}. Move it back to review before reading its pictures.")
+    _claude_call(claude.read_pictures, db, a)
+    return _get(db, article_id)
+
+
+@router.post("/{article_id}/claude/picture-prompt")
+def claude_picture_prompt(article_id: int, db: Session = Depends(get_db)):
+    """Claude writes the description for a new AI picture from the story and its real photos (nothing is made yet)."""
+    return _claude_call(claude.picture_prompt, db, _get(db, article_id))
 
 
 @router.post("/{article_id}/images/card", response_model=ArticleDetail)

@@ -33,10 +33,26 @@ class VisionError(LLMError):
     pass
 
 
+def _claude(data: bytes, mime: str, document: bool) -> tuple[str, str] | None:
+    """Claude reads it first when "Workspace assistant" is switched on in Settings > Claude (paid); None: use Gemini."""
+    from app.services import claude
+
+    if not claude.configured() or not claude.task_wants_claude("workspace_chat"):
+        return None
+    try:
+        return claude.read_file(data, mime, READ_DOCUMENT if document else READ_IMAGE, document=document)
+    except claude.ClaudeError as e:  # switched off, limit used up or an error: Gemini reads it
+        log.info("Claude couldn't read a %s, using Gemini: %s", mime, e)
+        return None
+
+
 def read(data: bytes, mime: str, *, document: bool = False) -> tuple[str, str]:
-    """(text, "gemini:model"). Raises VisionError with a plain-language reason when it can't be read."""
+    """(text, "gemini:model" or "claude:model"). Raises VisionError with a plain-language reason when it can't be read."""
     if len(data) > MAX_INLINE_BYTES:
         raise VisionError(f"The file is over {MAX_INLINE_BYTES // 1024 // 1024} MB, too large for the AI to look at.")
+    by_claude = _claude(data, mime, document)
+    if by_claude is not None:
+        return by_claude
     provider = get_router().providers.get("gemini")
     if provider is None or not provider.available():
         raise VisionError("Reading pictures needs Gemini (GEMINI_API_KEYS on the server), which isn't set up.")

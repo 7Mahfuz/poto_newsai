@@ -53,7 +53,8 @@ export function AiOrderCard() {
     <Card className="p-5">
       <Eyebrow>AI order</Eyebrow>
       <p className="mt-1 text-xs text-faint">
-        Which AI is asked first. When it is busy, out of free quota or fails, the next one takes over. Keys are set under Connections.
+        Which AI is asked first. When it is busy, out of free quota or fails, the next one takes over. Keys are set under Connections. Jobs switched on in
+        the Claude card go to Claude (paid) before this list.
       </p>
       {list.isError && <p className="mt-3 text-xs text-danger">Couldn't load the AI order: {(list.error as Error).message}</p>}
       <div className="mt-3 grid grid-cols-2 gap-1 rounded-lg bg-panel-2 p-1" role="tablist" aria-label="Kind of AI task">

@@ -194,6 +194,9 @@ class LLMRouter:
     def _complete(self, task: str, system: str, user: str, *, json_mode: bool):
         route = ROUTES[task]
         errors: list[str] = []
+        answer = self._try_claude(task, route, system, user, json_mode, errors)
+        if answer is not None:
+            return answer
         for pname in route_providers(route):
             provider = self.providers.get(pname)
             if provider is None or not provider.available():
@@ -233,6 +236,30 @@ class LLMRouter:
         # are only listed when no provider is set up at all; otherwise they would hide the real failures.
         tried = [e for e in errors if not e.endswith(": not configured")]
         raise LLMError(f"All providers failed for task '{task}': " + " | ".join(tried[-6:] if tried else errors))
+
+    @staticmethod
+    def _try_claude(task: str, route: Route, system: str, user: str, json_mode: bool, errors: list[str]):
+        """Claude first, when this job's switch is on in Settings > Claude (paid). Any problem (switched off, monthly
+        limit used up, an error, an answer that isn't JSON) falls back to the free providers below."""
+        from app.services import claude
+
+        if not claude.task_wants_claude(task):
+            return None
+        try:
+            raw, model = claude.complete_task(task, system, user, tier=route.model_tier, json_mode=json_mode)
+        except claude.ClaudeUnavailable:
+            return None
+        except claude.ClaudeError as e:
+            log.info("Claude failed for %s, using the free AI: %s", task, e)
+            errors.append(f"claude: {e}")
+            return None
+        if not json_mode:
+            return raw.strip(), model
+        try:
+            return parse_json(raw), model
+        except (json.JSONDecodeError, ValueError) as e:
+            errors.append(f"claude: bad JSON ({e})")
+            return None
 
 
 _router: LLMRouter | None = None

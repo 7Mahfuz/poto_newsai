@@ -1051,3 +1051,57 @@ Code: `writer.length_note` / `draft_length` / `detailed_sources` / `BACKGROUND_R
 exception for background), `social_posts` notes, `api/articles.recheck_article`; `tests/test_draft_length.py` (4 new).
 Frontend: `lib/words.ts`, `Review.tsx` (background list, toast, hints), `types.ts`, tone labels in `NewsScan.tsx`,
 `LiveDesk.tsx`, `OpportunityStoryDialog.tsx`, `Radar.tsx`.
+
+## 53. Claude (paid): web research, reading pictures, AI picture prompts and checks; spend tracker and monthly limit (2026-12-23) 👀
+The client bought a Claude API key ($20 prepaid test credit). Owner's priority: searching and reading pictures and
+picture prompts first; rewriting the news with Claude is optional (not done: the writer stays on the free AI).
+- **Settings > Claude (paid):** set up or not; this month's and today's **estimated** spend (list prices, web search
+  $0.01 each) by feature, against a **monthly limit** (default $20, editable). When it is used up, every Claude
+  button greys out with the reason and the app carries on with the free AI. Model choice (Opus 5.5 default, most
+  accurate; Sonnet 5.5 about half the price; Haiku 5.5 cheapest), Test Claude, the latest calls with links to their
+  drafts. The Claude Console has the official bill (a normal API key can't read usage; that needs an Admin key).
+- **What Claude may do** (Settings > Claude, a switch each, all on until switched off): Web research, Read the
+  pictures, Write picture descriptions, Check new AI pictures. A switched-off feature's button stays greyed out on the
+  Review page / picture dialog with the reason, the server refuses it (409), and nothing is charged for it.
+- **Every free-AI job can use Claude** (owner 2026-12-23: "give all features to Claude, with an off toggle"). Settings >
+  Claude, "Jobs the free AI does: Claude first when on", 12 switches, **all off to start with**: Write and rewrite
+  drafts, Read source articles, Fact check, Headline ideas and quick edits, Transcripts, Social pack, Funding/pitch/event
+  pages, Filing and same-story checks, Workspace assistant (also reads attached pictures and scanned PDFs instead of
+  Gemini), Ecosystem Map, Live Event Desk, Magazine cover. On: the router asks Claude first; when Claude fails,
+  declines, gives bad JSON, is switched off or the monthly limit is used up, the free AI does the job as before. Each
+  call is recorded under its switch. Switching on asks first (in-app), and says when the job also runs by itself
+  (Daily Desk, scans, a live event) and so spends money unasked. The draft's model shows "claude:…". Let's Chat keeps
+  its own providers. Tried: headline ideas on Claude, $0.023.
+- **Model and effort** (Settings > Claude): a **default model** (Opus 5.5 / Sonnet 5.5 / Haiku 5.5) and **default
+  effort** (Automatic = each job's own: low for reading and sorting, medium for writing and research; or Low, Medium,
+  High, Extra high, Max), and on every feature its own **Model** and **Effort** picker ("default" follows the
+  defaults). More effort is more careful but slower and costs more output tokens. Haiku gets no server-side fallback.
+- **Review > Claude (paid) card:**
+  - **Research the web:** Claude searches the story (up to 4 searches, Maryland location) and reads up to 4 pages: the
+    same news elsewhere, the organization's and program's own pages, what happens next. Notes: one fact per line with
+    its page. They join the draft's **sources** ("Claude web research"; research again replaces them), so Rewrite with
+    AI works them in and the fact check knows them; the text isn't changed on its own. About 1–2 minutes, $0.25–0.50
+    with Opus.
+  - **Read the pictures:** Claude reads up to 4 of the story's photos, flyers and uploads (not the news card, AI
+    pictures, stock, portraits or logos): all their text, what each shows (becomes the picture's alt text), and the
+    facts they state (dates, prices, places). Text and facts join the sources ("Claude read the pictures"). ~1 cent.
+- **New AI picture:** **Write it with Claude** writes the description from the story and up to 3 of its real photos, in
+  the house style (no real faces, logos, names or words). **Check the picture with Claude** (on by default, kept per
+  browser): after FLUX draws it, Claude looks for real-looking faces, logos, stray or misspelled words, broken hands;
+  with a problem it is drawn once more from Claude's corrected description (one more Cloudflare picture) and the
+  first try is dropped. The picture's tip says what Claude found. 1–3 cents.
+- Research uses the basic web tools (web_search_20250305 / web_fetch_20250910): they return the page behind each
+  sentence and used ~30% fewer tokens than the newer dynamic-filtering tools in a test. A refusal is re-run on a
+  fallback model (server-side fallbacks, Opus/Sonnet). Paused server-tool turns are resumed (at most 4 times).
+- Tried with the real key on a scratch database (TEDCO Builder Fund draft): research 47 facts from 19 pages ($0.45),
+  and it flagged that the draft's "underrepresented founders" doesn't match TEDCO's rule (economic disadvantage);
+  picture reading copied a news card's text exactly ($0.011); picture prompt ($0.012); a picture with words on it
+  failed the check with a corrected description ($0.012).
+
+Code: `services/claude.py` (`SWITCHES`, `TASK_SWITCH`, `task_wants_claude`, `complete_task`, `read_file`),
+`llm/router.LLMRouter._try_claude`, `llm/vision.read`, `models.ClaudeUsage` + migration `0014_claude_usage`, `config.anthropic_api_key` /
+`claude_model`, `api/settings` (`/claude`, `/claude/test`), `api/articles` (`/claude/research`, `/claude/read-pictures`,
+`/claude/picture-prompt`, picture check in `/images/generate`), `schemas.ImageGenerateIn.check`, requirements
+`anthropic==2.24.0`; `tests/test_claude.py` (8 new). Frontend: `components/ClaudeCard.tsx` (Settings),
+`components/ClaudeTools.tsx` (Review), `lib/claude.ts`, `lib/useSeconds.ts`, `Review.tsx` (picture dialog, picker
+tips, source labels), `types.ts`, `api.ts`. On Render: add `ANTHROPIC_API_KEY` to the environment (not done yet).

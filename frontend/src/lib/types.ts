@@ -176,6 +176,20 @@ export interface ImageCandidate {
   design_template?: string
   /** An AI picture's border, frame or layout (AI_DESIGNS id). */
   design?: string
+  /** What the picture shows, in one sentence (Claude read it): its alt text. */
+  alt?: string
+  /** Claude looked at this new AI picture. ok null: the check couldn't run (error says why). */
+  claude_check?: {
+    ok: boolean | null
+    problems?: string[]
+    /** Made again from Claude's corrected description; first_problems are what was wrong with the first try. */
+    redrawn?: boolean
+    first_problems?: string[]
+    first_description?: string
+    redraw_error?: string
+    error?: string
+    cost?: number
+  }
   /** The Potomac24 news card: what it was drawn from. */
   card?: { headline: string; label?: string | null; org_name?: string | null; logo_url?: string | null }
   license?: string
@@ -206,6 +220,10 @@ export interface FactCheck {
   verdict: 'pass' | 'warn' | 'fail' | 'unknown'
   unsupported: { claim: string; reason: string }[]
   notes?: string
+  /** Claude's web research for this story: its notes (each fact with its page) are one of the draft's sources. */
+  claude_research?: ClaudeResearch
+  /** Claude read the story's pictures: their text and facts are one of the draft's sources. */
+  picture_reading?: PictureReading
   /** General background the AI added to reach the story's length (not from the sources): for the editors to verify. */
   background?: string[]
   model?: string
@@ -1186,4 +1204,58 @@ export interface P24Category {
   name: string
   /** The parent category's name, for sub-categories. */
   parent: string | null
+}
+
+/** Claude's web research for a story (Review > Claude). */
+export interface ClaudeResearch {
+  at: string
+  model: string
+  notes: string
+  pages: { url: string; title: string }[]
+  facts: number
+  searches: number
+  pages_opened: number
+  cost: number
+  source_id: number
+}
+
+/** What Claude read in a story's pictures (Review > Claude). */
+export interface PictureReading {
+  at: string
+  model: string
+  pictures: { url: string; text: string; shows: string; facts: string[] }[]
+  not_read: { url: string; why: string }[]
+  cost: number
+  source_id: number | null
+}
+
+/** Settings > Claude: set up or not, model, estimated spend and the monthly limit. */
+export interface ClaudeStatus {
+  configured: boolean
+  model: string
+  models: { id: string; name: string; note: string; input: number; output: number }[]
+  limit: number
+  month_spent: number
+  today_spent: number
+  /** Why Claude can't be used now (not set up, limit used up); null when it can. */
+  blocked: string | null
+  by_feature: { feature: string; label: string; calls: number; cost: number; searches: number }[]
+  recent: { at: string | null; feature: string; label: string; model: string; article_id: number | null; cost: number; tokens_in: number; tokens_out: number; searches: number; ok: boolean; note: string | null }[]
+  search_price: number
+  /** What Claude may be used for (Settings > Claude switches). */
+  /** tools: Claude-only buttons; ai: the free AI's jobs, Claude first when switched on (off to start with). */
+  /** model / effort: the feature's own choice; null = the default. */
+  features: { key: string; label: string; hint: string; group: 'tools' | 'ai'; on: boolean; model: string | null; effort: string | null }[]
+  /** The default effort for every feature without its own; "auto" = each job's built-in effort. */
+  effort: string
+  efforts: { id: string; name: string; note: string }[]
+}
+
+export type ClaudeFeature = 'research' | 'read_pictures' | 'picture_prompt' | 'picture_check'
+
+export interface PicturePrompt {
+  description: string
+  why: string
+  cost: number
+  photos_seen: number
 }

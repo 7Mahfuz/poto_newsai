@@ -1,5 +1,8 @@
 import { checkHealth } from '../components/wakeup/wakeupModel'
 import type {
+  ClaudeFeature,
+  ClaudeStatus,
+  PicturePrompt,
   AiModelTest,
   AiModelTiers,
   AppConfig,
@@ -291,8 +294,15 @@ export const api = {
   remakeImage: (id: number, source_url: string, instruction: string, image_text?: string) =>
     request<ArticleDetail>(`/api/articles/${id}/images/remake`, { method: 'POST', body: json({ source_url, instruction, image_text }) }),
   /** `design`: a border, frame or layout for the picture (an AI_DESIGNS id); leave out for a plain one. */
-  generateImage: (id: number, description: string, image_text?: string, design?: string) =>
-    request<ArticleDetail>(`/api/articles/${id}/images/generate`, { method: 'POST', body: json({ description, image_text, design }) }),
+  /** check: Claude looks at the new picture and redraws it once when something is wrong (when Claude is set up). */
+  generateImage: (id: number, description: string, image_text?: string, design?: string, check = true) =>
+    request<ArticleDetail>(`/api/articles/${id}/images/generate`, { method: 'POST', body: json({ description, image_text, design, check }) }),
+  /** Claude searches the web for the story; its notes join the draft's sources (paid, about $0.25-0.50 with Opus). */
+  claudeResearch: (id: number) => request<ArticleDetail>(`/api/articles/${id}/claude/research`, { method: 'POST' }),
+  /** Claude reads the story's photos and flyers; their text joins the sources, and each gets alt text. */
+  claudeReadPictures: (id: number) => request<ArticleDetail>(`/api/articles/${id}/claude/read-pictures`, { method: 'POST' }),
+  /** Claude writes the description for a new AI picture (nothing is made yet). */
+  claudePicturePrompt: (id: number) => request<PicturePrompt>(`/api/articles/${id}/claude/picture-prompt`, { method: 'POST' }),
   /** One of the draft's own pictures (or its organization's logo), for the news card studio to draw. */
   cardPhoto: (id: number, url: string) => request<Blob>(`/api/articles/${id}/images/photo${qs({ url })}`),
   /** Use a card made in the news card studio (uploaded first with uploadImage). */
@@ -347,4 +357,16 @@ export const api = {
     request<Prompt>(`/api/settings/prompts/${key}`, { method: 'PUT', body: json({ system }) }),
   resetPrompt: (key: string) => request<Prompt>(`/api/settings/prompts/${key}/reset`, { method: 'POST' }),
   config: () => request<AppConfig>('/api/settings/config'),
+  claudeStatus: () => request<ClaudeStatus>('/api/settings/claude'),
+  saveClaude: (body: {
+    monthly_limit?: number
+    model?: string
+    /** low | medium | high | xhigh | max, or auto (each job's own) */
+    effort?: string
+    features?: Partial<Record<ClaudeFeature, boolean>> | Record<string, boolean>
+    /** A feature's own model / effort; "" = back to the default. */
+    feature_prefs?: Record<string, { model?: string; effort?: string }>
+  }) =>
+    request<ClaudeStatus>('/api/settings/claude', { method: 'PUT', body: json(body) }),
+  claudeTest: () => request<{ answer: string; cost: number; model: string }>('/api/settings/claude/test', { method: 'POST' }),
 }

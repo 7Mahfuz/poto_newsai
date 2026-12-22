@@ -40,6 +40,9 @@ import { Tip } from '../components/Tooltip'
 import { GooglePanel } from '../components/GooglePanel'
 import { NewsCardStudio } from '../components/cardstudio/NewsCardStudio'
 import { ResearchCard } from '../components/ResearchCard'
+import { ClaudeTools } from '../components/ClaudeTools'
+import { claudeReason, money, useClaudeStatus } from '../lib/claude'
+import { useSeconds } from '../lib/useSeconds'
 import { Button, Card, Chip, Eyebrow, Field, ImageTextOption, imageTextMissing, imageTextToSend, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
 import { api, mediaUrl } from '../lib/api'
 import { CATEGORY_NAMES, categoryMeta } from '../lib/categories'
@@ -56,6 +59,9 @@ import type { ArticleDetail, ArticlePatch, FactCheck, HeadlineIdea, ImageCandida
 const isSubmitted = (s: { url: string }) => s.url.startsWith('internal://')
 /** A Funding / Pitch competition card the story was written from. */
 const isCard = (s: { url: string }) => s.url.startsWith('internal://opportunities/')
+/** Notes Claude added: web research, or the text read from the story's pictures. */
+const claudeNote = (s: { url: string }) =>
+  s.url.startsWith('internal://claude/research/') ? 'Claude web research' : s.url.startsWith('internal://claude/pictures/') ? 'Claude read the pictures' : null
 
 export function Review() {
   const id = Number(useParams().id)
@@ -481,6 +487,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
           <SocialPackCard articleId={article.id} headline={article.headline} />
           <Checks article={article} inks={inks} onRecheck={() => recheck.mutate()} rechecking={recheck.isPending} />
           <ResearchCard article={article} onUpdated={refresh} onOpenGoogle={() => setGoogleOpen(true)} />
+          <ClaudeTools article={article} onUpdated={refresh} />
           <Card className="p-5">
             <Eyebrow>Summary</Eyebrow>
             <p className="mt-2 text-sm leading-relaxed text-muted">{article.summary}</p>
@@ -817,6 +824,7 @@ function SourceCard({
           <span>
             {isCard(source)
               ? source.author ? `card · ${source.author}` : 'Funding / Pitch card'
+              : claudeNote(source) ? `${claudeNote(source)} · see the Claude card`
               : isSubmitted(source) ? (source.author ? `transcript · ${source.author}` : 'submitted transcript') : platform ? `${PLATFORM_LABEL[platform]} post` : host(source.url)}
           </span>
           {overlap && (
@@ -1248,26 +1256,6 @@ function Regenerate({
 }
 
 /** A seconds counter for a long request. */
-function useSeconds() {
-  const [value, setValue] = useState(0)
-  const timer = useRef<number | null>(null)
-  useEffect(() => () => {
-    if (timer.current) window.clearInterval(timer.current)
-  }, [])
-  return {
-    value,
-    start: () => {
-      setValue(0)
-      if (timer.current) window.clearInterval(timer.current)
-      const t0 = Date.now()
-      timer.current = window.setInterval(() => setValue(Math.round((Date.now() - t0) / 1000)), 1000)
-    },
-    stop: () => {
-      if (timer.current) window.clearInterval(timer.current)
-      timer.current = null
-    },
-  }
-}
 
 const POLISH: { action: PolishAction; label: string; hint: string }[] = [
   { action: 'shorter', label: 'Shorter', hint: 'Cut to about two thirds, dropping the least important details' },
@@ -1864,6 +1852,8 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
                       c.text_added ? `Text: “${c.text_added}”` : null,
                       c.ai_edited && c.instruction ? `AI remake: “${c.instruction}”` : null,
                       c.ai_generated && c.instruction ? `AI picture of: “${c.instruction}”` : null,
+                      c.claude_check ? claudeCheckLine(c.claude_check) : null,
+                      c.alt && !c.ai_generated ? `Shows: ${c.alt}` : null,
                       caution
                         ? `${ownerOf(c)}'s photo: rights not confirmed. You can use it, but confirm rights before approving.`
                         : !c.safe
@@ -1879,7 +1869,7 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
                     aria-label={`Use image: ${creditOf(c)}`}
                     className={clsx('group relative aspect-[4/3] overflow-hidden rounded-lg border-2 transition-all', active ? 'border-accent ring-2 ring-accent/30' : 'border-transparent hover:border-line')}
                   >
-                    <SafeImg src={c.thumb ?? c.url} alt="" loading="lazy" className="size-full object-cover transition-transform group-hover:scale-[1.03]" />
+                    <SafeImg src={c.thumb ?? c.url} alt={c.alt ?? ''} loading="lazy" className="size-full object-cover transition-transform group-hover:scale-[1.03]" />
                     <span className="absolute left-1 top-1 flex items-center gap-1">
                       <span className="rounded bg-canvas/90 px-1.5 py-px font-mono text-[0.5625rem] uppercase tracking-wide text-ink">{kindOf(c)}</span>
                       {caution && (
@@ -2145,21 +2135,92 @@ const AI_DESIGNS = [
   { id: 'duotone', name: 'Duotone blue', hint: 'Navy and blue with a red accent, framed by a thin white border.' },
 ]
 
-/** A brand-new AI picture from the editor's description (free Cloudflare Workers AI on the server). */
+/** One line on what Claude's check of an AI picture found (picker tip). */
+function claudeCheckLine(k: NonNullable<ImageCandidate['claude_check']>): string {
+  if (k.ok === null) return `Not checked by Claude: ${k.error ?? 'the check couldn’t run'}`
+  const first = k.redrawn && k.first_problems?.length ? `Redrawn after Claude found: ${k.first_problems.join('; ')}. ` : ''
+  return k.ok ? `${first}Checked by Claude: no problems found.` : `${first}Claude found: ${(k.problems ?? []).join('; ')}`
+}
+
+const CHECK_KEY = 'newsai.claudeCheck'
+
+function loadCheck(): boolean {
+  try {
+    return localStorage.getItem(CHECK_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+
+/** A brand-new AI picture from the editor's description (free Cloudflare Workers AI on the server). With Claude set
+ *  up, Claude can write the description from the story and its photos, and checks each new picture. */
 function GenerateImage({ article, onUpdated }: { article: ArticleDetail; onUpdated: (d: ArticleDetail) => void }) {
   const config = useQuery({ queryKey: ['config'], queryFn: api.config, staleTime: 5 * 60_000 })
+  const qc = useQueryClient()
+  const confirm = useConfirm()
+  const claudeStatus = useClaudeStatus()
+  const claudeOn = Boolean(claudeStatus.data?.configured)
+  const writeBlocked = claudeReason(claudeStatus.data, 'picture_prompt')
+  const checkBlocked = claudeReason(claudeStatus.data, 'picture_check')
   const lastAi = (article.image_candidates ?? []).find((c) => c.ai_generated)
   const [description, setDescription] = useState('')
   const [imageText, setImageText] = useState<string | null>(null)
   const [design, setDesign] = useState('plain')
+  const [check, setCheck] = useState(loadCheck)
+  const [why, setWhy] = useState<string | null>(null)
   const text = description.trim()
+  const willCheck = check && claudeOn && !checkBlocked
+  const spent = () => void qc.invalidateQueries({ queryKey: ['claude'] })
+  const setChecking = (on: boolean) => {
+    setCheck(on)
+    try {
+      localStorage.setItem(CHECK_KEY, on ? '1' : '0')
+    } catch {
+      /* the choice just isn't remembered */
+    }
+  }
+  const write = useMutation({
+    mutationFn: () => api.claudePicturePrompt(article.id),
+    onSuccess: (r) => {
+      setDescription(r.description)
+      setWhy(r.why)
+      toast.success('Claude wrote the description', {
+        description: `${r.photos_seen ? `From the story and ${r.photos_seen} of its photos. ` : 'From the story. '}Change it if you like, then make the picture (cost ${money(r.cost)}).`,
+      })
+    },
+    onError: (e: Error) => toast.error("Claude didn't write a description", { description: e.message }),
+    onSettled: spent,
+  })
+  const askWrite = async () => {
+    if (text) {
+      const ok = await confirm({
+        title: 'Replace your description?',
+        body: <p>Claude writes a new description from the story and its photos. What you typed is replaced.</p>,
+        confirmLabel: 'Replace',
+      })
+      if (!ok) return
+    }
+    write.mutate()
+  }
   const generate = useMutation({
-    mutationFn: () => api.generateImage(article.id, text, imageTextToSend(imageText), design === 'plain' ? undefined : design),
+    mutationFn: () => api.generateImage(article.id, text, imageTextToSend(imageText), design === 'plain' ? undefined : design, willCheck),
     onSuccess: (d) => {
       onUpdated(d)
-      toast.success('New AI picture ready', { description: 'It is now the article image. Click another thumbnail to switch back.' })
+      const k = d.image_candidates?.[0]?.claude_check
+      const base = 'It is now the article image. Click another thumbnail to switch back.'
+      if (!k) toast.success('New AI picture ready', { description: base })
+      else if (k.ok === null) toast.success('New AI picture ready (not checked)', { description: `Claude couldn't check it: ${k.error ?? 'unknown reason'}. ${base}` })
+      else if (k.ok)
+        toast.success(k.redrawn ? 'New AI picture ready: redrawn once' : 'New AI picture ready: checked', {
+          description: `${k.redrawn ? `Claude found a problem in the first try (${(k.first_problems ?? []).join('; ')}) and had it drawn again. ` : 'Claude found no problems. '}${base}`,
+        })
+      else
+        toast.warning('New AI picture ready, with problems', {
+          description: `Claude found: ${(k.problems ?? []).join('; ')}.${k.redraw_error ? ` It couldn't be redrawn: ${k.redraw_error}` : k.redrawn ? ' Even after one redraw.' : ''} Change the description and try again, or use another picture.`,
+        })
     },
     onError: (e: Error) => toast.error("The picture wasn't made", { description: e.message }),
+    onSettled: spent,
   })
   const notSetUp = config.data && !config.data.keys.ai_image_edit
   const disabledReason = notSetUp
@@ -2186,15 +2247,29 @@ function GenerateImage({ article, onUpdated }: { article: ArticleDetail; onUpdat
         aria-label="Describe the picture"
         className="mt-2 text-sm"
       />
-      {lastAi?.instruction && !text && (
-        <button
-          type="button"
-          onClick={() => setDescription(lastAi.instruction!)}
-          className="mt-1 text-[0.6875rem] text-accent hover:underline"
-        >
-          Start from the last description
-        </button>
-      )}
+      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+        {lastAi?.instruction && !text && (
+          <button type="button" onClick={() => setDescription(lastAi.instruction!)} className="text-[0.6875rem] text-accent hover:underline">
+            Start from the last description
+          </button>
+        )}
+        {claudeOn && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 px-2 text-xs"
+            icon={<Sparkles className="size-3.5" />}
+            loading={write.isPending}
+            disabled={Boolean(writeBlocked) || write.isPending || generate.isPending}
+            disabledReason={writeBlocked ?? (generate.isPending ? 'Making the picture…' : undefined)}
+            tip={{ title: 'Write it with Claude', description: 'Claude reads the story and looks at its real photos, then writes a description in the house style: no real faces, logos or words. About 1–2 cents.' }}
+            onClick={() => void askWrite()}
+          >
+            {write.isPending ? 'Claude is writing…' : 'Write it with Claude'}
+          </Button>
+        )}
+      </div>
+      {why && text && <p className="mt-1 text-[0.6875rem] text-faint">Claude: {why}</p>}
       <div className="mt-2">
         <Field label="Design" hint={AI_DESIGNS.find((d) => d.id === design)?.hint}>
           <Select value={design} onChange={(e) => setDesign(e.target.value)} disabled={generate.isPending} className="h-9 text-sm">
@@ -2207,6 +2282,25 @@ function GenerateImage({ article, onUpdated }: { article: ArticleDetail; onUpdat
       <div className="mt-2">
         <ImageTextOption value={imageText} onChange={setImageText} disabled={generate.isPending} />
       </div>
+      {claudeOn && (
+        <label className={clsx('mt-2 flex items-start gap-2 text-xs', (checkBlocked || generate.isPending) && 'opacity-60')}>
+          <input
+            type="checkbox"
+            checked={check && !checkBlocked}
+            disabled={Boolean(checkBlocked) || generate.isPending}
+            onChange={(e) => setChecking(e.target.checked)}
+            className="mt-0.5 accent-[var(--c-accent)]"
+          />
+          <span>
+            <span className="text-ink">Check the picture with Claude</span>
+            <span className="block text-faint">
+              {checkBlocked
+                ? checkBlocked
+                : 'Looks for real-looking faces, logos, stray or misspelled words and broken hands. With a problem, it is drawn once more (one more of today’s pictures). About 1–3 cents.'}
+            </span>
+          </span>
+        </label>
+      )}
       <Button
         className="mt-2 w-full"
         size="sm"
@@ -2218,7 +2312,7 @@ function GenerateImage({ article, onUpdated }: { article: ArticleDetail; onUpdat
         icon={<Sparkles className="size-4" />}
         onClick={() => generate.mutate()}
       >
-        {generate.isPending ? 'Making the picture…' : 'Make picture'}
+        {generate.isPending ? (willCheck ? 'Making and checking the picture…' : 'Making the picture…') : 'Make picture'}
       </Button>
     </div>
   )

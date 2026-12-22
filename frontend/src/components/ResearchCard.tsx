@@ -164,7 +164,7 @@ function Trail({ article, search, addButton }: { article: ArticleDetail; search?
               return (
                 <li key={s.id} className="flex items-baseline gap-1.5">
                   <span className="shrink-0 rounded bg-panel-2 px-1.5 py-px text-[0.625rem] text-muted">
-                    {platform ? `${PLATFORM_LABEL[platform]} post` : s.url.startsWith('internal://') ? 'Our record' : 'Web page'}
+                    {platform ? `${PLATFORM_LABEL[platform]} post` : s.url.startsWith('internal://claude/') ? 'Claude notes' : s.url.startsWith('internal://') ? 'Our record' : 'Web page'}
                   </span>
                   {s.url.startsWith('http') ? (
                     <a href={s.url} target="_blank" rel="noreferrer" className="min-w-0 truncate text-accent hover:underline">{s.title || host(s.url)}</a>

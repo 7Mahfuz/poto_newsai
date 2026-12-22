@@ -81,6 +81,10 @@ class Settings(BaseSettings):
     tokenharbor_models_smart: str = "muse-ember-1.1:free,deepseek-v4.1-flash:free,deepseek-v4-flash:free"
     tokenharbor_rpm: int = 50
     tokenharbor_timeout: float = 180.0
+    # Claude (https://platform.claude.com, paid): web research, reading pictures, picture prompts. Empty: not used.
+    anthropic_api_key: str = ""
+    # The Claude model when none is chosen in Settings > Claude: claude-opus-5-5 | claude-sonnet-5-5 | claude-haiku-5-5
+    claude_model: str = "claude-opus-5-5"
     # OpenRouter (https://openrouter.ai): 50 free-model requests a day per account, about 20 a minute.
     openrouter_api_key: str = ""
     openrouter_api_keys: str = ""

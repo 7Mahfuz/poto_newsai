@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { AiOrderCard } from '../components/AiOrderCard'
 import { AppearanceCard } from '../components/AppearanceCard'
+import { ClaudeCard } from '../components/ClaudeCard'
 import { ConnectionsCard } from '../components/ConnectionsCard'
 import { FreeSourcesCard } from '../components/FreeSources'
 import { Tip } from '../components/Tooltip'
@@ -69,6 +70,7 @@ export function Settings() {
         </Card>
 
         <div className="space-y-4">
+          <ClaudeCard />
           <FreeSourcesCard />
           <AppearanceCard />
           <AiOrderCard />
