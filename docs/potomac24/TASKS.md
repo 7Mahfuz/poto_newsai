@@ -924,3 +924,76 @@ Code: `social_posts.resolve_short` / `expand_links` / `unwrap` / `_read_links` /
 `events.from_event_page` / `sources.fetch_source(apify=)`, `pipeline.step_extract` / `_through_apify`;
 `tests/test_post_links.py` (18 new), `tests/test_blocked_pages.py` (10 new). Frontend: `Review.tsx` (PostLinks),
 `types.ts`, `PipelineStepper.tsx` (pages read via Apify).
+
+## 48. The same post on LinkedIn and Facebook is one story; Facebook posts keep their real picture (2026-12-22) 👀
+Drafts 533 and 534 were TEDCO's DefTech post, written twice: once from LinkedIn, once from Facebook (same text, only
+the links differ: lnkd.in on LinkedIn). A post was only matched against website news, never against the
+organization's post on its other page. Draft 534's picture was the photo's page on facebook.com, which a browser
+can't show as a picture.
+- A new post whose text matches (links aside, 60% of meaningful words, at least 8 of them) a post the same
+  organization put on its other page within 3 days joins that post's story, like website news does. The story is
+  written once, from both posts, every link either shares (each read once) and both photos to pick from. Posts
+  of one organization that say different things stay separate stories.
+- Facebook posts: the picture file (`photo_image` / `thumbnail` on fbcdn.net), never the photo's page; with only a
+  page link, no picture rather than a broken one.
+- Local check with the real TEDCO posts (Apify's stored results, scratch SQLite): 1 story + 1 merged post; the
+  Facebook picture loads (JPEG).
+- Not changed: drafts already written (533 / 534) stay as they are. Facebook and LinkedIn photo addresses expire after
+  a few days (fbcdn `oe=`, licdn `e=`); the app doesn't keep its own copy yet.
+
+Code: `social_posts._first_image` / `_picture`, `find_match` / `same_post`, `sibling_posts` / `with_sibling_links`,
+`sources_for_post_item`, `read_links_for_draft`; `tests/test_cross_posts.py` (5 new).
+
+## 49. People a post names are read from their LinkedIn profiles (2026-12-22) 👀
+Draft 532: TEDCO's post congratulating its intern Maya Fisher on her master's degree was too short for a story. It
+names her and links her LinkedIn profile, which the app never opened (every LinkedIn link counted as "social"). The
+client's editor wrote the story from the post and her profile.
+- The people a post names are kept with it: LinkedIn's post reader returns them as mentions; profile links in a
+  post's text (Facebook too) count. Posts stored before this (532) get them from the post's public LinkedIn page,
+  read once (no sign-in needed).
+- When the story is written or rewritten, their profiles are read through Apify (HarvestAPI profile reader: no
+  LinkedIn account, no e-mail search, about $0.004 a profile, at most 3 a post, all in one run). Each profile is
+  read once and kept 30 days. A short post naming someone is no longer left as "too short".
+- A profile is a source: headline, about, current role, earlier roles (titles only), education (not the school the
+  news names: profiles word the same degree differently, and writers took it for a second one), top skills. The
+  writer leads with the news and keeps the organization's congratulations, then says who the person is in general
+  terms: no other employers or schools, no dates, no skill lists, no quotes, never "LinkedIn". A short post with a
+  profile is a 200-350 word story instead of a 120-250 word brief.
+- Review: "Links the post or article shares" lists the profile as "Read for who this person is".
+- Settings: `DESK_READ_PROFILES=true` (false = not read), `APIFY_PROFILE_ACTOR`.
+- Local check (scratch SQLite, the real post and profile, real writer): Maya found on the public page, profile read,
+  story 150-200 words in the editor's shape; fact check pass. Locally the writer was Groq gpt-oss-120b (it sometimes
+  ends on a comment of its own or comes out short); on the live site Gemini writes first.
+- To fix draft 532: Rewrite it (the rewrite reads the profile).
+
+Code: `fetch/linkedin_profiles.py` (new), `social_posts.from_linkedin` / `from_facebook` / `_post_note` / `store`,
+`post_people` / `people_pages`, `sources_for_post_item`, `read_links_for_draft`, `style_note` / `PEOPLE_NOTE` /
+`PEOPLE_BRIEF_NOTE` / `_is_post`; `config.desk_read_profiles` / `apify_profile_actor`; `Review.tsx` (person);
+`tests/test_people_profiles.py` (8 new).
+
+## 50. All news is written in Reuters style (2026-12-22) 👀
+The client asked for Reuters style. Every writing prompt said "AP style".
+- One Reuters style block (`prompts_store.REUTERS_STYLE`) is added to every call that writes or changes a story:
+  first drafts, rewrites (all writers: website and social stories, transcripts, workspace, funding / pitch / event
+  cards, Scoop Radar, published-story updates), originality rewrites, Polish and headline ideas.
+- The rules: a one-sentence lead (25-35 words) ending with the attribution; inverted pyramid; paragraphs of one or
+  two sentences; "said" (once a paragraph, name before verb; never "stated / noted / shared / added"); no praise or
+  hype in the writer's voice (only inside quotes); full name and title first, then surname, no Mr./Ms./Dr.; dates
+  as "Dec 18" (Jan, Feb, Aug, Sept, Oct, Nov, Dec; March-July spelled out); one to nine in words, figures from 10,
+  "%" and "$1.2 million"; abbreviations spelled out first; American spelling; sentence-case headlines in the present
+  tense (abbreviations keep their capitals).
+- Not taken from Reuters: weekdays ("said on Friday"): the AI doesn't reliably know a date's weekday, so dates are
+  used; and no "(Reuters) -" dateline tag.
+- Built-in prompts say "Reuters style" now. On the next start, a newsroom's prompts still on the old built-in "AP
+  style" text move to the new ones (Settings shows them); prompts edited in Settings are kept, but "AP style" in them
+  is read as Reuters style when writing.
+- Review: the Tighten hint says Reuters style.
+- Local check (TEDCO intern story, scratch SQLite): drafts open with a Reuters lead ("Maya Fisher, a marketing and
+  communications intern at the Maryland Technology Development Corporation, earned ..., TEDCO said."), "Dec 18",
+  no hype words outside quotes. The local fallback writer (Groq gpt-oss-120b; Gemini didn't answer locally) still
+  sometimes puts the post's date on the event or lists too much of a profile; on the live site Gemini writes first.
+- Drafts written before stay as they are: Rewrite one to get Reuters style.
+
+Code: `prompts_store.REUTERS_STYLE` / `house_system` / `PREVIOUS_DEFAULTS` (AP -> Reuters); `writer.write_article` /
+`rewrite_article` / `headline_options` / `polish_body`; `workspace.context` / polish; `Review.tsx` (Tighten hint);
+`tests/test_reuters_style.py` (4 new).

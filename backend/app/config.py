@@ -207,6 +207,11 @@ class Settings(BaseSettings):
     # Google through Apify included: about a minute and $0.0045 a draft), read the pages that tell the same story,
     # write from all of them and offer their photos. Off: written from its own page (and its posts) only.
     desk_coverage_search: bool = True
+    # People a post names (LinkedIn mentions, profile links): their LinkedIn profiles are read through Apify
+    # (HarvestAPI profile reader, no cookies, $0.004 a profile, no e-mail search; at most 3 a post) and the story says
+    # who they are, like the client's editor did for TEDCO's intern post (2026-12-22). Off: profiles aren't read.
+    desk_read_profiles: bool = True
+    apify_profile_actor: str = "harvestapi~linkedin-profile-scraper"
 
     # Web search without AI: "Find this story on the web" (Review) and the social-post lookup above. Providers are
     # tried in WEB_SEARCH_PROVIDERS order; one that isn't switched on or has no key is skipped. Results are merged.

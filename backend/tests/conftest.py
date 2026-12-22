@@ -79,6 +79,10 @@ def _no_live_story_checks(monkeypatch):
     monkeypatch.setattr(apify_reader, "read", lambda urls, per_run=8: ({}, None))
     monkeypatch.setattr(apify_reader, "fetch", lambda urls, per_run=8: ({}, None))
     monkeypatch.setattr(apify_reader, "fetch_page", lambda url: None)
+    # A LinkedIn post's public page (people it names, for posts stored before they were kept): not read in tests.
+    from app.services.fetch import linkedin_profiles
+
+    monkeypatch.setattr(linkedin_profiles, "from_public_page", lambda url: [])
     s = get_settings()
     monkeypatch.setattr(s, "desk_web_search", False)
     monkeypatch.setattr(s, "desk_coverage_search", False)  # tests that want it switch it on

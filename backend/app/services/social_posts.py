@@ -36,6 +36,7 @@ from app.models import AppSetting, DeskItem, GeneratedArticle, RawArticle, as_ut
 from app.services import daily_desk, org_images
 from app.services import potomac24_list as p24
 from app.services.extract import content_hash, is_document
+from app.services.fetch import linkedin_profiles
 from app.services.fetch.http import client as fetch_client
 from app.services.picked import Pick, _source_for, store_picks
 
@@ -422,20 +423,27 @@ def _title(text: str) -> str:
     return " ".join((text or "").split())[:160] or "Social post"
 
 
+# A photo's page on the platform (facebook.com/photo/?fbid=...), not the picture: a browser can't show it as one.
+_PHOTO_PAGE = re.compile(r"https?://(?:[a-z]+\.)?(?:facebook|linkedin|instagram)\.com/", re.I)
+
+
+def _picture(v) -> str | None:
+    if isinstance(v, dict):
+        v = v.get("uri") or v.get("url")
+    return v if isinstance(v, str) and v.startswith("http") and not _PHOTO_PAGE.match(v) else None
+
+
 def _first_image(*candidates) -> str | None:
+    """The picture file of the first candidate that has one. Facebook gives each photo its page ("url") and the
+    picture itself ("photo_image", "thumbnail" on fbcdn.net): the picture, never the page."""
     for c in candidates:
-        if isinstance(c, str) and c.startswith("http"):
-            return c
         if isinstance(c, dict):
-            for k in ("url", "uri", "src", "image", "thumbnail"):
-                v = c.get(k)
-                if isinstance(v, str) and v.startswith("http"):
+            for k in ("photo_image", "url", "uri", "src", "image", "thumbnail"):
+                v = _picture(c.get(k))
+                if v:
                     return v
-                if isinstance(v, dict) and isinstance(v.get("uri") or v.get("url"), str):
-                    return v.get("uri") or v.get("url")
-            photo = c.get("photo_image")
-            if isinstance(photo, dict) and isinstance(photo.get("uri"), str):
-                return photo["uri"]
+        elif _picture(c):
+            return c
     return None
 
 
@@ -477,6 +485,8 @@ def from_linkedin(item: dict, page_list: list[dict]) -> dict | None:
         "logo_url": _first_image(author.get("avatar"), author.get("logo"), author.get("logoUrl"), author.get("image"),
                                  author.get("profilePicture")),
         "links": readable, "short_links": short,
+        # The people the post names (Maya Fisher in TEDCO's congratulations): their profiles say who they are.
+        "people": linkedin_profiles.mentions(item, text),
     }
 
 
@@ -525,7 +535,7 @@ def from_facebook(item: dict, page_list: list[dict]) -> dict | None:
         "org_id": (org or {}).get("org_id"), "org_name": (org or {}).get("org_name") or name or "Facebook",
         "image_url": _first_image(*(item.get("media") or [])), "images": _all_images(item.get("media") or []),
         "logo_url": _first_image((item.get("user") or {}).get("profilePic"), item.get("pageProfilePic")),
-        "links": readable, "short_links": short,
+        "links": readable, "short_links": short, "people": linkedin_profiles.in_text(text, *extra),
     }
 
 
@@ -637,7 +647,29 @@ def find_match(db: Session, post: dict, now: datetime) -> DeskItem | None:
                 log.info("Post %s is not the story of %s: %s", post["url"], cand.url, why)
                 continue
         return cand
+    # The organization's post of the same story on its other page (TEDCO posts the same text on LinkedIn and
+    # Facebook): one story, written once from both posts.
+    q = select(DeskItem).where(
+        DeskItem.found_at >= now - MATCH_WINDOW, DeskItem.status != "duplicate",
+        DeskItem.channel.in_(PLATFORMS), DeskItem.org_id == post["org_id"], DeskItem.url != post["url"],
+    )
+    for cand in db.scalars(q.order_by(DeskItem.id)):
+        cnote = (cand.extra or {}).get("post") or {}
+        if close_in_time(cand.published_at, post["published_at"]) and same_post(cnote.get("text") or cand.summary or "", post["text"]):
+            return cand
     return None
+
+
+_URL = re.compile(r"https?://\S+")
+
+
+def same_post(a: str, b: str) -> bool:
+    """Two posts with the same text, links aside (LinkedIn shortens them to lnkd.in, Facebook doesn't): most of
+    their meaningful words are shared, and there are enough of them to tell (not "Happy holidays!")."""
+    wa, wb = _words(_URL.sub(" ", a or "")), _words(_URL.sub(" ", b or ""))
+    if min(len(wa), len(wb)) < 8:
+        return False
+    return len(wa & wb) / len(wa | wb) >= 0.6
 
 
 def match_post_item(db: Session, item: dict, now: datetime) -> DeskItem | None:
@@ -680,6 +712,7 @@ def _post_note(post: dict) -> dict:
         "image_url": (post.get("image_url") or None) and post["image_url"][:1500],
         "images": [u[:1500] for u in post.get("images") or []][:4],
         "logo_url": (post.get("logo_url") or None) and post["logo_url"][:1500],
+        "people": (post.get("people") or [])[:linkedin_profiles.PER_POST],
     }
 
 
@@ -715,7 +748,7 @@ def store(db: Session, posts: list[dict], now: datetime) -> tuple[dict, list[int
             if match.status in daily_desk.WRITABLE and match.article_id is None:
                 to_write.append(match.id)
             continue
-        writable = bool(post["links"]) or len(post["text"]) >= MIN_POST_TEXT
+        writable = bool(post["links"]) or bool(note["people"]) or len(post["text"]) >= MIN_POST_TEXT
         section = daily_desk.classify({"title": base["title"], "summary": post["text"]})
         item = DeskItem(**base, section=section, extra={"post": note}, status="queued" if writable else "older",
                         error=None if writable else "A short post with no readable link: write it by hand if it's news.")
@@ -1100,12 +1133,16 @@ def sources_for_post_item(db: Session, item: DeskItem) -> tuple[list[RawArticle]
     check: dict = {"left_out": [], "found_on_web": None, "on_web": []}
     if expand_links(note):  # LinkedIn short links opened: kept, so the next rewrite doesn't open them again
         item.extra = {**(item.extra or {}), "post": note}
-    pages, background, post_links = post_link_pages(db, item, note, check)
+    siblings = sibling_posts(item)
+    pages, background, post_links = post_link_pages(db, item, with_sibling_links(note, siblings), check)
     seen: set[str] = {_norm_page(u["url"]) for u in post_links}
     if any(u["linked"] for u in post_links):
         check["post_links"] = [u for u in post_links if u["linked"]]
     if background:
         check["background"] = background
+    profiles, rows = people_pages(db, item, note, siblings)
+    if rows:
+        check["post_links"] = [*(check.get("post_links") or []), *rows]
     if get_settings().desk_web_search and len(pages) < MAX_PAGES:
         # More pages telling the same story (other outlets, the organization's own news page): the draft is
         # written from all of them, so it has more facts than the post alone. What was searched and what became
@@ -1180,12 +1217,75 @@ def sources_for_post_item(db: Session, item: DeskItem) -> tuple[list[RawArticle]
                               else "Not opened: only the best matches are read.")
         check["search"] = {k: v for k, v in look.items() if k != "fits"}
     long_enough = len(text) >= MIN_POST_TEXT
-    if not pages and not long_enough:
+    if not pages and not profiles and not long_enough:
         why = "its link has no readable article" if note.get("links") else "it has no readable link"
         raise daily_desk.DeskSkip(f"Not written: the post is too short to write a story from and {why}.")
     # Items stored before the note kept the photo have it only on the item itself.
     post = post_source(db, {**note, "image_url": note.get("image_url") or item.image_url}, item.org_name, item.title)
-    return [*pages, post], check
+    # The same post on the organization's other page: one more source (and its photo, one more picture to pick).
+    others = [post_source(db, n, item.org_name, _title(n["text"])) for n in siblings if n.get("text")]
+    return [*pages, post, *others, *profiles], check
+
+
+def post_people(item: DeskItem, note: dict) -> bool:
+    """Fill note["people"] for a LinkedIn post stored before the people it names were kept: read from its public
+    page (once; tried again later when LinkedIn doesn't answer). True when the note changed."""
+    if "people" in note or item.channel != "linkedin":
+        return False
+    found = linkedin_profiles.from_public_page(note.get("url") or item.url)
+    if found is None:
+        return False
+    note["people"] = found[:linkedin_profiles.PER_POST]
+    return True
+
+
+def people_pages(db: Session, item: DeskItem, note: dict, siblings: list[dict] | None = None,
+                 have: list[RawArticle] | None = None, done: list[str] | None = None) -> tuple[list[RawArticle], list[dict]]:
+    """The LinkedIn profiles of the people the post (and its other-page posts) names, as sources, and a row per
+    person for the Review page. `note` is changed (people found, profiles' addresses) and saved on the item.
+    `have` / `done` (a rewrite): profiles already among the draft's sources, or tried for it, aren't read again."""
+    changed = post_people(item, note)
+    people: list[dict] = []
+    for p in [*(note.get("people") or []), *(q for n in siblings or [] for q in n.get("people") or [])]:
+        if all(p["url"].lower() != q["url"].lower() for q in people):
+            people.append(dict(p))  # a copy: the stored note mustn't change in place (the change wouldn't be saved)
+    had = {(r.url or "").lower() for r in have or []} | {(u or "").lower() for u in done or []}
+    people = [p for p in people if p["url"].lower() not in had and (p.get("read_url") or "").lower() not in had]
+    if not people:
+        if changed:
+            item.extra = {**(item.extra or {}), "post": note}
+        return [], []
+    profiles, rows = linkedin_profiles.read(db, people, note.get("text") or item.summary or "")
+    read = {p["url"]: p.get("read_url") for p in people if p.get("read_url")}
+    if read:
+        note["people"] = [{**p, "read_url": read.get(p["url"]) or p.get("read_url")} for p in note.get("people") or []]
+    if changed or read:
+        item.extra = {**(item.extra or {}), "post": note}
+    return profiles, rows
+
+
+def sibling_posts(item: DeskItem) -> list[dict]:
+    """The same story's posts on the organization's other pages, joined to this post's item (find_match: TEDCO's
+    Facebook post of its LinkedIn post). Their LinkedIn short links are opened and kept."""
+    if item.channel not in PLATFORMS:
+        return []
+    notes, changed = [], False
+    for n in (item.extra or {}).get("social_posts") or []:
+        n = dict(n)
+        changed = expand_links(n) or changed
+        notes.append(n)
+    if changed:
+        item.extra = {**(item.extra or {}), "social_posts": notes}
+    return notes
+
+
+def with_sibling_links(note: dict, siblings: list[dict]) -> dict:
+    """The post's note for reading its links, with the links its other-page posts share too (once each)."""
+    if not siblings:
+        return note
+    links = list(dict.fromkeys([*(note.get("links") or []), *(u for n in siblings for u in n.get("links") or [])]))
+    smap = {**{k: v for n in siblings for k, v in (n.get("short_map") or {}).items()}, **(note.get("short_map") or {})}
+    return {**note, "links": links, "short_map": smap}
 
 
 def read_links_for_draft(db: Session, article: GeneratedArticle) -> list[RawArticle]:
@@ -1205,7 +1305,11 @@ def read_links_for_draft(db: Session, article: GeneratedArticle) -> list[RawArti
         if note:
             if expand_links(note):
                 item.extra = {**(item.extra or {}), "post": note}
-            pages, background, report = post_link_pages(db, item, note, check, have=list(article.sources), done=tried)
+            siblings = sibling_posts(item)
+            pages, background, report = post_link_pages(db, item, with_sibling_links(note, siblings), check,
+                                                        have=list(article.sources), done=tried)
+            profiles, rows = people_pages(db, item, note, siblings, have=list(article.sources), done=tried)
+            pages, report = [*pages, *profiles], [*report, *rows]
         else:
             page = next((s for s in article.sources if s.url == item.url), None) or next(
                 (s for s in article.sources if not _is_post(s) and s.links), None)
@@ -1282,7 +1386,36 @@ def background_note(sources: list[RawArticle], background: list[str] | None) -> 
 
 
 def _is_post(raw: RawArticle) -> bool:
-    return bool(re.search(r"(linkedin|facebook)\.com/", raw.url or ""))
+    return bool(re.search(r"(linkedin|facebook)\.com/", raw.url or "")) and not linkedin_profiles.is_profile(raw.url)
+
+
+PEOPLE_NOTE = (
+    "{which} the public professional profile of a person the news names. The other sources are the news: lead with "
+    "it, and keep everything the news says (the occasion, the organization's congratulations and what it praised). "
+    "Then use the profile for who the person is, in general terms: their current role and what they do in it, the "
+    "kind of work and background they have (\"a background in education\"), what their work focuses on and how they "
+    "describe their approach, drawn mostly from the person's own summary of their work and told as description "
+    "(\"She is particularly interested in...\"), never as something they said. Do not name other employers, "
+    "clients or schools besides those in the news, give no dates, and do not list skills or software. Describe it "
+    "in your own words (\"Fisher is a communications professional...\"); never quote it, never say a profile or "
+    "LinkedIn was read, and leave out contact details and anything personal beyond their work and studies. Do not "
+    "add how the person's work serves the organization or its mission unless a source says so, and do not close "
+    "with a comment on what the news shows or highlights. The day the organization shared the news is not the day "
+    "the degree, award or appointment happened. When the news and the profile disagree (a degree's name, "
+    "a job title, a date), follow the news."
+)
+
+PEOPLE_BRIEF_NOTE = (
+    "The news itself is one short social media post. Write a short news story (about 200-350 words): the post's "
+    "news first, then who the person is from the profile. Add nothing that neither source says."
+)
+
+
+def people_note(sources: list[RawArticle]) -> str | None:
+    ids = [str(s.id) for s in sources if linkedin_profiles.is_profile(s.url)]
+    if not ids:
+        return None
+    return PEOPLE_NOTE.format(which=f"SOURCE {ids[0]} is" if len(ids) == 1 else f"SOURCES {', '.join(ids)} are each")
 
 
 def style_note(sources: list[RawArticle], p24: bool = False, background: list[str] | None = None) -> str | None:
@@ -1291,15 +1424,19 @@ def style_note(sources: list[RawArticle], p24: bool = False, background: list[st
     story around its findings, and background pages only feed its closing paragraph. Potomac24 stories (p24) never
     name where their facts were found: the sources are listed for the editors, not in the story."""
     notes = []
-    if sources and all(_is_post(s) for s in sources):
-        notes.append(POST_ONLY_NOTE)
-    elif len(sources) > 1:  # a post with its pages, or a page with the same story from other sources
+    news = [s for s in sources if not linkedin_profiles.is_profile(s.url)]
+    if news and all(_is_post(s) for s in news):
+        notes.append(PEOPLE_BRIEF_NOTE if len(news) < len(sources) else POST_ONLY_NOTE)
+    elif len(news) > 1:  # a post with its pages, or a page with the same story from other sources
         notes.append(COMBINE_NOTE)
     if any(is_document(s.text) for s in sources):
         notes.append(REPORT_NOTE)
     bg = background_note(sources, background)
     if bg:
         notes.append(bg)
+    people = people_note(sources)
+    if people:
+        notes.append(people)
     if p24:
         notes.append(NO_PLATFORM_NOTE)
     return " ".join(notes) or None

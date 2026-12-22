@@ -1265,7 +1265,7 @@ const POLISH: { action: PolishAction; label: string; hint: string }[] = [
   { action: 'longer', label: 'Longer', hint: 'Add context already implied by the facts. No new facts.' },
   { action: 'simpler', label: 'Simpler', hint: 'Plain words and short sentences for a general reader' },
   { action: 'formal', label: 'More formal', hint: 'Measured, wire-service tone' },
-  { action: 'tighten', label: 'Tighten', hint: 'Remove repetition and fix grammar and AP style, same length' },
+  { action: 'tighten', label: 'Tighten', hint: 'Remove repetition and fix grammar and Reuters style, same length' },
 ]
 
 const words = (text: string) => text.split(/\s+/).filter(Boolean).length
@@ -1493,20 +1493,21 @@ function Checks({
 const POST_LINK_OUTCOME: Record<string, string> = {
   used: 'Combined into the draft',
   background: 'Used for background only',
+  person: 'Read for who this person is',
   other_story: 'Left out: a different story',
   unreadable: "Couldn't be read: open it yourself",
   not_used: 'Not used: enough pages already',
 }
 
-/** Each link the post or article shares (its report, its program page; LinkedIn short links opened to the real page)
- *  and what the draft did with it. */
+/** Each link the post or article shares (its report, its program page; LinkedIn short links opened to the real page;
+ *  the LinkedIn profiles of people it names) and what the draft did with it. */
 function PostLinks({ links }: { links: NonNullable<NonNullable<FactCheck['source_check']>['post_links']> }) {
   return (
     <div className="mt-2">
       <p className="text-muted">Links the post or article shares</p>
       <ul className="mt-1.5 space-y-1.5">
         {links.map((l) => {
-          const ok = l.outcome === 'used' || l.outcome === 'background'
+          const ok = l.outcome === 'used' || l.outcome === 'background' || l.outcome === 'person'
           return (
             <li key={l.url}>
               <a href={l.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">

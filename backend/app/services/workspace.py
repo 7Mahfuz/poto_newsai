@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models import GeneratedArticle, Workspace, WorkspaceItem, WorkspaceMessage, utcnow
 from app.services.llm.router import LLMError, get_router
-from app.services.prompts_store import get_active
+from app.services.prompts_store import get_active, house_system
 from app.services.transcript import PART_CHARS, EventDetails, clean_transcript, split_parts
 from app.services.writer import TONE_NOTES
 
@@ -162,7 +162,7 @@ def context(db: Session, ws: Workspace, question: str, *, house_style: bool = Tr
     if (ws.notes or "").strip():
         blocks.append(f"BRIEF (from the editor):\n{ws.notes.strip()}")
     if house_style:
-        blocks.append("HOUSE STYLE:\n" + get_active(db, "house_style").system)
+        blocks.append("HOUSE STYLE:\n" + house_system(get_active(db, "house_style").system))
     blocks.append("MATERIALS:\n" + (materials or "(nothing attached yet)"))
     return "\n\n".join(blocks), trimmed
 
@@ -422,7 +422,7 @@ def revise_draft(db: Session, ws: Workspace, article: GeneratedArticle, instruct
         f"INSTRUCTION: {instruction}\nUse only facts already in the article or in the MATERIALS below; never invent any.\n\n"
         f"ARTICLE BODY:\n{article.body_md}\n\n---\nFor reference only:\n{ctx}"
     )
-    data, model = get_router().complete_json("polish", prompt.system, user)
+    data, model = get_router().complete_json("polish", house_system(prompt.system), user)
     after = str(data.get("body_md") or "").strip()
     if not after:
         raise LLMError("The AI returned an empty text")

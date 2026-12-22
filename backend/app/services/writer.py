@@ -23,7 +23,7 @@ from app.services import links as link_tools
 from app.services import story_type as story_types
 from app.services.categories import normalize_category
 from app.services.llm.router import LLMError, get_router
-from app.services.prompts_store import get_active
+from app.services.prompts_store import get_active, house_system
 
 log = logging.getLogger(__name__)
 MAX_SOURCES = 5
@@ -217,7 +217,7 @@ def write_article(
     # The saved list (refreshed whenever the site is read), so writing a draft never waits on potomac24.com.
     cats, _ = p24_categories.load(db, live=False)
     user += _p24_instruction(cats)
-    data, model = get_router().complete_json("writer", prompt.system, user)
+    data, model = get_router().complete_json("writer", house_system(prompt.system), user)
     if not data.get("body_md"):
         raise LLMError("Writer returned no body")
     return _clean_article(data, {a.id for a in sources}), model, prompt.version
@@ -244,7 +244,7 @@ def rewrite_article(
     runs = [r for v in per_source.values() for r in v.get("copied_runs") or []]
     if runs:
         user += "\n\nPHRASES COPIED FROM SOURCES (reword these):\n" + "\n".join(f"- {r}" for r in runs[:15])
-    data, model = get_router().complete_json("rewrite", prompt.system, user)
+    data, model = get_router().complete_json("rewrite", house_system(prompt.system), user)
     if not data.get("body_md"):
         return article, ""
     return _clean_article(data, {a.id for a in sources}), model
@@ -255,14 +255,14 @@ POLISH_INSTRUCTIONS = {
     "longer": "Make it about a third longer by explaining context and consequences already implied by the facts. Do not add new facts.",
     "simpler": "Rewrite in plain words for a general reader: short sentences, no jargon, explain acronyms on first use.",
     "formal": "Make the tone more formal and measured, like a wire-service report.",
-    "tighten": "Tighten the prose: remove repetition and filler, fix grammar and AP style, keep the length roughly the same.",
+    "tighten": "Tighten the prose: remove repetition and filler, fix grammar and Reuters style, keep the length roughly the same.",
 }
 
 
 def headline_options(db: Session, article: GeneratedArticle) -> list[dict]:
     prompt = get_active(db, "headlines")
     user = f"CURRENT HEADLINE: {article.headline}\nDEK: {article.dek or ''}\n\nARTICLE:\n{article.body_md}"
-    data, _ = get_router().complete_json("headlines", prompt.system, user)
+    data, _ = get_router().complete_json("headlines", house_system(prompt.system), user)
     out = []
     for o in data.get("options") or []:
         if isinstance(o, dict) and str(o.get("headline") or "").strip():
@@ -280,7 +280,7 @@ def polish_body(db: Session, body_md: str, action: str, note: str | None = None)
     prompt = get_active(db, "polish")
     instruction = POLISH_INSTRUCTIONS[action] + (f" Also: {note}" if note else "")
     body_md, box = link_tools.split_action_box(body_md)  # the link box is kept word for word, not polished
-    data, model = get_router().complete_json("polish", prompt.system, f"INSTRUCTION: {instruction}\n\nARTICLE BODY:\n{body_md}")
+    data, model = get_router().complete_json("polish", house_system(prompt.system), f"INSTRUCTION: {instruction}\n\nARTICLE BODY:\n{body_md}")
     text = str(data.get("body_md") or "").strip()
     if not text:
         raise LLMError("The AI returned an empty text")
