@@ -106,9 +106,13 @@ def configured() -> bool:
     return bool(tokens())
 
 
-def pages(db: Session, org_ids=None) -> dict[str, list[dict]]:
+def pages(db: Session, org_ids=None, stream: str = "p24") -> dict[str, list[dict]]:
     """The list's LinkedIn and Facebook pages Apify can read, with the organization each belongs to.
-    org_ids: only those organizations' pages (None: all)."""
+    org_ids: only those organizations' pages (None: all). stream "medtech": the Maryland MedTech list's."""
+    if stream == "medtech":
+        from app.services import medtech_news
+
+        return medtech_news.pages(db, org_ids)
     out: dict[str, list[dict]] = {p: [] for p in PLATFORMS}
     for org in p24.load(db).get("organizations") or []:
         if (org.get("group") or "core") != "core":
@@ -494,6 +498,8 @@ def _li_org(item: dict, author: dict, page_list: list[dict]) -> dict:
     by_slug = {_li_slug(p["url"]): p for p in page_list if _li_slug(p["url"])}
     for key in ("query", "inputUrl", "targetUrl", "input"):
         v = item.get(key)
+        if isinstance(v, dict):  # the actor answers with its own query: {"targetUrl": the page we asked for, ...}
+            v = v.get("targetUrl")
         if isinstance(v, str) and _li_slug(v) in by_slug:
             p = by_slug[_li_slug(v)]
             return {"org_id": p["org_id"], "org_name": p["org_name"]}
@@ -540,11 +546,11 @@ def from_facebook(item: dict, page_list: list[dict]) -> dict | None:
 
 
 def fetch_today(db: Session, since: datetime, platforms=PLATFORMS, order: list[str] | None = None,
-                until: datetime | None = None, org_ids=None) -> tuple[list[dict], dict, list[str]]:
+                until: datetime | None = None, org_ids=None, stream: str = "p24") -> tuple[list[dict], dict, list[str]]:
     """Posts published in [since, until) from the chosen platforms (until: now when None). Returns (posts, pages
     read per platform, errors). One platform failing doesn't stop the other. `order`: the Apify tokens to try."""
     s = get_settings()
-    page_map = pages(db, org_ids)
+    page_map = pages(db, org_ids, stream)
     now = daily_desk._now()
     ended = until is not None and as_utc(until) < now
     # Actors return the newest posts first: reaching back over earlier days needs room for the posts since then.
@@ -716,7 +722,7 @@ def _post_note(post: dict) -> dict:
     }
 
 
-def store(db: Session, posts: list[dict], now: datetime) -> tuple[dict, list[int]]:
+def store(db: Session, posts: list[dict], now: datetime, stream: str = "p24") -> tuple[dict, list[int]]:
     """Add each post not seen before. Returns (counts, ids of the desk items to write now)."""
     stats = {"posts": len(posts), "new": 0, "merged": 0, "seen": 0, "short": 0}
     to_write: list[int] = []
@@ -732,7 +738,7 @@ def store(db: Session, posts: list[dict], now: datetime) -> tuple[dict, list[int
             url=url, title=_title(post["text"])[:800], summary=post["text"][:1000], org_id=post["org_id"],
             org_name=(post["org_name"] or LABEL[post["platform"]])[:300], channel=post["platform"],
             published_at=post["published_at"], image_url=(post["image_url"] or None) and post["image_url"][:1500],
-            attempts=0, found_at=now,
+            attempts=0, found_at=now, stream=stream,
         )
         base["title_key"] = daily_desk.title_key(base["title"])
         if match is not None:
@@ -1463,22 +1469,28 @@ def attached_sources(db: Session, item: DeskItem, pages: list[RawArticle] | None
 
 
 # ---- The run --------------------------------------------------------------------------------------------------
-def state(db: Session) -> dict | None:
-    row = db.get(AppSetting, STATE_KEY)
+def _state_key(stream: str | None) -> str:
+    return STATE_KEY if (stream or "p24") == "p24" else f"{STATE_KEY}_{stream}"
+
+
+def state(db: Session, stream: str = "p24") -> dict | None:
+    """The last run of that list's posts (its "stream" says which list it read)."""
+    row = db.get(AppSetting, _state_key(stream))
     return row.value if row is not None and isinstance(row.value, dict) else None
 
 
 def _set(db: Session, value: dict) -> dict:
-    row = db.get(AppSetting, STATE_KEY)
+    key = _state_key(value.get("stream"))
+    row = db.get(AppSetting, key)
     if row is None:
-        db.add(AppSetting(key=STATE_KEY, value=value))
+        db.add(AppSetting(key=key, value=value))
     else:
         row.value = value
     db.commit()
     return value
 
 
-def begin(db: Session, platforms=PLATFORMS, date_from=None, date_to=None, org_ids=None, org_names=None) -> dict:
+def begin(db: Session, platforms=PLATFORMS, date_from=None, date_to=None, org_ids=None, org_names=None, stream: str = "p24") -> dict:
     """Mark a run as started (one at a time) for the Eastern days date_from..date_to (today when not given).
     org_ids: only those organizations' pages (None: all). Raises SocialError when it can't run."""
     if not configured():
@@ -1495,17 +1507,20 @@ def begin(db: Session, platforms=PLATFORMS, date_from=None, date_to=None, org_id
     date_to = min(date_to, today)
     if (date_to - date_from).days >= MAX_SOCIAL_DAYS:
         raise SocialError(f"Pick at most {MAX_SOCIAL_DAYS} days at a time: reading posts costs Apify credit for every day.")
-    page_map = pages(db, org_ids)
+    page_map = pages(db, org_ids, stream)
     counts = {p: len(page_map[p]) for p in platforms}
     if not any(counts.values()):
         names = " or ".join(LABEL[p] for p in platforms)
         if org_ids is not None:
             raise SocialError(f"None of the chosen organizations has a {names} page on the list.")
-        raise SocialError(f"No organization on the Potomac24 list has a {names} page.")
-    cur = state(db)
-    if cur and cur.get("status") == "running" and daily_desk._now() - datetime.fromisoformat(cur["started_at"]) < STUCK_AFTER:
-        raise SocialBusy("Social posts are already being read. Their drafts appear under Being written.")
+        raise SocialError(f"No organization on the {'Maryland MedTech' if stream == 'medtech' else 'Potomac24'} list has a {names} page.")
+    for other in ("p24", "medtech"):  # one at a time for both lists: they share the Apify account
+        cur = state(db, other)
+        if cur and cur.get("status") == "running" and daily_desk._now() - datetime.fromisoformat(cur["started_at"]) < STUCK_AFTER:
+            raise SocialBusy("Social posts are already being read. Their drafts appear under Being written." if other == stream
+                             else f"The {'Maryland MedTech' if other == 'medtech' else 'Potomac24'} posts are being read right now. Try again in a few minutes.")
     return _set(db, {
+        "stream": stream,
         "status": "running", "step": "read", "platforms": platforms, "pages": counts,
         "date_from": date_from.isoformat(), "date_to": date_to.isoformat(), "started_at": daily_desk._now().isoformat(),
         "finished_at": None, "stats": {}, "errors": [], "error": None, "usage": None,
@@ -1513,11 +1528,11 @@ def begin(db: Session, platforms=PLATFORMS, date_from=None, date_to=None, org_id
     })
 
 
-def run(db: Session, base_url: str | None = None) -> dict:
+def run(db: Session, base_url: str | None = None, stream: str = "p24") -> dict:
     """Read the chosen days' posts, store them, start their drafts. Progress and results are kept in the state."""
     from app.services import draft_jobs
 
-    cur = state(db) or {}
+    cur = state(db, stream) or {"stream": stream}
     try:
         now = daily_desk._now()
         today = daily_desk.eastern_day(now)
@@ -1527,11 +1542,19 @@ def run(db: Session, base_url: str | None = None) -> dict:
         until = None if last >= today else daily_desk.day_bounds(last)[1]
         order = usable_order(tokens_status())
         org_ids = set(cur["org_ids"]) if cur.get("org_ids") is not None else None
-        posts, counts, errors = fetch_today(db, since, cur.get("platforms") or PLATFORMS, order, until, org_ids)
+        posts, counts, errors = fetch_today(db, since, cur.get("platforms") or PLATFORMS, order, until, org_ids, stream)
         if errors and not posts and len(errors) == sum(1 for c in counts.values() if c):
             raise SocialError(" ".join(errors))
         cur = _set(db, {**cur, "step": "write", "pages": counts, "errors": errors})
-        stats, ids = store(db, posts, now)
+        stats, ids = store(db, posts, now, stream)
+        if stream == "medtech":  # people post greetings too: only what reads as news is written
+            from app.services import medtech_news
+
+            ids_now = list(ids)
+            rows = {d.id: d for d in db.scalars(select(DeskItem).where(DeskItem.id.in_(ids_now)))}
+            news = {d.id for d in medtech_news.keep_news(db, [rows[i] for i in ids_now if i in rows])}
+            ids = [i for i in ids_now if i in news]
+            stats["not_news"] = len(ids_now) - len(ids)
         started = 0
         for item_id in ids[:MAX_DRAFTS]:
             item = db.get(DeskItem, item_id)
@@ -1546,7 +1569,7 @@ def run(db: Session, base_url: str | None = None) -> dict:
             started += 1
         stats.update(writing=started, left=max(0, len(ids) - started))
         if not daily_desk.auto_news_enabled(db):
-            daily_desk.park_queued(db, "p24")  # the rest are listed with Write draft, not left waiting for a run
+            daily_desk.park_queued(db, stream)  # the rest are listed with Write draft, not left waiting for a run
         return _set(db, {**cur, "status": "done", "step": None, "finished_at": daily_desk._now().isoformat(),
                          "stats": stats, "usage": summary(tokens_status())})
     except Exception as e:  # noqa: BLE001 - reported on the page

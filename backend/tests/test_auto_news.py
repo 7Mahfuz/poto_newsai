@@ -48,7 +48,7 @@ def test_scheduled_runs_do_nothing_while_off(db, monkeypatch, sqlite_session_fac
     with sqlite_session_factory() as s:
         daily_desk.set_auto_news(s, True)
     pipeline.run_pipeline("cron")
-    assert len(ran) == 4
+    assert ran[2:] == [("scan", {"queue_fresh": True}), ("write", "p24"), ("write", "medtech")]
 
 
 def test_a_manual_run_lists_what_it_did_not_write(db, monkeypatch, sqlite_session_factory):
@@ -137,3 +137,26 @@ def test_social_posts_read_only_the_chosen_organizations_pages(db, monkeypatch):
     social_posts._set(db, {**state, "status": "done"})
     with pytest.raises(social_posts.SocialError, match="chosen organizations"):
         social_posts.begin(db, ["linkedin"], org_ids={"no-pages-here"})
+
+
+# ---- organization cards on the review page -----------------------------------------------------------------
+def test_org_cards_count_drafts_in_review(api, db):
+    from app.services import org_images
+
+    org_images.remember_logo(db, "tedco", "https://logo.test/tedco.png", "linkedin")
+    one, two, done, gone, loose = (_draft(db) for _ in range(5))
+    done.status = "published"
+    _item(db, "https://t.test/1", "tedco", "drafted", one)
+    _item(db, "https://t.test/1b", "tedco", "duplicate", one)  # two pages of one story: one draft
+    _item(db, "https://t.test/2", "tedco", "drafted", two)
+    _item(db, "https://t.test/3", "tedco", "drafted", done)
+    _item(db, "https://t.test/4", "left-the-list", "drafted", gone)
+    r = api.get("/api/desk/orgs/drafts").json()
+    assert {o["id"] for o in r["orgs"]} == {o["id"] for o in api.get("/api/desk/orgs").json()["orgs"]}
+    first = r["orgs"][0]
+    assert (first["id"], first["drafts"], first["logo"]) == ("tedco", 2, "https://logo.test/tedco.png") and first["latest_at"]
+    assert all(o["drafts"] == 0 and o["latest_at"] is None for o in r["orgs"][1:])
+    assert r["total"] == 4 and r["other"] == 2
+    # the card's number is what the list shows when the card is pressed
+    assert api.get("/api/articles", params={"stream": "p24", "status": "draft", "org": "tedco"}).json()["total"] == 2
+    assert api.get("/api/desk/orgs/drafts", params={"stream": "general"}).json()["total"] == 0

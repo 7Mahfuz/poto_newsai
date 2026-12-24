@@ -270,9 +270,10 @@ def test_free_sources_are_paused_unless_switched_on(db, monkeypatch, sqlite_sess
 
     pipeline.run_pipeline("cron")
     # General News is not read by the hourly run unless general_auto is on (editors press Get news).
-    assert ran == ["scan", "write"]
+    assert ran == ["scan", "write", "medtech_write:3"]
 
     ran.clear()
+    monkeypatch.setattr(get_settings(), "medtech_auto", False)
     monkeypatch.setattr(get_settings(), "general_auto", True)
     pipeline.run_pipeline("cron")
     # With it on, General News runs after the Potomac24 list, capped per run.

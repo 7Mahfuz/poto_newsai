@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '../lib/api'
 import { ago, plural } from '../lib/format'
+import { useAutoNews } from '../lib/deskSettings'
 import { useOrgChoice } from '../lib/grabOrgs'
 import type { DeskRefresh, NewsStream, RefreshMode } from '../lib/types'
 import { OrgPicker } from './OrgPicker'
@@ -13,6 +14,7 @@ import { Button, Card } from './ui'
 /** What a refresh reads: the Potomac24 list, or the General News websites (DC, MD, VA, PA). */
 const SOURCE: Record<NewsStream, { what: string; desk: string; cap: number; label: string; busy: string }> = {
   p24: { what: 'the Potomac24 list', desk: 'Potomac24 Daily Desk', cap: 30, label: 'Refresh news', busy: 'Refreshing…' },
+  medtech: { what: 'the Maryland MedTech list', desk: 'MedTech Daily Desk', cap: 30, label: 'Refresh news', busy: 'Refreshing…' },
   // General News is not read automatically: this button is the only way new stories come in.
   general: { what: 'the General News websites (DC, Maryland, Virginia, Pennsylvania)', desk: 'General Daily Desk', cap: 15, label: 'Get news', busy: 'Getting news…' },
 }
@@ -48,6 +50,7 @@ export function RefreshNewsButton({ from, to, rangeText, stream = 'p24', onStart
   const [open, setOpen] = useState(false)
   const running = useRefreshStatus(stream).data?.status === 'running'
   const orgs = useOrgChoice(stream)
+  const auto = useAutoNews(stream)
   return (
     <>
       <Button
@@ -57,7 +60,7 @@ export function RefreshNewsButton({ from, to, rangeText, stream = 'p24', onStart
         disabledReason={`${stream === 'general' ? 'News is being fetched' : 'A refresh is running'}. Its drafts appear under Being written.`}
         tip={{
           title: SOURCE[stream].label,
-          description: `News isn't fetched automatically. Press this to read ${orgs.all ? SOURCE[stream].what : orgs.label} now and write drafts for ${rangeText}: just the new ones, or a full rewrite. Choose which ones under News from.`,
+          description: `${auto ? "News is checked every hour. Don't want to wait? Press this" : "News isn't fetched automatically. Press this"} to read ${orgs.all ? SOURCE[stream].what : orgs.label} now and write drafts for ${rangeText}: just the new ones, or a full rewrite. Choose which ones under News from.`,
           effect: 'ai',
         }}
         onClick={() => setOpen(true)}
@@ -78,7 +81,7 @@ function RefreshDialog({ from, to, rangeText, stream, onStarted, onClose }: { fr
   // One organization (or a few): its website, web news, LinkedIn and Facebook in one press. For the whole list the
   // posts stay a choice: reading every page uses more Apify credit.
   const [socialPick, setSocialPick] = useState<boolean | null>(null)
-  const social = stream === 'p24' && mode === 'new' && (socialPick ?? !orgs.all)
+  const social = stream !== 'general' && mode === 'new' && (socialPick ?? !orgs.all)
   useEffect(() => {
     const d = ref.current
     if (d && !d.open) d.showModal()
@@ -167,7 +170,7 @@ function RefreshDialog({ from, to, rangeText, stream, onStarted, onClose }: { fr
             </label>
           ))}
         </div>
-        {stream === 'p24' && mode === 'new' && (
+        {stream !== 'general' && mode === 'new' && (
           <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-xl border border-line-soft p-3 text-sm hover:border-line">
             <input type="checkbox" className="mt-0.5 accent-[var(--c-accent)]" checked={social} onChange={(e) => setSocialPick(e.target.checked)} />
             <span>
@@ -239,7 +242,7 @@ export function RefreshStatus({ stream = 'p24' }: { stream?: NewsStream }) {
     text =
       (data.mode === 'full' ? `Cleared ${days} (${plural(s.removed ?? 0, 'draft')}, ${plural(s.cleared ?? 0, 'news item')}). ` : '') +
       (data.step === 'scan'
-        ? `Refreshing ${days}: reading ${names.length ? fromOrgs.slice(6) : stream === 'general' ? 'the General News websites' : 'the Potomac24 list'} (up to a minute)…`
+        ? `Refreshing ${days}: reading ${names.length ? fromOrgs.slice(6) : stream === 'general' ? 'the General News websites' : SOURCE[stream].what} (${stream === 'medtech' ? 'a few minutes' : 'up to a minute'})…`
         : data.step === 'social'
           ? `Refreshing ${days}: reading the LinkedIn and Facebook posts${data.mode === 'full' ? ' again' : ''}…`
           : `Refreshing ${days}: starting the drafts…`)

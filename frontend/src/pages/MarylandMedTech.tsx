@@ -3,6 +3,7 @@ import { clsx } from 'clsx'
 import { ArrowUpRight, Building2, Check, CircleAlert, Globe, HeartPulse, LoaderCircle, MapPin, Newspaper, Pencil, Plus, RefreshCw, Rss, Search, Trash2, UserRound } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Tip } from '../components/Tooltip'
 import { Button, Card, Empty, Input, PageHeader, SafeImg, Select, Skeleton } from '../components/ui'
@@ -316,7 +317,9 @@ export function MarylandMedTech() {
   const qc = useQueryClient()
   const confirm = useConfirm()
   const [tab, setTab] = useState<'people' | 'orgs'>('people')
-  const [section, setSection] = useState('')
+  const [params, setParams] = useSearchParams()
+  const section = params.get('section') ?? '' // in the address, so the dashboard can open one section
+  const setSection = (key: string) => setParams(key ? { section: key } : {}, { replace: true })
   const [platform, setPlatform] = useState('')
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<{ kind: 'person' | 'org'; id: number } | null>(null)
@@ -391,7 +394,8 @@ export function MarylandMedTech() {
         }
       >
         The people building and funding Maryland medtech, their organizations and all their public pages, from{' '}
-        <a href={d?.source_url ?? 'https://ecphoracapital.com/whos-who/'} target="_blank" rel="noreferrer" className="text-accent hover:underline">Ecphora Capital's Who's Who</a>.
+        <a href={d?.source_url ?? 'https://ecphoracapital.com/whos-who/'} target="_blank" rel="noreferrer" className="text-accent hover:underline">Ecphora Capital's Who's Who</a>. Their news is on{' '}
+        <Link to="/medtech-news" className="text-accent hover:underline">MedTech News Review</Link>.
       </PageHeader>
 
       {st && <Progress status={st} />}

@@ -54,6 +54,8 @@ export default function App() {
             <Route path="queue" element={<Queue key="p24" />} />
             <Route path="general" element={<Queue key="general" stream="general" />} />
             <Route path="general/desk" element={<DailyDesk key="general" stream="general" />} />
+            <Route path="medtech-news" element={<Queue key="medtech" stream="medtech" />} />
+            <Route path="medtech-news/desk" element={<DailyDesk key="medtech" stream="medtech" />} />
             <Route path="review/:id" element={<Review />} />
             <Route path="stories" element={<Stories />} />
             <Route path="write" element={<Transcript />} />

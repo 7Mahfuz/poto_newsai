@@ -235,7 +235,7 @@ class ArticleCard(ORM):
     # Newest publish time among the sources (None when no source gave one); created_at is when we drafted it.
     source_published_at: datetime | None = None
     story_type: str = "news"  # news | event | funding | pitch: the badge
-    stream: str = "p24"  # p24 | general
+    stream: str = "p24"  # p24 | general | medtech
     region: str | None = None  # general news: DC | MD | VA | PA
     # How to apply / register, from the sources: [{"url", "text", "kind"}]
     apply_links: list[dict] = []
@@ -249,7 +249,7 @@ class ArticleCard(ORM):
 class ArticleDetail(ORM):
     id: int
     cluster_id: int | None
-    stream: str = "p24"  # p24 | general: which review page it belongs to
+    stream: str = "p24"  # p24 | general | medtech: which review page it belongs to
     region: str | None = None
     headline: str
     slug: str

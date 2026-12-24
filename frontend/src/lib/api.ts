@@ -17,6 +17,7 @@ import type {
   DeskRefresh,
   DeskSettings,
   NewsOrg,
+  OrgDrafts,
   AiTier,
   WebSearchList,
   WebSearchTest,
@@ -321,11 +322,12 @@ export const api = {
   deskRefresh: (body: { date_from: string; date_to: string; mode: RefreshMode; stream?: NewsStream; org_ids?: string[]; social?: boolean }) =>
     request<DeskRefresh>('/api/desk/refresh', { method: 'POST', body: json(body) }),
   deskRefreshStatus: (stream: NewsStream = 'p24') => request<DeskRefresh | null>(`/api/desk/refresh${qs({ stream })}`),
-  socialPosts: (platforms: SocialPlatform[], date_from?: string, date_to?: string, org_ids?: string[]) =>
-    request<SocialRun>('/api/desk/social', { method: 'POST', body: json({ platforms, date_from, date_to, org_ids }) }),
-  socialStatus: () => request<SocialStatus>('/api/desk/social'),
+  socialPosts: (platforms: SocialPlatform[], date_from?: string, date_to?: string, org_ids?: string[], stream: NewsStream = 'p24') =>
+    request<SocialRun>('/api/desk/social', { method: 'POST', body: json({ platforms, date_from, date_to, org_ids, stream }) }),
+  socialStatus: (stream: NewsStream = 'p24') => request<SocialStatus>(`/api/desk/social${qs({ stream })}`),
   /** The organizations (Potomac24) or news websites (General News) an editor can choose to read. */
   deskOrgs: (stream: NewsStream = 'p24') => request<{ stream: NewsStream; orgs: NewsOrg[] }>(`/api/desk/orgs${qs({ stream })}`),
+  orgDrafts: (stream: NewsStream = 'p24') => request<OrgDrafts>(`/api/desk/orgs/drafts${qs({ stream })}`),
   apifyTokens: () => request<{ tokens: ApifyToken[]; summary: ApifySummary }>('/api/settings/apify'),
   deskSettings: () => request<DeskSettings>('/api/desk/settings'),
   setDeskSettings: (body: Partial<DeskSettings>) => request<DeskSettings>('/api/desk/settings', { method: 'PUT', body: json(body) }),

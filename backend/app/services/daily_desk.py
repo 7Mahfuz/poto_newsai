@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -171,12 +171,14 @@ def collect(db: Session, scan_result: dict, now: datetime | None = None, *, stre
     s = get_settings()
     now = now or _now()
     general = stream == "general"
-    lookback = timedelta(hours=s.general_lookback_hours if general else s.desk_lookback_hours)
+    lookback = timedelta(hours={"general": s.general_lookback_hours, "medtech": s.medtech_lookback_hours}.get(stream, s.desk_lookback_hours))
     regions = regions or {}
     if queue_fresh is None:
         queue_fresh = auto_news_enabled(db)
     if general and not s.general_auto:
         queue_fresh = False  # General News: "Get news" writes the chosen days
+    if stream == "medtech" and not s.medtech_auto:
+        queue_fresh = False
     items = list(scan_result.get("items") or []) + list(scan_result.get("events") or [])
     stats = {"found": len(items), "new": 0, "queued": 0, "older": 0, "duplicates": 0, "joined_posts": 0}
     if not items:
@@ -230,7 +232,7 @@ def collect(db: Session, scan_result: dict, now: datetime | None = None, *, stre
                 title_key=key,
                 summary=item.get("summary"),
                 org_id=item.get("org_id"),
-                org_name=(item.get("org_name") or ("General news" if general else "Potomac24 list"))[:300],
+                org_name=(item.get("org_name") or ("General news" if general else "Maryland MedTech" if stream == "medtech" else "Potomac24 list"))[:300],
                 stream=stream,
                 region=regions.get(item.get("org_id") or ""),
                 feed_url=(item.get("feed_url") or None) and item["feed_url"][:1500],
@@ -259,6 +261,12 @@ def org_choices(db: Session, stream: str = "p24") -> list[dict]:
     if stream == "general":
         rows = [{"id": o["id"], "name": o["name"], "region": o["region"], "feeds": 1, "linkedin": False, "facebook": False}
                 for o in general_news.organizations()]
+    elif stream == "medtech":
+        from app.services import medtech_news
+
+        rows = [{"id": o["id"], "name": o["name"], "region": None, "kind": o["kind"], "feeds": len(o["feeds"]),
+                 "linkedin": "linkedin" in o["links"], "facebook": "facebook" in o["links"], "logo": o["logo"]}
+                for o in medtech_news.organizations(db) if medtech_news.readable(o)]
     else:
         social = {p: {x["org_id"] for x in v} for p, v in social_posts.pages(db).items()}
         rows = [{"id": o["id"], "name": o.get("name") or o["id"], "region": None, "feeds": len(o.get("feeds") or []),
@@ -266,6 +274,38 @@ def org_choices(db: Session, stream: str = "p24") -> list[dict]:
                 for o in p24.load(db)["organizations"]
                 if (o.get("group") or "core") == "core" and o.get("id") and (o.get("feeds") or o["id"] in social["linkedin"] | social["facebook"])]
     return sorted(rows, key=lambda r: r["name"].lower())
+
+
+def org_drafts(db: Session, stream: str = "p24") -> dict:
+    """The organization cards on the review page: every organization on the list with how many drafts are waiting in
+    review (all days) and when its newest was written. "other": drafts from none of them (recordings, transcripts,
+    funding cards, organizations taken off the list)."""
+    from app.services import org_images
+
+    waiting = (GeneratedArticle.stream == stream, GeneratedArticle.status == "draft")
+    found = {
+        org_id: (n, latest)
+        for org_id, n, latest in db.execute(
+            select(DeskItem.org_id, func.count(func.distinct(GeneratedArticle.id)), func.max(GeneratedArticle.created_at))
+            .join(GeneratedArticle, GeneratedArticle.id == DeskItem.article_id)
+            .where(*waiting, DeskItem.org_id.is_not(None))
+            .group_by(DeskItem.org_id)
+        )
+    }
+    logos = org_images.logos(db)
+    orgs = []
+    for o in org_choices(db, stream):
+        n, latest = found.get(o["id"], (0, None))
+        orgs.append({"id": o["id"], "name": o["name"], "region": o["region"], "logo": logos.get(o["id"]) or o.get("logo"), "drafts": n,
+                     "latest_at": as_utc(latest).isoformat() if latest else None})
+    orgs.sort(key=lambda o: (-o["drafts"], o["name"].lower()))
+    total = db.scalar(select(func.count(GeneratedArticle.id)).where(*waiting)) or 0
+    from_list = db.scalar(
+        select(func.count(func.distinct(GeneratedArticle.id)))
+        .join(DeskItem, DeskItem.article_id == GeneratedArticle.id)
+        .where(*waiting, DeskItem.org_id.in_([o["id"] for o in orgs]))
+    ) or 0
+    return {"stream": stream, "orgs": orgs, "total": total, "other": total - from_list}
 
 
 def chosen_orgs(db: Session, stream: str, org_ids) -> tuple[set[str] | None, list[str]]:
@@ -419,7 +459,7 @@ def write_item(db: Session, item: DeskItem, cats: list[dict] | None = None, base
             sources += coverage.pop("read")
     db.commit()  # keep the stored page even if the AI fails, so a retry doesn't download it again
     gen = generate_from_sources(db, sources, style_note=social_posts.style_note(
-        sources, p24=(item.stream or "p24") == "p24", background=source_check.get("background")))
+        sources, p24=item.stream != "general", background=source_check.get("background")))
     if coverage:
         # Research card: what was searched and found; their photos are offered (not chosen, rights to confirm).
         from app.services import web_check
@@ -427,7 +467,7 @@ def write_item(db: Session, item: DeskItem, cats: list[dict] | None = None, base
         coverage["photos_added"] = add_photos(gen, web_check.coverage_photos(coverage, {s.image_url for s in sources if s.image_url}))
         gen.fact_check = {**(gen.fact_check or {}), "web_check": coverage}
         db.commit()
-    if (item.stream or "p24") != "p24":  # General News Review, filtered by state
+    if (item.stream or "p24") != "p24":  # its own review page (General News also by state)
         gen.stream, gen.region = item.stream, item.region
         db.commit()
     if (source_check["left_out"] or source_check["found_on_web"] or source_check.get("on_web") or source_check.get("search")
@@ -514,6 +554,10 @@ def _quick_searches() -> list[str]:
 def org_entry(db: Session, org_id: str | None) -> dict | None:
     if not org_id:
         return None
+    if org_id.startswith("medtech-"):
+        from app.services import medtech_news
+
+        return medtech_news.find(db, org_id)
     return next((o for o in p24.load(db).get("organizations") or [] if o.get("id") == org_id), None)
 
 
@@ -983,12 +1027,17 @@ def run_refresh(db: Session, date_from, date_to, mode: str, base_url: str | None
     org_ids = set(state["org_ids"]) if state.get("org_ids") is not None else None
     try:
         errors: list = []
-        scan = step_scan_general(db, errors, org_ids) if stream == "general" else step_scan(db, errors, org_ids)
+        if stream == "medtech":
+            from app.services import medtech_news
+
+            scan = medtech_news.step_scan(db, errors, org_ids)
+        else:
+            scan = step_scan_general(db, errors, org_ids) if stream == "general" else step_scan(db, errors, org_ids)
         pre = state.get("stats") or {}
         state = _set_refresh(db, {**state, "step": "write", "stats": {**pre, "found": scan.get("found", 0), "new": scan.get("new", 0)}}, stream)
         if reread_social:
             state = _set_refresh(db, {**state, "step": "social"}, stream)
-            social = social_posts.run(db, base_url)  # stores the posts and starts their drafts
+            social = social_posts.run(db, base_url, stream)  # stores the posts and starts their drafts
             extra = {"posts": (social.get("stats") or {}).get("posts", 0)} if social.get("status") == "done" else {"social_error": social.get("error")}
             state = _set_refresh(db, {**state, "step": "write", "stats": {**state["stats"], **extra}}, stream)
         start, end = day_bounds(date_from)[0], day_bounds(date_to)[1]
@@ -1015,8 +1064,10 @@ def run_refresh(db: Session, date_from, date_to, mode: str, base_url: str | None
         db.commit()
         oldest = datetime.min.replace(tzinfo=timezone.utc)
         todo.sort(key=lambda d: as_utc(d.published_at or oldest), reverse=True)
+        if stream == "medtech":
+            todo = medtech_news.keep_news(db, todo)
         started = 0
-        cap = MAX_REFRESH_DRAFTS if stream == "p24" else MAX_GENERAL_REFRESH_DRAFTS
+        cap = MAX_GENERAL_REFRESH_DRAFTS if stream == "general" else MAX_REFRESH_DRAFTS
         for d in todo[:cap]:
             d.status, d.error = "writing", None
             db.commit()
@@ -1031,7 +1082,7 @@ def run_refresh(db: Session, date_from, date_to, mode: str, base_url: str | None
     except Exception as e:  # noqa: BLE001 - reported on the page
         log.exception("Refresh failed")
         db.rollback()
-        social = social_posts.state(db) if reread_social else None
+        social = social_posts.state(db, stream) if reread_social else None
         if social and social.get("status") == "running":  # it never got to read them: don't leave it spinning
             social_posts._set(db, {**social, "status": "failed", "step": None, "finished_at": _now().isoformat(),
                                    "error": "The full refresh stopped before reading the posts. Press Get social posts."})

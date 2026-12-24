@@ -44,6 +44,7 @@ import { ClaudeTools } from '../components/ClaudeTools'
 import { claudeReason, money, useClaudeStatus } from '../lib/claude'
 import { useSeconds } from '../lib/useSeconds'
 import { Button, Card, Chip, Eyebrow, Field, ImageTextOption, imageTextMissing, imageTextToSend, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
+import { streamOf } from '../lib/streams'
 import { api, mediaUrl } from '../lib/api'
 import { CATEGORY_NAMES, categoryMeta } from '../lib/categories'
 import { useConfirm } from '../lib/confirm'
@@ -267,9 +268,9 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
   return (
     <div>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <Tip tip={{ title: `Back to ${article.stream === 'general' ? 'General News Review' : 'Potomac24 News Review'}`, description: 'Return to the drafts.' }}>
-          <Link to={article.stream === 'general' ? '/general' : '/queue'} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
-            <ArrowLeft className="size-4" /> {article.stream === 'general' ? 'General News Review' : 'Potomac24 News Review'}
+        <Tip tip={{ title: `Back to ${streamOf(article.stream).review}`, description: 'Return to the drafts.' }}>
+          <Link to={streamOf(article.stream).path} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+            <ArrowLeft className="size-4" /> {streamOf(article.stream).review}
           </Link>
         </Tip>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 font-mono text-[0.6875rem] text-faint">

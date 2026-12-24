@@ -1,5 +1,5 @@
 /**
- * Potomac24 News Review "Get social posts": reads the chosen days' LinkedIn and Facebook posts from the Potomac24 list through
+ * "Get social posts": reads the chosen days' LinkedIn and Facebook posts from the Potomac24 or Maryland MedTech list through
  * Apify, merges posts about stories the desk already has, and writes drafts for the new ones.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -10,14 +10,15 @@ import { toast } from 'sonner'
 import { api } from '../lib/api'
 import { ago, plural } from '../lib/format'
 import { useOrgChoice } from '../lib/grabOrgs'
-import type { SocialPlatform, SocialRun } from '../lib/types'
+import { STREAM } from '../lib/streams'
+import type { NewsStream, SocialPlatform, SocialRun } from '../lib/types'
 import { OrgPicker } from './OrgPicker'
 import { Button, Card } from './ui'
 
-const useSocialStatus = () =>
+const useSocialStatus = (stream: NewsStream) =>
   useQuery({
-    queryKey: ['desk-social'],
-    queryFn: api.socialStatus,
+    queryKey: ['desk-social', stream],
+    queryFn: () => api.socialStatus(stream),
     refetchInterval: (q) => (q.state.data?.last?.status === 'running' ? 3000 : false),
   })
 
@@ -44,9 +45,9 @@ const dayBefore = (d: string) => {
 const MAX_DAYS = 7 // the server reads at most a week per press (Apify cost)
 const daysIn = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1
 
-export function SocialPostsButton({ from, to, onStarted }: { from: string; to: string; onStarted?: () => void }) {
+export function SocialPostsButton({ stream, from, to, onStarted }: { stream: NewsStream; from: string; to: string; onStarted?: () => void }) {
   const [open, setOpen] = useState(false)
-  const { data } = useSocialStatus()
+  const { data } = useSocialStatus(stream)
   const running = data?.last?.status === 'running'
   const noPages = !!data && !data.pages.linkedin && !data.pages.facebook
   const reason = !data
@@ -54,7 +55,7 @@ export function SocialPostsButton({ from, to, onStarted }: { from: string; to: s
     : !data.configured
       ? 'Not set up yet: add APIFY_TOKEN (a free Apify account) on the server.'
       : noPages
-        ? 'No organization on the Potomac24 list has a LinkedIn or Facebook page.'
+        ? `Nobody on ${STREAM[stream].list} has a LinkedIn or Facebook page.`
         : running
           ? 'Social posts are being read. Their drafts appear under Being written.'
           : daysIn(from, to) > MAX_DAYS
@@ -68,29 +69,29 @@ export function SocialPostsButton({ from, to, onStarted }: { from: string; to: s
         icon={running ? <LoaderCircle className="size-4 animate-spin" /> : <Share2 className="size-4" />}
         disabled={!!reason}
         disabledReason={reason}
-        tip={{ title: 'Get social posts', description: `Read the LinkedIn and Facebook posts published ${rangeText === 'today' ? 'today' : `on ${rangeText}`} (the dates below) from the Potomac24 list and write drafts for the news in them.`, effect: 'ai' }}
+        tip={{ title: 'Get social posts', description: `Read the LinkedIn and Facebook posts published ${rangeText === 'today' ? 'today' : `on ${rangeText}`} (the dates below) from ${STREAM[stream].list} and write drafts for the news in them.`, effect: 'ai' }}
         onClick={() => setOpen(true)}
       >
         {running ? 'Reading posts…' : 'Get social posts'}
       </Button>
-      {open && data && <SocialDialog pages={data.pages} from={from} to={to} rangeText={rangeText} onStarted={onStarted} onClose={() => setOpen(false)} />}
+      {open && data && <SocialDialog stream={stream} pages={data.pages} from={from} to={to} rangeText={rangeText} onStarted={onStarted} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
 // Cost of one press, measured on the real list (2026-12-09). Facebook's actor charges for every page read, even
 // one with no posts today, so it costs about four times LinkedIn and is off by default.
-const CHOICES: { key: SocialPlatform; label: string; cost: string; note: string }[] = [
-  { key: 'linkedin', label: 'LinkedIn', cost: 'about 1–2¢ a press', note: 'Most organizations post here first.' },
-  { key: 'facebook', label: 'Facebook', cost: 'about 6¢ a press', note: 'Mostly the same posts as LinkedIn, but it gives the real link to the article.' },
+const CHOICES: { key: SocialPlatform; label: string; cost: [p24: string, medtech: string]; note: string }[] = [
+  { key: 'linkedin', label: 'LinkedIn', cost: ['about 1–2¢ a press', 'a few cents a press'], note: 'Most organizations post here first.' },
+  { key: 'facebook', label: 'Facebook', cost: ['about 6¢ a press', 'about 15¢ a press'], note: 'Mostly the same posts as LinkedIn, but it gives the real link to the article.' },
 ]
 
-function SocialDialog({ pages: allPages, from, to, rangeText, onStarted, onClose }: { pages: { linkedin: number; facebook: number }; from: string; to: string; rangeText: string; onStarted?: () => void; onClose: () => void }) {
+function SocialDialog({ stream, pages: allPages, from, to, rangeText, onStarted, onClose }: { stream: NewsStream; pages: { linkedin: number; facebook: number }; from: string; to: string; rangeText: string; onStarted?: () => void; onClose: () => void }) {
   const days = daysIn(from, to)
   const qc = useQueryClient()
   const ref = useRef<HTMLDialogElement>(null)
   // Only the organizations chosen under News from (all of them by default).
-  const orgs = useOrgChoice('p24')
+  const orgs = useOrgChoice(stream)
   const pages = orgs.all
     ? allPages
     : { linkedin: orgs.chosen.filter((o) => o.linkedin).length, facebook: orgs.chosen.filter((o) => o.facebook).length }
@@ -102,9 +103,9 @@ function SocialDialog({ pages: allPages, from, to, rangeText, onStarted, onClose
     if (d && !d.open) d.showModal()
   }, [])
   const start = useMutation({
-    mutationFn: () => api.socialPosts(chosen, from, to, orgs.ids),
+    mutationFn: () => api.socialPosts(chosen, from, to, orgs.ids, stream),
     onSuccess: (run) => {
-      qc.setQueryData(['desk-social'], (old: unknown) => ({ ...(old as object), last: run }))
+      qc.setQueryData(['desk-social', stream], (old: unknown) => ({ ...(old as object), last: run }))
       onStarted?.()
       toast.success(`Reading social posts from ${rangeText}`, {
         description: 'Apify takes a few minutes. The drafts then appear under Being written. You can keep working.',
@@ -131,14 +132,15 @@ function SocialDialog({ pages: allPages, from, to, rangeText, onStarted, onClose
           <Button size="sm" variant="ghost" aria-label="Close" onClick={close} icon={<X className="size-4" />} tip={{ title: 'Close', description: 'Nothing is read.', shortcut: 'Esc' }} />
         </div>
         <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-muted">
-          <li>Reads posts published <b className="text-ink">{rangeText === 'today' ? 'today' : `on ${rangeText}`}</b> (Eastern time) from <b className="text-ink">{orgs.all ? 'the Potomac24 list' : orgs.label}</b>, through Apify. Change the dates on the queue to read other days.</li>
+          <li>Reads posts published <b className="text-ink">{rangeText === 'today' ? 'today' : `on ${rangeText}`}</b> (Eastern time) from <b className="text-ink">{orgs.all ? STREAM[stream].list : orgs.label}</b>, through Apify. Change the dates on the queue to read other days.</li>
           <li>A post about a story the desk already has is added to that story as a source, so you get one draft, not two.</li>
-          <li>New posts get a draft from the post and the article it links to. Short posts with no link wait on the Potomac24 Daily Desk.</li>
+          <li>New posts get a draft from the post and the article it links to. Short posts with no link wait on the {STREAM[stream].desk}.</li>
+          {stream === 'medtech' && <li>Greetings, team photos and other posts that aren't news are not written. They wait on the {STREAM[stream].desk} too.</li>}
           <li>Posts already read are skipped, so pressing it again later only picks up new ones.</li>
           {days > 1 && <li>Reading {days} days costs about {days} times as much as one day.</li>}
         </ul>
         <div className="mt-4">
-          <OrgPicker stream="p24" compact social />
+          <OrgPicker stream={stream} compact social />
         </div>
         <fieldset className="mt-4 space-y-2">
           <legend className="mb-2 text-sm font-medium">Read from</legend>
@@ -149,14 +151,14 @@ function SocialDialog({ pages: allPages, from, to, rangeText, onStarted, onClose
                 <input type="checkbox" className="mt-1 accent-[var(--c-accent)]" disabled={!n} checked={chosen.includes(c.key)} onChange={() => toggle(c.key)} />
                 <span>
                   <span className="block text-sm font-medium">
-                    {c.label} <span className="font-normal text-muted">· {n ? plural(n, 'page') : orgs.all ? 'no pages on the list' : 'none of the chosen organizations has one'} · {c.cost}</span>
+                    {c.label} <span className="font-normal text-muted">· {n ? plural(n, 'page') : orgs.all ? 'no pages on the list' : 'none of the chosen organizations has one'} · {c.cost[stream === 'medtech' ? 1 : 0]}</span>
                   </span>
                   <span className="mt-0.5 block text-xs text-muted">{c.note}</span>
                 </span>
               </label>
             )
           })}
-          <p className="text-xs text-faint">Costs are for one day. The free Apify credit is $5 a month: LinkedIn alone covers hundreds of presses.</p>
+          <p className="text-xs text-faint">Costs are for one day. The free Apify credit is $5 a month{stream === 'medtech' ? ' and both lists share it.' : ': LinkedIn alone covers hundreds of presses.'}</p>
         </fieldset>
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="ghost" onClick={close} disabled={start.isPending} tip={{ title: 'Cancel', description: 'Close without reading posts.' }}>
@@ -179,7 +181,7 @@ function SocialDialog({ pages: allPages, from, to, rangeText, onStarted, onClose
   )
 }
 
-function summary(run: SocialRun): string {
+function summary(run: SocialRun, desk: string): string {
   const started = easternDay(new Date(run.started_at)) // runs from before dates could be chosen read their own day
   const range = socialRangeText(run.date_from ?? started, run.date_to ?? run.date_from ?? started)
   const fromRange = range === 'today' ? 'from today' : `from ${range}`
@@ -191,7 +193,8 @@ function summary(run: SocialRun): string {
     s.posts ? `${plural(s.posts, 'post')} ${fromRange}` : `No new posts ${fromRange}`,
     s.merged ? `${s.merged} added to stories the desk already had` : null,
     s.writing ? `${plural(s.writing, 'draft')} being written` : null,
-    s.short ? `${s.short} short ${s.short === 1 ? 'post waits' : 'posts wait'} on the Potomac24 Daily Desk` : null,
+    s.short ? `${s.short} short ${s.short === 1 ? 'post waits' : 'posts wait'} on the ${desk}` : null,
+    s.not_news ? `${s.not_news} not written because ${s.not_news === 1 ? "it doesn't" : "they don't"} look like news` : null,
     s.seen ? `${s.seen} read before` : null,
     s.left ? `${s.left} more next time` : null,
   ].filter(Boolean)
@@ -201,9 +204,9 @@ function summary(run: SocialRun): string {
 }
 
 /** Progress of the last "Get social posts", shown above the queue. */
-export function SocialStatusCard() {
+export function SocialStatusCard({ stream }: { stream: NewsStream }) {
   const qc = useQueryClient()
-  const { data } = useSocialStatus()
+  const { data } = useSocialStatus(stream)
   const run = data?.last ?? null
   const [hidden, setHidden] = useState<string | null>(null)
   const prev = useRef<SocialRun['status'] | undefined>(undefined)
@@ -233,7 +236,7 @@ export function SocialStatusCard() {
         <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" />
       )}
       <div className="flex-1" role="status">
-        <p>{summary(run)}</p>
+        <p>{summary(run, STREAM[stream].desk)}</p>
         {run.errors.length > 0 && run.status !== 'failed' && <p className="mt-1 text-xs text-danger">{run.errors.join(' ')}</p>}
         {u && u.used_usd !== null && (
           <p className="mt-1 text-xs text-faint">

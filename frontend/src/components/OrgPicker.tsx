@@ -5,6 +5,7 @@
 import { clsx } from 'clsx'
 import { Building2, Check, ChevronDown, Search, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useAutoNews } from '../lib/deskSettings'
 import { useOrgChoice } from '../lib/grabOrgs'
 import type { NewsOrg, NewsStream, Region } from '../lib/types'
 import { Tip } from './Tooltip'
@@ -64,9 +65,13 @@ export function OrgPicker({ stream, compact = false, social = false, filters = f
 
   const value = c.loading ? 'Loading…' : c.label.charAt(0).toUpperCase() + c.label.slice(1)
   const buttons = `Refresh news${general ? ' / Get news' : ', Get social posts'}`
+  const auto = useAutoNews(stream)
+  const how = auto
+    ? `The hourly check always reads every ${noun}, whatever you tick.`
+    : 'Nothing is read by itself: news comes in only when you press those buttons.'
   const tipText = filters
-    ? `Shows only the drafts from the ${noun}s you tick here, and ${buttons} read only them. Nothing is read by itself: news comes in only when you press those buttons. Your choice is kept in this browser.`
-    : `${buttons} read only the ${noun}s you tick here. Nothing is read by itself: news comes in only when you press those buttons. Your choice is kept in this browser.`
+    ? `Shows only the drafts from the ${noun}s you tick here, and ${buttons} read only them. ${how} Your choice is kept in this browser.`
+    : `${buttons} read only the ${noun}s you tick here. ${how} Your choice is kept in this browser.`
 
   return (
     <div ref={box} className={clsx('relative', !compact && 'mb-4')}>

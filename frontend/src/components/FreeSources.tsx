@@ -1,13 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { PauseCircle } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
+import { useDeskSettings } from '../lib/deskSettings'
 import type { DeskSettings } from '../lib/types'
 import { Card, Eyebrow, Toggle } from './ui'
-
-const useDeskSettings = () => useQuery({ queryKey: ['desk-settings'], queryFn: api.deskSettings, staleTime: 60_000 })
 
 /**
  * Settings: Automatic news (off by default: nothing is read or written by itself; editors choose the organizations
@@ -25,7 +24,7 @@ export function FreeSourcesCard() {
       if (body.auto_news !== undefined)
         toast.success(r.auto_news ? 'Automatic news switched on' : 'Automatic news switched off', {
           description: r.auto_news
-            ? 'Within the hour NewsAI starts reading the whole Potomac24 list and writing drafts by itself, every hour.'
+            ? 'Within the hour NewsAI starts reading the whole Potomac24 list and the Maryland MedTech pages and writing drafts by itself, every hour.'
             : 'Nothing is read or written by itself any more. Choose the organizations and press Refresh news on the review page.',
         })
       else
@@ -45,7 +44,7 @@ export function FreeSourcesCard() {
     if (on) {
       const ok = await confirm({
         title: 'Switch on automatic news?',
-        body: 'Every hour NewsAI will read the whole Potomac24 list and write drafts for the fresh news by itself, and Scoop Radar will check SEC filings and federal awards every 3 hours. This uses AI quota around the clock.',
+        body: 'Every hour NewsAI will read the whole Potomac24 list and write drafts for the fresh news by itself. The Maryland MedTech pages are read every 6 hours, and Scoop Radar will check SEC filings and federal awards every 3 hours. This uses AI quota around the clock.',
         confirmLabel: 'Switch on',
       })
       if (!ok) return
@@ -58,7 +57,7 @@ export function FreeSourcesCard() {
       <Eyebrow>Automatic news</Eyebrow>
       <p className="mt-2 text-sm text-muted">
         {auto ? (
-          <>Every hour NewsAI reads the Potomac24 list and writes drafts on the <Link to="/desk" className="text-accent hover:underline">Potomac24 Daily Desk</Link> by itself.</>
+          <>Every hour NewsAI reads the Potomac24 list and writes drafts on the <Link to="/desk" className="text-accent hover:underline">Potomac24 Daily Desk</Link> by itself. The Maryland MedTech pages are read every 6 hours, and their drafts go to <Link to="/medtech-news" className="text-accent hover:underline">MedTech News Review</Link>.</>
         ) : (
           <>
             Off: nothing is read or written by itself. On the <Link to="/queue" className="text-accent hover:underline">review page</Link>, choose the

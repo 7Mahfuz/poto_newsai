@@ -113,7 +113,8 @@ def test_review_pages_split_by_stream_filter_by_state_and_sort_by_source_date(ap
     _draft(db, "DC general", stream="general", region="DC", source_hours_ago=2)
     _draft(db, "PA general", stream="general", region="PA", source_hours_ago=1)
 
-    base = {"date_from": day, "date_to": day}
+    # from the day before: just after midnight, "3 hours ago" is yesterday
+    base = {"date_from": daily_desk.eastern_day(NOW - timedelta(days=1)).isoformat(), "date_to": day}
     p24 = api.get("/api/articles", params={**base, "stream": "p24"}).json()
     assert [a["headline"] for a in p24["items"]] == ["Written first, newest source", "Written last, older source"]
     written = api.get("/api/articles", params={**base, "stream": "p24", "sort": "written"}).json()

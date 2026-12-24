@@ -14,6 +14,7 @@ import { Tip } from '../components/Tooltip'
 import { Button, Card, Chip, Empty, Eyebrow, Input, PageHeader, SafeImg, Skeleton, StatusPill } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, host, plural } from '../lib/format'
+import { STREAM } from '../lib/streams'
 import type { DeskDay, DeskItem, DeskSection, NewsStream, Region } from '../lib/types'
 import { SocialMark, SourceBadges, WebsiteMark } from '../components/SocialBadge'
 import { StoryTypeBadge } from '../components/StoryType'
@@ -49,16 +50,14 @@ const rangeText = (d: string, today: string) => {
 const when = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null
 
-/** The two desks: the Potomac24 list, and the General News websites (DC, MD, VA, PA). */
-const DESK: Record<NewsStream, { title: string; source: string; review: string; reviewPath: string }> = {
-  p24: { title: 'Potomac24 Daily Desk', source: 'the Potomac24 list', review: 'Potomac24 News Review', reviewPath: '/queue' },
-  general: { title: 'General Daily Desk', source: 'the General News websites', review: 'General News Review', reviewPath: '/general' },
-}
+/** The desks: the Potomac24 list, the Maryland MedTech list, and the General News websites (DC, MD, VA, PA). */
+const deskMeta = (stream: NewsStream) => ({ title: STREAM[stream].desk, source: STREAM[stream].list, review: STREAM[stream].review, reviewPath: STREAM[stream].path })
 
 export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
   const qc = useQueryClient()
   const general = stream === 'general'
-  const meta = DESK[stream]
+  const medtech = stream === 'medtech'
+  const meta = deskMeta(stream)
   const [day, setDay] = useState<string | undefined>(undefined)
   const [section, setSection] = useState<DeskSection>('news')
   const [region, setRegion] = useState<Region | ''>('')
@@ -79,8 +78,8 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
   const runNow = useMutation({
     mutationFn: api.runNow,
     onSuccess: (r) => {
-      toast.success(general ? 'Checking for news now' : 'Checking the Potomac24 list now', {
-        description: `${r.message} ${general ? 'The Potomac24 list goes first, then the General News websites.' : ''} New drafts appear here as they are written.`,
+      toast.success(general ? 'Checking for news now' : 'Checking for news now', {
+        description: `${r.message} ${general ? 'The Potomac24 list goes first, then the General News websites.' : medtech ? 'The Potomac24 list goes first, then the Maryland MedTech pages, if they were not read in the last few hours.' : ''} New drafts appear here as they are written.`,
       })
       setTimeout(refresh, 4000)
     },
@@ -122,7 +121,7 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
             disabled={running}
             disabledReason={running ? 'A check is running right now. New drafts appear here as they are written.' : undefined}
             onClick={() => runNow.mutate()}
-            tip={{ title: general ? 'Check for news now' : 'Check the list now', description: general ? "Don't wait for the hourly check: read the Potomac24 list and then the General News websites now, and write drafts for what's new." : "Don't wait for the hourly check: read the Potomac24 list now and write drafts for what's new." }}
+            tip={{ title: general ? 'Check for news now' : 'Check the list now', description: general ? "Don't wait for the hourly check: read the Potomac24 list and then the General News websites now, and write drafts for what's new." : medtech ? "Don't wait for the hourly check: read the Potomac24 list and then the Maryland MedTech pages now, and write drafts for what's new." : "Don't wait for the hourly check: read the Potomac24 list now and write drafts for what's new." }}
           >
             {running ? 'Checking…' : 'Check now'}
           </Button>
@@ -131,7 +130,7 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
       >
         {manual && !general ? (
           <>
-            News from the {plural(d.auto.orgs, 'organization')} on the Potomac24 list is not fetched automatically. Choose which ones under{' '}
+            News from the {plural(d.auto.orgs, medtech ? 'person or organization' : 'organization', medtech ? 'people and organizations' : undefined)} on {meta.source} is not fetched automatically. Choose which ones under{' '}
             <b className="text-ink">News from</b> and press Refresh news to read them now and write drafts for this day (up to 30 at a time), or press
             Write draft on any story below. Each draft is filed under potomac24.com categories and gets{' '}
             {d.auto.ai_images === false ? 'the source’s photo' : 'an AI picture next to the source’s photo'}. Drafts go to{' '}
@@ -149,6 +148,12 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
             Every hour, after the Potomac24 list, NewsAI reads {d ? plural(d.auto.orgs, 'regional news website') : 'the regional news websites'} in DC,
             Maryland, Virginia and Pennsylvania. It writes drafts for the newest stories (up to {d?.auto.max_per_run ?? 10} an hour, from the
             last {d?.auto.lookback_hours ?? 12} hours, so Potomac24 drafts always go first). The rest stay here with Write draft. Drafts go to{' '}
+            <Link to={meta.reviewPath} className="text-accent hover:underline">{meta.review}</Link>.
+          </>
+        ) : medtech ? (
+          <>
+            Every few hours NewsAI reads the news pages of the organizations on the Maryland MedTech list, after the Potomac24 list, and writes drafts
+            for what is news. The rest stays here with Write draft. LinkedIn and Facebook posts are read with Get social posts on{' '}
             <Link to={meta.reviewPath} className="text-accent hover:underline">{meta.review}</Link>.
           </>
         ) : (
@@ -332,6 +337,8 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
 const STEP_TEXT: Record<string, string> = {
   write: 'writing Potomac24 drafts',
   cards: 'writing stories from Funding / Pitch / Events cards',
+  medtech_scan: 'reading the Maryland MedTech pages',
+  medtech_write: 'writing Maryland MedTech drafts',
   general_scan: 'reading the General News websites',
   general_write: 'writing General News drafts',
 }
@@ -358,6 +365,18 @@ function RunStrip({ d }: { d: DeskDay }) {
         {' '}· next check at {minute}
       </>
     )
+  } else if (d.stream === 'medtech') {
+    const scan = r.stats.medtech_scan
+    const write = r.stats.medtech_write
+    text = (
+      <>
+        Last check {ago(r.finished_at ?? r.started_at)}
+        {scan ? <> · {plural(Number(scan.new ?? 0), 'new item')} from {plural(Number(scan.orgs ?? 0), 'organization')}</> : <> · the MedTech pages were read earlier</>}
+        {write && <> · {plural(Number(write.written ?? 0), 'draft')} written</>}
+        {!!write?.waiting && <> · {String(write.waiting)} waiting</>}
+        {' '}· next check at {minute}
+      </>
+    )
   } else {
     const scan = r.stats.scan
     const write = r.stats.write
@@ -368,7 +387,7 @@ function RunStrip({ d }: { d: DeskDay }) {
         {write && <> · {plural(write.written ?? 0, 'draft')} written</>}
         {!!r.stats.cards?.written && <> · {plural(r.stats.cards.written, 'story', 'stories')} from Funding / Pitch / Events cards</>}
         {!!write?.waiting && <> · {write.waiting} waiting</>}
-        {r.status !== 'success' && <> · <Link to="/" className="text-accent hover:underline">some feeds had problems</Link></>}
+        {r.status !== 'success' && <> · <Link to="/sources/potomac24" className="text-accent hover:underline">some feeds had problems</Link></>}
         {' '}· next check at {minute}
       </>
     )

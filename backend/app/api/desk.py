@@ -78,7 +78,7 @@ def _item(d: DeskItem, a: GeneratedArticle | None) -> dict:
     }
 
 
-Stream = Literal["p24", "general"]
+Stream = Literal["p24", "general", "medtech"]
 
 
 @router.get("")
@@ -86,7 +86,7 @@ def desk(day: date | None = None, stream: Stream = "p24", db: Session = Depends(
     """One day's items (Eastern time; today by default), with the last two weeks' counts for the day picker.
     stream: p24 (Potomac24 Daily Desk) or general (General Daily Desk: regional news websites)."""
     s = get_settings()
-    general = stream == "general"
+    general, medtech = stream == "general", stream == "medtech"
     auto_on = daily_desk.auto_news_enabled(db)
     today = daily_desk.eastern_day(daily_desk._now())
     day = day or today
@@ -119,19 +119,19 @@ def desk(day: date | None = None, stream: Stream = "p24", db: Session = Depends(
         "last_run": None if last is None else {
             "id": last.id, "status": last.status, "current_step": last.current_step,
             "started_at": _iso(last.started_at), "finished_at": _iso(last.finished_at),
-            "stats": {k: last.stats.get(k) for k in ("scan", "write", "cards", "general_scan", "general_write")
+            "stats": {k: last.stats.get(k) for k in ("scan", "write", "cards", "general_scan", "general_write", "medtech_scan", "medtech_write")
                       if (last.stats or {}).get(k)},
         },
         "stream": stream,
         "auto": {
-            "max_per_run": s.general_max_drafts_per_run if general else s.desk_max_drafts_per_run,
-            "lookback_hours": s.general_lookback_hours if general else s.desk_lookback_hours,
+            "max_per_run": s.general_max_drafts_per_run if general else s.medtech_max_drafts_per_run if medtech else s.desk_max_drafts_per_run,
+            "lookback_hours": s.general_lookback_hours if general else s.medtech_lookback_hours if medtech else s.desk_lookback_hours,
             "cron_minute": s.pipeline_cron_minute,
             "ai_images": image_edit.available(),
-            "orgs": len(general_news.outlets()) if general else len(daily_desk.main_list(db)),
+            "orgs": len(general_news.outlets()) if general else len(daily_desk.org_choices(db, stream)) if medtech else len(daily_desk.main_list(db)),
             "enabled": s.general_news_enabled if general else True,
             # False: news is read and written only when an editor presses Refresh news / Get news
-            "hourly": auto_on and ((s.general_news_enabled and s.general_auto) if general else True),
+            "hourly": auto_on and ((s.general_news_enabled and s.general_auto) if general else s.medtech_auto if medtech else True),
             "auto_news": auto_on,
         },
         # General News: the outlets read, by state (DC / MD / VA / PA)
@@ -228,6 +228,12 @@ def org_choices(stream: Stream = "p24", db: Session = Depends(get_db)):
     return {"stream": stream, "orgs": daily_desk.org_choices(db, stream)}
 
 
+@router.get("/orgs/drafts")
+def org_drafts(stream: Stream = "p24", db: Session = Depends(get_db)):
+    """The organization cards on the review page: each one's drafts waiting in review, whatever day they were written."""
+    return daily_desk.org_drafts(db, stream)
+
+
 def _chosen(db: Session, stream: str, org_ids: list[str] | None) -> tuple[set[str] | None, list[str]]:
     try:
         return daily_desk.chosen_orgs(db, stream, org_ids)
@@ -240,7 +246,7 @@ class RefreshIn(BaseModel):
     date_to: date
     # new: only news without a draft yet; full: also rewrite the days' drafts still waiting for review
     mode: Literal["new", "full"] = "new"
-    stream: Literal["p24", "general"] = "p24"  # general: the General News websites
+    stream: Stream = "p24"  # general: the General News websites; medtech: the Maryland MedTech list
     # Only these organizations (ids from GET /api/desk/orgs). Empty or missing: all of them.
     org_ids: list[str] | None = None
     # Potomac24, "Just new ones": also read the organizations' LinkedIn and Facebook posts in the same press (new
@@ -257,12 +263,12 @@ def _refresh_thread(date_from: date, date_to: date, mode: str, base_url: str, st
 
 
 def _social_days(db: Session, date_from: date, date_to: date, org_ids: set[str] | None = None,
-                 org_names: list[str] | None = None) -> tuple[date | None, str | None]:
+                 org_names: list[str] | None = None, stream: str = "p24") -> tuple[date | None, str | None]:
     """Full refresh of Potomac24: the first day whose LinkedIn/Facebook posts are deleted and read again (at most
     the last MAX_SOCIAL_DAYS of the range, Apify cost), or None and why they are kept."""
     first = max(date_from, date_to - timedelta(days=social_posts.MAX_SOCIAL_DAYS - 1))
     try:
-        social_posts.begin(db, social_posts.PLATFORMS, first, date_to, org_ids, org_names)
+        social_posts.begin(db, social_posts.PLATFORMS, first, date_to, org_ids, org_names, stream)
     except social_posts.SocialError as e:  # not set up, no pages, or already running (SocialBusy)
         return None, str(e)
     return first, None
@@ -285,16 +291,16 @@ def start_refresh(body: RefreshIn, request: Request, db: Session = Depends(get_d
     except daily_desk.RefreshBusy as e:
         raise HTTPException(409, str(e)) from e
     social_from = None
-    if body.mode == "new" and body.social and body.stream == "p24":
+    if body.mode == "new" and body.social and body.stream != "general":
         # The website and web news first, then the posts of the same organizations, in one press.
-        social_from, why = _social_days(db, date_from, date_to, org_ids, org_names)
+        social_from, why = _social_days(db, date_from, date_to, org_ids, org_names, body.stream)
         state = daily_desk._set_refresh(db, {**state, "stats": {"social_kept": why} if why else {"social_from": social_from.isoformat()}},
                                         body.stream)
     if body.mode == "full":
         # Cleared now, so the page empties at once; the websites (and posts) are read again in the background.
         stats: dict = {}
-        if body.stream == "p24":
-            social_from, why = _social_days(db, date_from, date_to, org_ids, org_names)
+        if body.stream != "general":
+            social_from, why = _social_days(db, date_from, date_to, org_ids, org_names, body.stream)
             if why:
                 stats["social_kept"] = why
             else:
@@ -306,7 +312,7 @@ def start_refresh(body: RefreshIn, request: Request, db: Session = Depends(get_d
             daily_desk._set_refresh(db, {**state, "status": "failed", "step": None, "finished_at": daily_desk._now().isoformat(),
                                          "error": daily_desk.friendly_error(e)}, body.stream)
             if social_from:
-                social_posts._set(db, {**(social_posts.state(db) or {}), "status": "failed", "step": None,
+                social_posts._set(db, {**(social_posts.state(db, body.stream) or {"stream": body.stream}), "status": "failed", "step": None,
                                        "finished_at": daily_desk._now().isoformat(), "error": "The full refresh couldn't clear the days."})
             raise HTTPException(500, f"Couldn't clear those days: {daily_desk.friendly_error(e)}") from e
         state = daily_desk._set_refresh(db, {**state, "stats": stats}, body.stream)
@@ -324,24 +330,25 @@ def refresh_status(stream: Stream = "p24", db: Session = Depends(get_db)):
     return daily_desk.refresh_state(db, stream)
 
 
-def _social_thread(base_url: str) -> None:
+def _social_thread(base_url: str, stream: str = "p24") -> None:
     from app.db import SessionLocal
 
     with SessionLocal() as db:
-        social_posts.run(db, base_url)
+        social_posts.run(db, base_url, stream)
 
 
 @router.get("/social")
-def social_status(db: Session = Depends(get_db)):
+def social_status(stream: Stream = "p24", db: Session = Depends(get_db)):
     """Whether "Get social posts" can run, how many pages it reads, and the last run (null if none)."""
     return {
         "configured": social_posts.configured(),
-        "pages": {p: len(v) for p, v in social_posts.pages(db).items()},
-        "last": social_posts.state(db),
+        "pages": {p: len(v) for p, v in social_posts.pages(db, stream=stream).items()},
+        "last": social_posts.state(db, stream),
     }
 
 
 class SocialIn(BaseModel):
+    stream: Literal["p24", "medtech"] = "p24"
     platforms: list[Literal["linkedin", "facebook"]] = ["linkedin", "facebook"]
     date_from: date | None = None  # Eastern days to read; today when not given
     date_to: date | None = None
@@ -354,12 +361,12 @@ def start_social(request: Request, body: SocialIn | None = None, db: Session = D
     for the new ones. Runs in the background: GET /api/desk/social shows its progress; the drafts show under Being
     written."""
     body = body or SocialIn()
-    org_ids, org_names = _chosen(db, "p24", body.org_ids)
+    org_ids, org_names = _chosen(db, body.stream, body.org_ids)
     try:
-        state = social_posts.begin(db, body.platforms, body.date_from, body.date_to, org_ids, org_names)
+        state = social_posts.begin(db, body.platforms, body.date_from, body.date_to, org_ids, org_names, body.stream)
     except social_posts.SocialBusy as e:
         raise HTTPException(409, str(e)) from e
     except social_posts.SocialError as e:
         raise HTTPException(422, str(e)) from e
-    threading.Thread(target=_social_thread, args=(_public_base(request),), daemon=True).start()
+    threading.Thread(target=_social_thread, args=(_public_base(request), body.stream), daemon=True).start()
     return state

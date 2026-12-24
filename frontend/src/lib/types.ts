@@ -113,7 +113,7 @@ export interface KeyDate {
 }
 
 /** Which review page a draft belongs to. */
-export type NewsStream = 'p24' | 'general'
+export type NewsStream = 'p24' | 'medtech' | 'general'
 /** General News states. */
 export type Region = 'DC' | 'MD' | 'VA' | 'PA'
 
@@ -535,20 +535,35 @@ export interface Run {
   errors: { step?: string; error: string; source?: string; url?: string; cluster?: number }[] | null
 }
 
+/** One news list on the dashboard. today: written in the last 24 hours. */
+export interface DashboardNews {
+  draft: number
+  approved: number
+  published: number
+  today: number
+  latest: { id: number; headline: string; created_at: string; image_url: string | null; org_name: string | null }[]
+}
+
+/** A section of the Maryland MedTech list. draft_org_ids: the people and organizations its drafts come from. */
+export interface MedtechSection {
+  key: string
+  title: string
+  note: string | null
+  people: number
+  orgs: number
+  drafts: number
+  draft_org_ids: string[]
+}
+
 export interface Dashboard {
-  articles: { draft: number; approved: number; published: number; rejected: number; today: number }
-  raw_today: number
-  sources: { active: number; total: number; health: Partial<Record<Health, number>> }
-  stories: { open: number; multi_source_today: number }
-  avg_originality: number | null
-  series: { at?: string; hour: string; fetched: number; generated: number }[]
-  categories: { name: string; count: number }[]
-  runs: Run[]
-  latest_drafts: { id: number; headline: string; created_at: string; image_url: string | null }[]
-  next_run_at: string
   /** false: nothing is read or written by itself (Settings > Automatic news). */
   auto_news: boolean
-  providers: Record<string, boolean>
+  ai_ready: boolean
+  checking: boolean
+  last_check_at: string | null
+  next_run_at: string
+  p24: DashboardNews
+  medtech: DashboardNews & { people: number; orgs: number; links: number; to_check: number; sections: MedtechSection[] }
 }
 
 export interface Prompt {
@@ -1116,7 +1131,7 @@ export interface SocialRun {
   finished_at: string | null
   error: string | null
   errors: string[]
-  stats: { posts?: number; new?: number; merged?: number; seen?: number; short?: number; writing?: number; left?: number }
+  stats: { posts?: number; new?: number; merged?: number; seen?: number; short?: number; writing?: number; left?: number; not_news?: number }
   usage: ApifySummary | null
   /** Only these organizations' pages were read (null or missing: all of them). */
   org_ids?: string[] | null
@@ -1139,6 +1154,15 @@ export interface NewsOrg {
   feeds: number
   linkedin: boolean
   facebook: boolean
+}
+
+/** The organization cards on the review page: drafts waiting in review, whatever day they were written. */
+export interface OrgDrafts {
+  stream: NewsStream
+  orgs: { id: string; name: string; region: Region | null; logo: string | null; drafts: number; latest_at: string | null }[]
+  total: number
+  /** Drafts from none of the organizations on the list (recordings, transcripts, funding cards…). */
+  other: number
 }
 
 /** One token in APIFY_TOKEN, as Apify reports it (the token itself is never sent). */
@@ -1185,6 +1209,8 @@ export interface DeskDay {
       scan?: Record<string, number>
       write?: Record<string, number>
       cards?: Record<string, number>
+      medtech_scan?: Record<string, number>
+      medtech_write?: Record<string, number>
       general_scan?: Record<string, number>
       general_write?: Record<string, number | boolean>
     }

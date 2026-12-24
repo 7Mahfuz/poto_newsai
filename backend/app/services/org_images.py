@@ -111,6 +111,12 @@ def _cache(db: Session) -> dict:
     return dict(row.value) if row is not None and isinstance(row.value, dict) else {}
 
 
+def logos(db: Session) -> dict[str, str]:
+    """{organization id: logo address} for the logos already known. Reads no website."""
+    known = {k: (v or {}).get("logo") or (v or {}).get("site_logo") for k, v in _cache(db).items()}
+    return {k: v for k, v in known.items() if v}
+
+
 def _save(db: Session, cache: dict) -> None:
     row = db.get(AppSetting, CACHE_KEY)
     if row is None:

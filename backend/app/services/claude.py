@@ -16,6 +16,8 @@ import io
 import logging
 import re
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -45,7 +47,7 @@ NO_FALLBACK = {"claude-haiku-5-5"}  # Haiku 5.5 refusals have no server-side fal
 # What editors can switch on or off in Settings > Claude: label, what it does, on until switched off?, group.
 # "tools": Claude-only buttons (charged only when an editor clicks). "ai": jobs the free AI does today; switched on,
 # they try Claude first and fall back to the free AI when Claude fails, is off or the monthly limit is used up.
-# The ai jobs start off: some run by themselves for every draft (the Daily Desk), so they cost money unasked.
+# The ai jobs start off. Whatever is switched on, automatic news never uses Claude (free_ai_only below).
 SWITCHES: dict[str, dict] = {
     "research": {"label": "Web research", "group": "tools", "default": True,
                  "hint": "Review: Research the web. Claude searches the story and reads up to 4 pages (about $0.25-0.50 with Opus)."},
@@ -71,7 +73,7 @@ SWITCHES: dict[str, dict] = {
     "listings": {"label": "Funding, pitch and event pages", "group": "ai", "default": False,
                  "hint": "Reads funding, pitch competition and event pages, and screens listed events. Runs in scans: about 1 cent a page."},
     "desk": {"label": "Filing and same-story checks", "group": "ai", "default": False,
-             "hint": "Files Daily Desk drafts under categories, picture searches, and the same-story check of social posts. Runs for every draft."},
+             "hint": "Files Daily Desk drafts under categories, picture searches, and the same-story check of social posts, for news you fetch yourself."},
     "workspace": {"label": "Workspace assistant", "group": "ai", "default": False,
                   "hint": "Workspace chat, speakers and quotes, and reading pictures and scanned PDFs you attach. Long material costs more."},
     "ecosystem": {"label": "Ecosystem Map", "group": "ai", "default": False,
@@ -86,7 +88,7 @@ TASK_SWITCH: dict[str, str] = {
     "writer": "write", "rewrite": "write", "facts": "facts", "factcheck": "factcheck",
     "headlines": "edit", "polish": "edit", "transcript_polish": "transcripts", "transcript_revise": "transcripts",
     "social_pack": "social", "opportunity_extract": "listings", "event_extract": "listings", "event_filter": "listings",
-    "desk_tags": "desk", "image_keywords": "desk", "same_story": "desk", "workspace_chat": "workspace",
+    "desk_tags": "desk", "image_keywords": "desk", "same_story": "desk", "news_check": "desk", "workspace_chat": "workspace",
     "workspace_extract": "workspace", "graph_extract": "ecosystem", "ecosystem_ask": "ecosystem",
     "live_moments": "live", "cover_design": "magazine",
 }
@@ -109,6 +111,20 @@ class ClaudeUnavailable(ClaudeError):
 
 
 # --- settings, spend and limit ------------------------------------------------------------------------------------
+
+
+_free_only: ContextVar[bool] = ContextVar("claude_free_only", default=False)
+
+
+@contextmanager
+def free_ai_only():
+    """No paid Claude call inside this block, whatever is switched on. For automatic news (owner, 2026-12-24): Claude
+    is only for news an editor fetches and drafts an editor asks for. Holds for this thread, not for ones it starts."""
+    token = _free_only.set(True)
+    try:
+        yield
+    finally:
+        _free_only.reset(token)
 
 
 def configured() -> bool:
@@ -236,6 +252,8 @@ def spent(db: Session, since: datetime) -> float:
 
 def feature_reason(db: Session, feature: str) -> str | None:
     """Why this Claude feature can't be used right now (switched off in Settings, or Claude itself can't be used)."""
+    if _free_only.get():
+        return "Automatic news uses the free AI only."
     if feature in SWITCHES and not switches(db)[feature]:
         return f"{SWITCHES[feature]['label']} with Claude is switched off in Settings > Claude."
     return blocked_reason(db)
@@ -801,7 +819,7 @@ def _session() -> Session:
 def task_wants_claude(task: str) -> bool:
     """Should this router job try Claude first? (set up, and its switch on; read at most every CACHE_SECONDS)"""
     switch = TASK_SWITCH.get(task)
-    if switch is None or not configured():
+    if switch is None or _free_only.get() or not configured():
         return False
     hit = _cache.get("switches")
     if hit is None or time.monotonic() - hit[0] > CACHE_SECONDS:

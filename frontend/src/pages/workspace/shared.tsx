@@ -30,6 +30,7 @@ export function Modal({
     <dialog
       ref={ref}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return // Esc in a window opened from this one closes only that one
         e.preventDefault()
         onClose()
       }}

@@ -124,7 +124,7 @@ def test_full_refresh_endpoint_clears_before_answering(api, db, monkeypatch, api
 
     monkeypatch.setattr("app.api.desk.threading.Thread", lambda **kw: type("T", (), {"start": lambda self: None})())
     monkeypatch.setattr(social_posts, "configured", lambda: apify)
-    monkeypatch.setattr(social_posts, "pages", lambda db, org_ids=None: {"linkedin": [{"url": "https://www.linkedin.com/company/tedco"}], "facebook": []})
+    monkeypatch.setattr(social_posts, "pages", lambda db, org_ids=None, stream="p24": {"linkedin": [{"url": "https://www.linkedin.com/company/tedco"}], "facebook": []})
     _item(db, "https://a.test/site-3", status="drafted", article=_article(db))
     p = _post(db, "https://www.linkedin.com/posts/tedco-4")
     day = TODAY.isoformat()
@@ -147,7 +147,7 @@ def test_full_refresh_reads_the_posts_again_after_the_websites(db, quiet, monkey
 
     order = []
     monkeypatch.setattr(daily_desk, "step_scan", lambda db, errors, *a, **k: order.append("websites") or {"found": 1, "new": 1})
-    monkeypatch.setattr(social_posts, "run", lambda db, base_url=None: order.append("posts") or {"status": "done", "stats": {"posts": 4}})
+    monkeypatch.setattr(social_posts, "run", lambda db, base_url=None, stream="p24": order.append("posts") or {"status": "done", "stats": {"posts": 4}})
     daily_desk.begin_refresh(db, TODAY, TODAY, "full")
     state = daily_desk.run_refresh(db, TODAY, TODAY, "full", reread_social=True)
     assert order == ["websites", "posts"]
@@ -160,7 +160,7 @@ def test_just_new_ones_for_one_organization_reads_its_posts_too(api, db, monkeyp
     started = []
     monkeypatch.setattr("app.api.desk.threading.Thread", lambda **kw: type("T", (), {"start": lambda self: started.append(kw["args"])})())
     monkeypatch.setattr(social_posts, "configured", lambda: True)
-    monkeypatch.setattr(social_posts, "pages", lambda db, org_ids=None: {"linkedin": [{"url": "https://www.linkedin.com/company/tedco"}],
+    monkeypatch.setattr(social_posts, "pages", lambda db, org_ids=None, stream="p24": {"linkedin": [{"url": "https://www.linkedin.com/company/tedco"}],
                                                                           "facebook": [{"url": "https://www.facebook.com/MDTEDCO"}]})
     day = TODAY.isoformat()
     r = api.post("/api/desk/refresh", json={"date_from": day, "date_to": day, "mode": "new", "social": True})

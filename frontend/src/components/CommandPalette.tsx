@@ -11,6 +11,8 @@ const PAGES = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/queue', label: 'Potomac24 News Review', icon: Newspaper },
   { to: '/desk', label: 'Potomac24 Daily Desk', icon: Sunrise },
+  { to: '/medtech-news', label: 'MedTech News Review', icon: Newspaper },
+  { to: '/medtech-news/desk', label: 'MedTech Daily Desk', icon: Sunrise },
   { to: '/general', label: 'General News Review', icon: Newspaper },
   { to: '/general/desk', label: 'General Daily Desk', icon: Sunrise },
   { to: '/stories', label: 'Stories', icon: Layers },

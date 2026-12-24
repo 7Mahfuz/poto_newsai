@@ -1052,6 +1052,47 @@ exception for background), `social_posts` notes, `api/articles.recheck_article`;
 Frontend: `lib/words.ts`, `Review.tsx` (background list, toast, hints), `types.ts`, tone labels in `NewsScan.tsx`,
 `LiveDesk.tsx`, `OpportunityStoryDialog.tsx`, `Radar.tsx`.
 
+## 57. Claude (paid) only for manual fetch and manual writing ✅ (2026-12-24, not deployed)
+
+Automatic news never uses Claude, whatever is switched on in Settings > Claude: scheduled runs are wrapped in `claude.free_ai_only()` (`pipeline.execute`). News an editor fetches (Refresh news, Get social posts, Check now) and drafts an editor asks for use Claude when its switch is on. The switches are off to start with.
+
+## 56. Dashboard: Potomac24 and Maryland MedTech only; news from the MedTech list ✅ (2026-12-24, not deployed)
+
+**Dashboard.** Two sections and nothing else. Potomac24 news: numbers, organization cards, newest drafts. Maryland MedTech: numbers, the list's sections with their drafts, newest drafts. The run steps, intake chart, source health, topics and recent runs are gone (`PipelineStepper.tsx` removed).
+
+**News from the Maryland MedTech list** is a third news stream, `medtech` (no migration needed), with **MedTech News Review** (`/medtech-news`) and **MedTech Daily Desk** (`/medtech-news/desk`).
+
+- **Websites and feeds:** the organizations' news pages and feeds. News pages without dates: the newest links are opened to read theirs.
+- **Posts:** LinkedIn and Facebook pages of the organizations and the people, with Get social posts or Refresh news. Uses Apify credit, so never by itself.
+- **Not read:** links still to check; the website of a buyer or parent (unless an editor added the link); organizations the Potomac24 list already reads.
+- **News check:** an AI leaves out greetings, team photos, look-backs, newsletters and bare journal papers. They stay on the MedTech Daily Desk with the reason and Write draft. If no AI answers, nothing is held back.
+- **Automatic:** only while Settings > Automatic news is on. Pages every 6 hours, up to 3 drafts per hourly run, after Potomac24. Settings: `MEDTECH_AUTO`, `MEDTECH_SCAN_HOURS`, `MEDTECH_MAX_DRAFTS_PER_RUN`, `MEDTECH_LOOKBACK_HOURS`.
+- LinkedIn posts are now matched to the page they were read from (some people's posts came back under another profile name).
+
+Real read on a scratch copy: 41 organizations, 191 items, 13 from the last week. 6 of those were a lab's list of journal papers (now left out by a fixed rule), 6 were newsletters and look-backs, 1 was news. 10 sites refuse the app (403).
+
+Code: `backend/app/services/medtech_news.py`, `backend/app/api/dashboard.py`, `frontend/src/pages/Dashboard.tsx`, `frontend/src/lib/streams.ts`. Tests: `backend/tests/test_medtech_news.py`.
+
+## 55. Review page: organization cards, filters in a popup; automatic news; start empty (2026-12-24) 👀
+Owner: switch on automatic reading and writing, clear all current news, move the filters and refresh buttons into a
+popup, and show every organization as a card with its number of drafts.
+- **Organization cards** on Potomac24 News Review: logo, name, drafts in review (all days) and when the newest was
+  written. Pressing a card shows exactly those drafts (all days, also an outlet on the hidden list such as Eventbrite);
+  pressing it again shows every organization.
+- **Filters & refresh** opens a popup with Refresh news, Get social posts, dates (new: All days), organizations, type,
+  topic, order and hidden outlets. The page keeps the status tabs, the search and the filters in use (× takes one off).
+  General News Review has the same popup (Filters & get news, with the states), without cards.
+- The texts follow the Automatic news switch, and the page reads new drafts every minute while it is on.
+- **Clearing the news:** `python -m scripts.clear_news` says what it would delete; `--write` backs up to
+  `Assets/private/` (not in git) and deletes; `--restore FILE --write` puts it back. Approved and published stories
+  stay unless `--published`. Pictures are never deleted. Practised on a copy of the live data, restore included.
+- **Automatic news** reads 14 of the 15 organizations every hour (CONNECTpreneur has only LinkedIn) and writes up to 6
+  drafts a run. LinkedIn and Facebook posts are still read only with Get social posts. General News stays manual.
+
+Code: `daily_desk.org_drafts`, `GET /api/desk/orgs/drafts`, `org_images.logos`, `scripts/clear_news.py`,
+`tests/test_clear_news.py`, `tests/test_auto_news.py`. Frontend: `components/OrgCards.tsx`, `pages/Queue.tsx`,
+`lib/deskSettings.ts`.
+
 ## 54. Maryland MedTech: people, organizations and all their public pages (2026-12-24) 👀
 Owner: a new menu "Maryland MedTech" with its own tables, holding everything about the people in Ecphora Capital's
 [Who's Who of Maryland MedTech](https://ecphoracapital.com/whos-who/), following the links: the people's social pages,

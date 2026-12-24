@@ -1,27 +1,30 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { ArrowDownWideNarrow, CalendarDays, DownloadCloud, Eye, EyeOff, LayoutGrid, Link2, MapPin, Newspaper, Search, ShieldAlert, ShieldCheck, Trash2, X } from 'lucide-react'
+import { ArrowDownWideNarrow, CalendarDays, DownloadCloud, Eye, EyeOff, LayoutGrid, Link2, MapPin, Newspaper, Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import { motion } from 'motion/react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DraftJobsPanel } from '../components/DraftJobs'
+import { OrgCards } from '../components/OrgCards'
 import { OrgPicker } from '../components/OrgPicker'
 import { RefreshNewsButton, RefreshStatus } from '../components/RefreshNews'
 import { SocialPostsButton, SocialStatusCard } from '../components/SocialPosts'
 import { SourceBadges } from '../components/SocialBadge'
 import { ActionLinkButton, KeyDateChip, StoryTypeBadge } from '../components/StoryType'
 import { STORY_TYPES, storyTypeMeta } from '../lib/storyTypes'
-import { RunButton } from '../components/RunButton'
 import { Tip } from '../components/Tooltip'
 import { Button, Empty, Input, OriginalityMeter, PageHeader, SafeImg, Skeleton, StatusPill } from '../components/ui'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
+import { useAutoNews } from '../lib/deskSettings'
+import { streamOf } from '../lib/streams'
 import { useOrgChoice } from '../lib/grabOrgs'
 import { toast } from 'sonner'
 import { CATEGORIES, categoryMeta } from '../lib/categories'
-import { ago, easternDate, isDateOnly } from '../lib/format'
+import { ago, easternDate, isDateOnly, plural } from '../lib/format'
 import { inkForName } from '../lib/ink'
 import type { ArticleCard, ArticleStatus, NewsStream, Region, StoryType } from '../lib/types'
+import { Modal } from './workspace/shared'
 
 /** General News states, in the order of the pills. */
 const REGIONS: { key: Region; name: string }[] = [
@@ -31,17 +34,25 @@ const REGIONS: { key: Region; name: string }[] = [
   { key: 'PA', name: 'Pennsylvania' },
 ]
 
-/** The two review pages: same queue, different news. */
-const STREAM_PAGE: Record<NewsStream, { name: string; intro: string; emptyHint: string }> = {
+/** The three review pages: same queue, different news. */
+const STREAM_PAGE: Record<NewsStream, { name: string; intro: string; auto: string; manual: string }> = {
   p24: {
     name: 'Potomac24 News Review',
     intro: 'AI-written stories from the Potomac24 list wait here until you approve them. Nothing is published automatically.',
-    emptyHint: 'News is not fetched automatically. Choose the organizations under News from and press Refresh news, or pick headlines on the Potomac24 news page.',
+    auto: 'NewsAI checks the organizations every hour and writes the new drafts by itself.',
+    manual: 'News is not fetched automatically: open Filters & refresh to read it.',
+  },
+  medtech: {
+    name: 'MedTech News Review',
+    intro: 'AI-written stories from the websites and LinkedIn and Facebook posts on the Maryland MedTech list. Nothing is published automatically.',
+    auto: 'NewsAI reads their news pages every few hours and writes the new drafts by itself; posts are read when you press Get social posts.',
+    manual: 'News is not fetched automatically: open Filters & refresh to read it.',
   },
   general: {
     name: 'General News Review',
-    intro: 'AI-written stories from regional news websites in DC, Maryland, Virginia and Pennsylvania. News is not fetched automatically: press Get news when you want it. Nothing is published automatically.',
-    emptyHint: 'Press Get news to read the regional news websites and write drafts for these days, or write one from the General Daily Desk.',
+    intro: 'AI-written stories from regional news websites in DC, Maryland, Virginia and Pennsylvania. Nothing is published automatically.',
+    auto: '',
+    manual: 'News is not fetched automatically: open Filters & get news when you want it.',
   },
 }
 
@@ -121,9 +132,12 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
   if (from > to) [from, to] = [to, from]
   const onlyToday = from === today && to === today
   const isDefault = from === yesterday && to === today
-  const loaded = isDefault || onlyToday || params.get('load') === '1'
+  // Every day: what the organization cards count and open. Getting news still uses from/to (yesterday and today).
+  const allDays = params.get('days') === 'all'
+  const loaded = allDays || isDefault || onlyToday || params.get('load') === '1'
   const one = (d: string) => (d === today ? 'today' : d === yesterday ? 'yesterday' : dayText(d))
-  const rangeText = isDefault ? 'yesterday and today' : from === to ? one(from) : `${one(from)} – ${one(to)}`
+  const grabText = isDefault ? 'yesterday and today' : from === to ? one(from) : `${one(from)} – ${one(to)}`
+  const rangeText = allDays ? 'all days' : grabText
   // The URL is the source of truth for the search (shareable, survives back/forward); the input is
   // debounced into it. A new search starts again from page 1.
   const q = params.get('q') ?? ''
@@ -156,6 +170,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
     if (r) p.region = r
     if ((next.sort ?? sort) === 'written') p.sort = 'written'
     if (q) p.q = q
+    if (allDays) p.days = 'all'
     if (from !== yesterday) p.from = from
     if (to !== today) p.to = to
     if (!isDefault && !onlyToday && loaded) p.load = '1'
@@ -174,6 +189,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
         else p.delete('to')
         if (load) p.set('load', '1')
         else p.delete('load')
+        p.delete('days')
         p.delete('page')
         return p
       },
@@ -185,16 +201,22 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
   // "News from": only the drafts of the chosen organizations (the same choice Refresh news reads).
   const orgs = useOrgChoice(stream)
   const orgKey = orgs.ids.join(',')
+  // An organization chosen on purpose shows all its drafts, also one on the hidden list (Eventbrite).
+  const hide = orgs.all ? hidden.hide : []
+  const auto = useAutoNews(stream)
+  const [panel, setPanel] = useState(false)
+  const panelName = general ? 'Filters & get news' : 'Filters & refresh'
   const list = useQuery({
-    queryKey: ['articles', stream, status, category, storyType, region, sort, q, page, from, to, hidden.hide, orgs.ids],
+    queryKey: ['articles', stream, status, category, storyType, region, sort, q, page, allDays || from, allDays || to, hide, orgs.ids],
     queryFn: () =>
       api.articles({
         stream, status: status || undefined, category: category || undefined, story_type: storyType || undefined, region: region || undefined,
-        sort, q, page, size: 24, date_from: from, date_to: to, hide: hidden.hide, org: orgs.ids,
+        sort, q, page, size: 24, date_from: allDays ? undefined : from, date_to: allDays ? undefined : to, hide, org: orgs.ids,
       }),
     placeholderData: keepPreviousData,
     // Wait for the organization list, so the page doesn't show every organization first and then jump.
     enabled: loaded && !orgs.loading,
+    refetchInterval: auto ? 60_000 : false, // the hourly check's drafts appear without a reload
   })
   // Another choice under News from changes which drafts are on each page: start again from page 1.
   const firstOrgKey = useRef(orgKey)
@@ -205,6 +227,30 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
   }, [orgKey])
   // Refresh news / Get social posts for other days: show those days now, so the new drafts appear as they're written.
   const showDays = () => !loaded && setDays(from, to, true)
+  const started = () => {
+    showDays()
+    setPanel(false) // its progress shows on the page
+  }
+  const showAllDays = () =>
+    setParams((prev) => {
+      const p = new URLSearchParams(prev)
+      for (const k of ['from', 'to', 'load', 'page']) p.delete(k)
+      p.set('days', 'all')
+      return p
+    })
+  // A card's number counts every draft in review, so pressing it shows exactly those.
+  const pickOrg = (id: string | null) => {
+    orgs.set(id ? [id] : [])
+    setSearch('')
+    setParams({ status: 'draft', days: 'all', ...(sort === 'written' ? { sort } : {}) })
+  }
+  const filterCount = [!isDefault || allDays, !orgs.all, region, storyType, category, sort === 'written'].filter(Boolean).length
+  const filtered = filterCount > 0
+  const clearFilters = () => {
+    orgs.set([])
+    setSearch('')
+    setParams({ status })
+  }
   const counts = loaded ? list.data?.counts ?? {} : {}
   const catCounts = loaded ? list.data?.category_counts ?? {} : {}
   const typeCounts = loaded ? list.data?.type_counts ?? {} : {}
@@ -216,7 +262,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
   const inStatus = Object.values(catCounts).reduce((a, b) => a + b, 0)
   const pages = list.data ? Math.ceil(list.data.total / list.data.size) : 1
   const hiddenCounts = loaded ? list.data?.hidden_counts ?? {} : {}
-  const hiddenTotal = hidden.hide.reduce((a, n) => a + (hiddenCounts[n] ?? 0), 0)
+  const hiddenTotal = hide.reduce((a, n) => a + (hiddenCounts[n] ?? 0), 0)
   // Showing or hiding an outlet changes which drafts are on each page: start again from page 1.
   const changeHidden = (fn: () => void) => {
     fn()
@@ -229,18 +275,25 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
         eyebrow={page_.name}
         title={titleBits.length || region ? `${[region && REGIONS.find((r) => r.key === region)?.name, ...titleBits].filter(Boolean).join(' · ')} drafts` : 'Drafts'}
         actions={
-          <div className="flex flex-wrap gap-2">
-            {!general && <SocialPostsButton from={from} to={to} onStarted={showDays} />}
-            <RefreshNewsButton from={from} to={to} rangeText={rangeText} stream={stream} onStarted={showDays} />
-          </div>
+          <Button
+            variant="primary"
+            icon={<SlidersHorizontal className="size-4" />}
+            tip={{ title: panelName, description: `Dates, ${general ? 'websites, states' : 'organizations'}, types, topics and order, and the button${general ? '' : 's'} to get news now.` }}
+            onClick={() => setPanel(true)}
+          >
+            {panelName}
+            {filterCount > 0 && <span className="rounded-full bg-on-accent/20 px-1.5 font-mono text-[0.6875rem]" aria-label={`${filterCount} on`}>{filterCount}</span>}
+          </Button>
         }
       >
-        {page_.intro}
+        {page_.intro} {auto ? page_.auto : page_.manual}
       </PageHeader>
 
       <RefreshStatus stream={stream} />
-      {!general && <SocialStatusCard />}
+      {!general && <SocialStatusCard stream={stream} />}
       <DraftJobsPanel />
+
+      {!general && <OrgCards stream={stream} chosen={orgs.ids} all={orgs.all} onPick={pickOrg} />}
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-line-soft bg-panel p-1">
@@ -287,73 +340,123 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-start justify-between gap-x-4">
-        <DayRange today={today} yesterday={yesterday} from={from} to={to} onChange={setDays} />
-        <SortToggle sort={sort} onChange={(next) => go({ sort: next })} />
+      <div className="mb-5 flex flex-wrap items-center gap-2 text-[0.8125rem]" role="group" aria-label="What is shown">
+        <span className="text-muted">Showing</span>
+        <ActiveFilter label={rangeText.charAt(0).toUpperCase() + rangeText.slice(1)} onOpen={() => setPanel(true)} onRemove={isDefault && !allDays ? undefined : () => setDays(yesterday, today)} />
+        {!orgs.all && <ActiveFilter label={orgs.label} onOpen={() => setPanel(true)} onRemove={() => orgs.set([])} />}
+        {region && <ActiveFilter label={REGIONS.find((r) => r.key === region)?.name ?? region} onOpen={() => setPanel(true)} onRemove={() => go({ region: '' })} />}
+        {storyType && <ActiveFilter label={storyTypeMeta(storyType).plural} onOpen={() => setPanel(true)} onRemove={() => go({ type: '' })} />}
+        {category && <ActiveFilter label={category} onOpen={() => setPanel(true)} onRemove={() => go({ category: '' })} />}
+        {sort === 'written' && <ActiveFilter label="Newest written first" onOpen={() => setPanel(true)} onRemove={() => go({ sort: 'source' })} />}
+        {hiddenTotal > 0 && <ActiveFilter label={`${hiddenTotal} hidden from ${hide.join(', ')}`} onOpen={() => setPanel(true)} onRemove={() => changeHidden(hidden.showAll)} removeLabel="Show them" />}
       </div>
 
-      {/* Which organizations Refresh news / Get news (and Get social posts) read */}
-      <OrgPicker stream={stream} social={!general} filters />
-
-      {/* General News: state pills (DC / MD / VA / PA) */}
-      {general && (
-        <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Filter by state">
-          <TopicChip label="All states" icon={MapPin} count={inRegions} active={!region} onClick={() => go({ region: '' })} desc={`Show drafts from all four states (${inRegions}).`} />
-          {REGIONS.map((r) => (
-            <TopicChip
-              key={r.key}
-              label={r.name}
-              icon={MapPin}
-              count={regionCounts[r.key] ?? 0}
-              active={region === r.key}
-              onClick={() => go({ region: region === r.key ? '' : r.key })}
-              desc={regionCounts[r.key] ? `Only drafts from ${r.name} news websites (${regionCounts[r.key]}).` : `No ${r.name} drafts in this view.`}
+      <Modal open={panel} onClose={() => setPanel(false)} wide title={general ? 'Filters & get news' : 'Filters & refresh'}>
+        <div className="space-y-6 px-5 py-5">
+          <Group title="Get news now">
+            <p className="mb-3 text-sm text-muted">
+              {auto ? 'News is checked every hour by itself. To read it sooner, press a button: it reads ' : 'Reads '}
+              <b className="text-ink">{orgs.label}</b> for <b className="text-ink">{grabText}</b>. Change the dates and {general ? 'websites' : 'organizations'} below.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <RefreshNewsButton from={from} to={to} rangeText={grabText} stream={stream} onStarted={started} />
+              {!general && <SocialPostsButton stream={stream} from={from} to={to} onStarted={started} />}
+            </div>
+          </Group>
+          <Group title="Dates">
+            <DayRange today={today} yesterday={yesterday} from={from} to={to} all={allDays} onChange={setDays} onAll={showAllDays} />
+          </Group>
+          <Group title={general ? 'Websites' : 'Organizations'}>
+            <OrgPicker stream={stream} social={!general} filters compact />
+          </Group>
+          {general && (
+            <Group title="State">
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by state">
+                <TopicChip label="All states" icon={MapPin} count={inRegions} active={!region} onClick={() => go({ region: '' })} desc={`Show drafts from all four states (${inRegions}).`} />
+                {REGIONS.map((r) => (
+                  <TopicChip
+                    key={r.key}
+                    label={r.name}
+                    icon={MapPin}
+                    count={regionCounts[r.key] ?? 0}
+                    active={region === r.key}
+                    onClick={() => go({ region: region === r.key ? '' : r.key })}
+                    desc={regionCounts[r.key] ? `Only drafts from ${r.name} news websites (${regionCounts[r.key]}).` : `No ${r.name} drafts in this view.`}
+                  />
+                ))}
+              </div>
+            </Group>
+          )}
+          <Group title="Type">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by type">
+              <TypeChip label="All types" count={inTypes} active={!storyType} onClick={() => go({ type: '' })} desc={`Show news, events, funding and pitch competitions together (${inTypes}).`} />
+              {STORY_TYPES.map((t) => (
+                <TypeChip
+                  key={t.key}
+                  label={t.plural}
+                  icon={t.icon}
+                  tone={t.chip}
+                  count={typeCounts[t.key] ?? 0}
+                  active={storyType === t.key}
+                  onClick={() => go({ type: storyType === t.key ? '' : t.key })}
+                  desc={t.desc}
+                />
+              ))}
+            </div>
+          </Group>
+          <Group title="Topic">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by topic">
+              <TopicChip label="All topics" icon={LayoutGrid} count={inStatus} active={!category} onClick={() => go({ category: '' })} />
+              {CATEGORIES.map((c) => (
+                <TopicChip
+                  key={c.name}
+                  label={c.name}
+                  icon={c.icon}
+                  count={catCounts[c.name] ?? 0}
+                  active={category === c.name}
+                  onClick={() => go({ category: category === c.name ? '' : c.name })}
+                />
+              ))}
+            </div>
+          </Group>
+          <Group title="Order">
+            <SortToggle sort={sort} onChange={(next) => go({ sort: next })} />
+          </Group>
+          <Group title="Hidden outlets">
+            {!orgs.all && <p className="mb-2 text-xs text-muted">Not used while you're looking at chosen {general ? 'websites' : 'organizations'}: all their drafts show.</p>}
+            <HiddenOutlets
+              list={hidden.list}
+              counts={hiddenCounts}
+              outlets={loaded ? list.data?.source_counts ?? {} : {}}
+              loaded={loaded}
+              onToggle={(n) => changeHidden(() => hidden.toggle(n))}
+              onAdd={(n) => changeHidden(() => hidden.add(n))}
+              onRemove={(n) => changeHidden(() => hidden.remove(n))}
             />
-          ))}
+          </Group>
         </div>
-      )}
-
-      {/* Type filter (the badges): News / Events / Funding / Pitch competitions */}
-      <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Filter by type">
-        <TypeChip label="All types" count={inTypes} active={!storyType} onClick={() => go({ type: '' })} desc={`Show news, events, funding and pitch competitions together (${inTypes}).`} />
-        {STORY_TYPES.map((t) => (
-          <TypeChip
-            key={t.key}
-            label={t.plural}
-            icon={t.icon}
-            tone={t.chip}
-            count={typeCounts[t.key] ?? 0}
-            active={storyType === t.key}
-            onClick={() => go({ type: storyType === t.key ? '' : t.key })}
-            desc={t.desc}
-          />
-        ))}
-      </div>
-
-      {/* Topic filter: counts follow the selected status tab and search */}
-      <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Filter by topic">
-        <TopicChip label="All topics" icon={LayoutGrid} count={inStatus} active={!category} onClick={() => go({ category: '' })} />
-        {CATEGORIES.map((c) => (
-          <TopicChip
-            key={c.name}
-            label={c.name}
-            icon={c.icon}
-            count={catCounts[c.name] ?? 0}
-            active={category === c.name}
-            onClick={() => go({ category: category === c.name ? '' : c.name })}
-          />
-        ))}
-      </div>
-
-      <HiddenOutlets
-        list={hidden.list}
-        counts={hiddenCounts}
-        outlets={loaded ? list.data?.source_counts ?? {} : {}}
-        loaded={loaded}
-        onToggle={(n) => changeHidden(() => hidden.toggle(n))}
-        onAdd={(n) => changeHidden(() => hidden.add(n))}
-        onRemove={(n) => changeHidden(() => hidden.remove(n))}
-      />
+        <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t border-line-soft bg-panel px-5 py-3">
+          <Button
+            variant="ghost"
+            disabled={!filtered}
+            disabledReason="No filters are set."
+            tip={{ title: 'Clear filters', description: `Back to yesterday's and today's drafts from every ${general ? 'website' : 'organization'}.` }}
+            onClick={clearFilters}
+          >
+            Clear filters
+          </Button>
+          <Button
+            variant="primary"
+            tip={{ title: 'Show the drafts', description: loaded ? 'Close this window. Your filters are already on.' : `Load the drafts from ${rangeText} and close this window.` }}
+            onClick={() => {
+              showDays()
+              setPanel(false)
+            }}
+          >
+            {loaded && list.data ? `Show ${plural(list.data.total, 'draft')}` : 'Show drafts'}
+          </Button>
+        </div>
+      </Modal>
 
       {!loaded ? (
         <Empty
@@ -384,45 +487,46 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
       ) : list.data && list.data.items.length === 0 ? (
         <Empty
           icon={<Newspaper className="size-6" />}
-          title={q ? 'No drafts match that search' : !orgs.all && !storyType && !category && !region ? `No drafts from ${orgs.label} from ${rangeText}` : storyType ? `No ${storyTypeMeta(storyType).plural.toLowerCase()} drafts here` : category ? `No ${category} drafts here` : region ? `No ${REGIONS.find((r) => r.key === region)?.name} drafts here` : status === 'draft' ? `No drafts waiting from ${rangeText}` : `Nothing here from ${rangeText}`}
+          title={q ? 'No drafts match that search' : !orgs.all && !storyType && !category && !region ? `No drafts from ${orgs.label}${allDays ? '' : ` from ${rangeText}`}` : storyType ? `No ${storyTypeMeta(storyType).plural.toLowerCase()} drafts here` : category ? `No ${category} drafts here` : region ? `No ${REGIONS.find((r) => r.key === region)?.name} drafts here` : status === 'draft' ? allDays ? 'No drafts waiting' : `No drafts waiting from ${rangeText}` : allDays ? 'Nothing here' : `Nothing here from ${rangeText}`}
           action={
-            !orgs.all && !storyType && !category && !region && !q && hiddenTotal === 0 ? (
-              <div className="flex flex-wrap justify-center gap-2">
-                <RefreshNewsButton from={from} to={to} rangeText={rangeText} stream={stream} />
-                <Button variant="ghost" tip={{ title: `Show all ${general ? 'websites' : 'organizations'}`, description: 'Clear the News from choice: show drafts from every one.' }} onClick={() => orgs.set([])}>
-                  Show all {general ? 'websites' : 'organizations'}
-                </Button>
-              </div>
-            ) : hiddenTotal > 0 && !storyType && !category && !q ? (
-              <Button tip={{ title: 'Show hidden outlets', description: `Show the ${hiddenTotal} draft${hiddenTotal === 1 ? '' : 's'} from ${hidden.hide.join(', ')}.` }} onClick={() => changeHidden(hidden.showAll)}>
+            hiddenTotal > 0 && !storyType && !category && !q ? (
+              <Button tip={{ title: 'Show hidden outlets', description: `Show the ${plural(hiddenTotal, 'draft')} from ${hide.join(', ')}.` }} onClick={() => changeHidden(hidden.showAll)}>
                 Show {hiddenTotal} hidden
               </Button>
-            ) : storyType ? (
-              <Button tip={{ title: 'Show all types', description: 'Clear the type filter.' }} onClick={() => go({ type: '' })}>
-                Show all types
-              </Button>
-            ) : category ? (
-              <Button tip={{ title: 'Show all topics', description: 'Clear the active topic filter.' }} onClick={() => go({ category: '' })}>
-                Show all topics
-              </Button>
-            ) : region ? (
-              <Button tip={{ title: 'Show all states', description: 'Clear the state filter.' }} onClick={() => go({ region: '' })}>
-                Show all states
-              </Button>
-            ) : status === 'draft' && !q && !general ? (
-              <RunButton />
-            ) : undefined
+            ) : (
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button
+                  variant="primary"
+                  icon={<SlidersHorizontal className="size-4" />}
+                  tip={{ title: panelName, description: general ? 'Change the filters, or get news now.' : 'Change the filters, or refresh the news now.' }}
+                  onClick={() => setPanel(true)}
+                >
+                  {panelName}
+                </Button>
+                {(filtered || q) && (
+                  <Button
+                    variant="ghost"
+                    tip={{ title: 'Clear filters', description: `Back to yesterday's and today's drafts from every ${general ? 'website' : 'organization'}.` }}
+                    onClick={clearFilters}
+                  >
+                    Clear filters
+                  </Button>
+                )}
+              </div>
+            )
           }
         >
-          {!orgs.all && !storyType && !category && !region && !q && hiddenTotal === 0
-            ? `Only ${orgs.label} ${orgs.chosen.length === 1 ? 'is' : 'are'} chosen under News from. Press ${general ? 'Get news' : 'Refresh news'} to read ${orgs.chosen.length === 1 ? 'it' : 'them'} for these days. The new drafts show here once they're written.`
-            : hiddenTotal > 0 && !storyType && !category && !q
-            ? `${hiddenTotal} draft${hiddenTotal === 1 ? ' is' : 's are'} hidden because ${hiddenTotal === 1 ? 'it comes' : 'they come'} from ${hidden.hide.join(', ')}.`
-            : category || storyType || region
-            ? `Try another ${general ? 'state, ' : ''}type, topic or status tab.`
-            : status === 'draft' && !q
-              ? `Earlier drafts: pick other dates above. ${page_.emptyHint}`
-              : 'Try another tab, search term or dates.'}
+          {hiddenTotal > 0 && !storyType && !category && !q
+            ? `${hiddenTotal} draft${hiddenTotal === 1 ? ' is' : 's are'} hidden because ${hiddenTotal === 1 ? 'it comes' : 'they come'} from ${hide.join(', ')}.`
+            : q
+              ? 'Try another tab, search term or dates.'
+              : storyType || category || region
+                ? `Try another ${general ? 'state, ' : ''}type, topic or status tab.`
+                : status !== 'draft'
+                  ? 'Try another tab or other dates.'
+                  : auto
+                    ? `News is checked every hour and new drafts show here by themselves. To read it now, press ${panelName}.`
+                    : `Press ${panelName} to ${general ? 'get news' : 'refresh the news'}. New drafts show here once they're written.`}
         </Empty>
       ) : (
         <>
@@ -479,8 +583,7 @@ function HiddenOutlets({
   const covered = (n: string) => list.some((x) => n.toLowerCase().includes(x.name.toLowerCase()))
   const options = Object.entries(outlets).filter(([n]) => !covered(n)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   return (
-    <div className="mb-6 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Hidden outlets">
-      <span className="flex items-center gap-1.5 text-muted"><EyeOff className="size-4" /> Hidden outlets</span>
+    <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Hidden outlets">
       {list.map((x) => {
         const n = counts[x.name]
         return (
@@ -547,30 +650,17 @@ function HiddenOutlets({
   )
 }
 
-function DayRange({ today, yesterday, from, to, onChange }: { today: string; yesterday: string; from: string; to: string; onChange: (from: string, to: string) => void }) {
+function DayRange({ today, yesterday, from, to, all, onChange, onAll }: { today: string; yesterday: string; from: string; to: string; all: boolean; onChange: (from: string, to: string) => void; onAll: () => void }) {
   const presets = [
     { label: 'Yesterday + today', from: yesterday, desc: "Show the drafts written yesterday and today (Eastern time). This is what the queue opens on, and the days Get social posts reads." },
     { label: 'Today', from: today, desc: 'Show only the drafts written today (Eastern time). Get social posts then reads only today.' },
   ]
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Dates">
+    <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Dates">
       <span className="flex items-center gap-1.5 text-muted"><CalendarDays className="size-4" /> Written</span>
+      <DayButton label="All days" desc="Show every draft, whatever day it was written." on={all} onClick={onAll} />
       {presets.map((d) => {
-        const on = from === d.from && to === today
-        return (
-          <Tip key={d.label} tip={{ title: d.label, description: d.desc }}>
-            <button
-              onClick={() => onChange(d.from, today)}
-              aria-pressed={on}
-              className={clsx(
-                'h-9 rounded-lg border px-3 transition-colors',
-                on ? 'border-accent/50 bg-accent/10 font-medium text-ink' : 'border-line bg-panel text-muted hover:text-ink',
-              )}
-            >
-              {d.label}
-            </button>
-          </Tip>
-        )
+        return <DayButton key={d.label} label={d.label} desc={d.desc} on={!all && from === d.from && to === today} onClick={() => onChange(d.from, today)} />
       })}
       <label className="flex items-center gap-1.5 text-muted">
         from
@@ -580,8 +670,52 @@ function DayRange({ today, yesterday, from, to, onChange }: { today: string; yes
         to
         <Input type="date" value={to} min={from} max={today} onChange={(e) => e.target.value && onChange(from, e.target.value)} className="h-9 w-40" aria-label="To day" />
       </label>
-      <span className="text-xs text-faint">Eastern time · Refresh news and Get social posts use these dates</span>
+      <span className="text-xs text-faint">
+        Eastern time · {all ? 'getting news reads yesterday and today' : 'getting news reads these dates too'}
+      </span>
     </div>
+  )
+}
+
+function DayButton({ label, desc, on, onClick }: { label: string; desc: string; on: boolean; onClick: () => void }) {
+  return (
+    <Tip tip={{ title: label, description: desc }}>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={on}
+        className={clsx('h-9 rounded-lg border px-3 transition-colors', on ? 'border-accent/50 bg-accent/10 font-medium text-ink' : 'border-line bg-panel text-muted hover:text-ink')}
+      >
+        {label}
+      </button>
+    </Tip>
+  )
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h3 className="mb-2 text-sm font-semibold text-ink">{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+/** One filter in use, on the page: press it to change it, × to take it off. */
+function ActiveFilter({ label, onOpen, onRemove, removeLabel = 'Remove' }: { label: string; onOpen: () => void; onRemove?: () => void; removeLabel?: string }) {
+  return (
+    <span className={clsx('flex min-w-0 max-w-full items-center rounded-full border', onRemove ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line bg-panel text-muted')}>
+      <Tip tip={{ title: 'Change this filter', description: 'Opens the filters.' }}>
+        <button type="button" onClick={onOpen} className={clsx('max-w-[18rem] truncate py-1 pl-3 hover:text-ink', onRemove ? 'pr-1' : 'pr-3')}>{label}</button>
+      </Tip>
+      {onRemove && (
+        <Tip tip={{ title: removeLabel, description: label }}>
+          <button type="button" onClick={onRemove} aria-label={`${removeLabel}: ${label}`} className="mr-1 grid size-6 place-items-center rounded-full text-faint hover:bg-panel hover:text-ink">
+            <X className="size-3.5" />
+          </button>
+        </Tip>
+      )}
+    </span>
   )
 }
 
@@ -637,7 +771,7 @@ function SortToggle({ sort, onChange }: { sort: 'source' | 'written'; onChange: 
     { key: 'written' as const, label: 'Newest written', desc: 'Drafts NewsAI wrote most recently come first.' },
   ]
   return (
-    <div className="mb-4 flex items-center gap-2 text-[0.8125rem]" role="group" aria-label="Sort drafts">
+    <div className="flex items-center gap-2 text-[0.8125rem]" role="group" aria-label="Sort drafts">
       <ArrowDownWideNarrow className="size-4 text-faint" aria-hidden />
       <div className="flex gap-1 rounded-lg border border-line-soft bg-panel p-0.5">
         {options.map((o) => (
@@ -674,7 +808,7 @@ function DeleteDraft({ a }: { a: ArticleCard }) {
       body: (
         <>
           <span className="font-medium text-ink">{a.headline}</span> will be removed for good. The news it came from stays on the
-          {a.stream === 'general' ? 'General Daily Desk' : 'Potomac24 Daily Desk'}, where you can have it written again.
+          {' '}{streamOf(a.stream).desk}, where you can have it written again.
         </>
       ),
       confirmLabel: 'Delete draft',

@@ -265,6 +265,13 @@ class Settings(BaseSettings):
     general_auto: bool = False
     general_max_drafts_per_run: int = 10
     general_lookback_hours: int = 12  # only news this recent is written automatically; the rest waits listed
+    # Maryland MedTech news (services/medtech_news.py): with automatic news on, the organizations' news pages are read
+    # every few hours (they change little) and a few drafts written per hourly run, after Potomac24's. LinkedIn and
+    # Facebook posts are read only with Get social posts (Apify credit).
+    medtech_auto: bool = True
+    medtech_scan_hours: int = 6
+    medtech_max_drafts_per_run: int = 3
+    medtech_lookback_hours: int = 168
 
     @property
     def is_production(self) -> bool:

@@ -251,6 +251,39 @@ def test_switched_on_jobs_go_to_claude_first_and_fall_back_to_the_free_ai(api, d
     assert router.complete_json("writer", "S", "U")[1] == "gemini:free-1" and fake.asked == []
 
 
+def test_automatic_news_never_uses_claude(db, monkeypatch, key, sqlite_session_factory):
+    """The hourly run uses the free AI even with every switch on; a run an editor starts may use Claude."""
+    from app.services import daily_desk, opportunity_story, pipeline
+
+    monkeypatch.setattr("app.db.SessionLocal", sqlite_session_factory)
+    monkeypatch.setattr(pipeline, "SessionLocal", sqlite_session_factory)
+    claude._cache.clear()
+    claude.save_preferences(db, features={k: True for k in claude.SWITCHES})
+    db.commit()
+    daily_desk.set_auto_news(db, True)
+    seen = []
+
+    def step(*a, **k):
+        seen.append((claude.task_wants_claude("writer"), claude.feature_reason(db, "write")))
+        return {}
+
+    monkeypatch.setattr(daily_desk, "step_scan", lambda *a, **k: {})
+    monkeypatch.setattr(daily_desk, "step_write", step)
+    monkeypatch.setattr(opportunity_story, "step_cards", lambda *a, **k: {})
+    monkeypatch.setattr("app.services.medtech_news.step_scan", lambda *a, **k: {})
+    for trigger in ("cron", "auto", "api"):
+        seen.clear()
+        pipeline.run_pipeline(trigger)
+        assert seen and all(not wants and "free AI" in why for wants, why in seen), trigger
+        with pytest.raises(claude.ClaudeUnavailable):
+            with claude.free_ai_only():
+                claude.create(db, "write", messages=[])
+    seen.clear()
+    pipeline.run_pipeline("manual")
+    assert seen and all(wants and why is None for wants, why in seen)
+    claude._cache.clear()
+
+
 def test_model_and_effort_by_default_and_per_feature(api, db, monkeypatch, key):
     status = api.get("/api/settings/claude").json()
     assert status["effort"] == "auto" and [e["id"] for e in status["efforts"]] == ["low", "medium", "high", "xhigh", "max"]

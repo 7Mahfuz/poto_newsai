@@ -119,6 +119,8 @@ ROUTES: dict[str, Route] = {
     "desk_tags": Route(["groq", "gemini", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "fast", 0.2),
     # Social posts: is this page the same story as the post? (a double check before both become one draft)
     "same_story": Route(["groq", "gemini", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "fast", 0.0),
+    # Maryland MedTech: is this post or page news, or a greeting? (before anything is written)
+    "news_check": Route(["groq", "gemini", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "fast", 0.0),
 }
 
 

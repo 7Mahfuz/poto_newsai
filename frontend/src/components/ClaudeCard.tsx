@@ -15,8 +15,8 @@ import type { ClaudeStatus } from '../lib/types'
 const COMPACT =
   'h-7 rounded-md border border-line bg-panel px-1.5 text-xs text-muted transition-colors hover:text-ink focus:border-accent/60 focus:outline-none disabled:opacity-60'
 
-// Jobs that also run by themselves (hourly desk, scans, a live event): switching them on spends money unasked.
-const RUNS_ALONE = new Set(['write', 'facts', 'factcheck', 'desk', 'listings', 'live', 'ecosystem'])
+// The jobs behind every news draft. Automatic news never uses Claude (backend: claude.free_ai_only).
+const NEWS_JOBS = new Set(['write', 'facts', 'factcheck', 'desk'])
 
 /** Settings: Claude (paid): set up or not, the model, this month's estimated spend against the monthly limit (by
  *  feature), the latest calls, and a test. The key lives in .env; it is never shown. */
@@ -42,7 +42,8 @@ export function ClaudeCard() {
             <p>
               Claude does this job first and is charged for each use; if it fails or this month's limit ({money(s?.limit ?? 0)}) is used up, the free AI does it as
               before.
-              {RUNS_ALONE.has(f.key) ? ' This job also runs by itself (Daily Desk, scans or a live event), so it can spend money without anyone clicking.' : ''}
+              {NEWS_JOBS.has(f.key) ? ' It is used for news you fetch and drafts you ask for. Automatic news always uses the free AI.' : ''}
+              {f.key === 'live' ? ' It runs every minute or two while an event is being recorded.' : ''}
             </p>
           </div>
         ),
@@ -223,7 +224,7 @@ export function ClaudeCard() {
               <p className="text-xs text-faint">
                 {group === 'tools'
                   ? 'Charged only when someone clicks them. Off: the button is greyed out.'
-                  : `Off (to start with): the free AI does them, as before. On: Claude does them, and the free AI steps in if Claude fails or the limit is reached. ${
+                  : `Off (to start with): the free AI does them, as before. On: Claude does them, and the free AI steps in if Claude fails or the limit is reached. Automatic news always uses the free AI. ${
                       s.features.filter((f) => f.group === 'ai' && f.on).length
                     } of ${s.features.filter((f) => f.group === 'ai').length} on.`}
               </p>

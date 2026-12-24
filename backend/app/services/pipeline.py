@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import DeskItem, PipelineRun, RawArticle, Source, StoryCluster, as_utc
-from app.services import daily_desk, opportunity_story, pubdate
+from app.services import claude, daily_desk, medtech_news, opportunity_story, pubdate
 from app.services.cluster import cluster_new_articles, mark_ready_clusters
 from app.services.extract import content_hash, fetch_and_extract
 from app.services.fetch.http import Blocked, NotAllowed, client, reset_breakers
@@ -35,8 +35,9 @@ log = logging.getLogger(__name__)
 DESK_STEPS = ["scan", "write", "cards"]  # cards: stories from approved Funding / Pitch / Events cards
 # General News (regional news websites, DC / MD / VA / PA): after the Potomac24 list, capped per run.
 GENERAL_STEPS = ["general_scan", "general_write"]
+MEDTECH_STEPS = ["medtech_scan", "medtech_write"]  # Maryland MedTech: after Potomac24, its pages every few hours
 FREE_SOURCE_STEPS = ["fetch", "extract", "cluster", "generate"]
-STEPS = DESK_STEPS + GENERAL_STEPS + FREE_SOURCE_STEPS
+STEPS = DESK_STEPS + MEDTECH_STEPS + GENERAL_STEPS + FREE_SOURCE_STEPS
 MAX_EXTRACT_PER_RUN = 80
 MIN_SUMMARY_CHARS = 200
 STALE_RUN = timedelta(minutes=45)
@@ -253,6 +254,16 @@ def start_run(db: Session, trigger: str) -> PipelineRun:
 
 
 def execute(run_id: int, *, force_fetch: bool = False) -> PipelineRun:
+    """Run the steps. A scheduled run (automatic news) uses the free AI only; one an editor started may use Claude."""
+    with SessionLocal() as db:
+        trigger = db.scalar(select(PipelineRun.trigger).where(PipelineRun.id == run_id))
+    if trigger in AUTO_TRIGGERS:
+        with claude.free_ai_only():
+            return _execute(run_id, force_fetch=force_fetch)
+    return _execute(run_id, force_fetch=force_fetch)
+
+
+def _execute(run_id: int, *, force_fetch: bool = False) -> PipelineRun:
     s = get_settings()
     db = SessionLocal()
     run = db.get(PipelineRun, run_id)
@@ -265,6 +276,7 @@ def execute(run_id: int, *, force_fetch: bool = False) -> PipelineRun:
             daily_desk.park_general(db)
         steps = (
             DESK_STEPS
+            + (MEDTECH_STEPS if s.medtech_auto and auto else [])
             + (GENERAL_STEPS if s.general_news_enabled and s.general_auto and auto else [])
             + (FREE_SOURCE_STEPS if daily_desk.free_sources_enabled(db) else [])
         )
@@ -276,6 +288,13 @@ def execute(run_id: int, *, force_fetch: bool = False) -> PipelineRun:
                 stats["scan"] = daily_desk.step_scan(db, errors, queue_fresh=True)
             elif step == "write":
                 stats["write"] = daily_desk.step_write(db, errors, s.desk_max_drafts_per_run)
+            elif step == "medtech_scan":
+                if medtech_news.scan_due(db):
+                    stats["medtech_scan"] = medtech_news.step_scan(db, errors)
+                    medtech_news.mark_scanned(db)
+            elif step == "medtech_write":
+                if not (stats.get("write") or {}).get("ai_busy"):
+                    stats["medtech_write"] = medtech_news.step_write(db, errors)
             elif step == "general_scan":
                 stats["general_scan"] = daily_desk.step_scan_general(db, errors)
             elif step == "general_write":

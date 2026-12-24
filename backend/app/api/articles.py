@@ -412,7 +412,7 @@ def regenerate_article(article_id: int, body: RegenerateIn, request: Request, db
                 # websites or outlets in the story (the sources are for the editors).
                 desk = db.scalar(select(DeskItem).where(DeskItem.article_id == a.id).limit(1))
                 background = ((a.fact_check or {}).get("source_check") or {}).get("background")
-                desk_note = social_posts.style_note(sources, p24=desk.stream == "p24", background=background) if desk else None
+                desk_note = social_posts.style_note(sources, p24=desk.stream != "general", background=background) if desk else None
                 note = " ".join(n for n in (desk_note, note) if n) or None
             note = " ".join(n for n in (note, length) if n) or None  # the editor's length is said last: it wins
             generate_from_sources(db, sources, style_note=note, existing=a, **extra)
