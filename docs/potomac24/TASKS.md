@@ -1052,6 +1052,32 @@ exception for background), `social_posts` notes, `api/articles.recheck_article`;
 Frontend: `lib/words.ts`, `Review.tsx` (background list, toast, hints), `types.ts`, tone labels in `NewsScan.tsx`,
 `LiveDesk.tsx`, `OpportunityStoryDialog.tsx`, `Radar.tsx`.
 
+## 54. Maryland MedTech: people, organizations and all their public pages (2026-12-24) 👀
+Owner: a new menu "Maryland MedTech" with its own tables, holding everything about the people in Ecphora Capital's
+[Who's Who of Maryland MedTech](https://ecphoracapital.com/whos-who/), following the links: the people's social pages,
+their organizations, the organizations' social pages. **News from these comes next** (step 2, not built).
+- **Menu > Intelligence > Maryland MedTech:** a People table and an Organizations table, with search, section and link
+  filters. Opening a row shows the profile (about, work history, education, awards, publications, patents) and the
+  links, which editors can add, confirm or remove (a removed link never comes back).
+- **Update** follows the links in four steps and only does what is missing: the directory page; LinkedIn profiles
+  (Apify, $0.004 each, never e-mail or phone); organization websites (free; blocked ones through Apify) for social
+  pages, news page, feed and description; a free web search for other accounts and biographies.
+- Accounts found by name are marked **to check** (orange dot) until an editor confirms them.
+- Nine organizations' websites belong to someone else (Harpoon Medical's link opens Edwards): the page says so.
+- **The client adds their own** (owner, same day): Add person (LinkedIn, role, section or a new section, an organization
+  or a new one, photo), Add organization, Edit, Remove, and Read now for one person or organization. An update never
+  undoes an editor: changed fields stay, removed people and organizations don't come back.
+- **Order for going live:** deploy first (the API adds the tables when it starts), then run `scripts/medtech_copy.py`.
+  Adding the tables to the live database before the deploy stops the running version at its next restart (tested).
+  Starting the new code locally with the live `DATABASE_URL` adds them too.
+- Apify's free plan reads at most 10 profiles a run, one run at a time.
+- Copied into the live database 2026-12-24 (`--create-tables`, version number left at 0014 until the deploy). The repository is public, so the data is kept
+  out of it (`Assets/private/`, ignored by git); `scripts/medtech_copy.py` copies it into the live database.
+
+Code: `services/medtech.py`, `api/medtech.py`, `models.MedtechPerson` / `MedtechOrg` / `MedtechLink`, migration
+`0015_maryland_medtech`, `scripts/medtech_copy.py`, `tests/test_medtech.py`. Frontend: `pages/MarylandMedTech.tsx`,
+`pages/MedtechForms.tsx`, `lib/medtech.ts`, menu entries in `Layout.tsx` and `CommandPalette.tsx`.
+
 ## 53. Claude (paid): web research, reading pictures, AI picture prompts and checks; spend tracker and monthly limit (2026-12-23) 👀
 The client bought a Claude API key ($20 prepaid test credit). Owner's priority: searching and reading pictures and
 picture prompts first; rewriting the news with Claude is optional (not done: the writer stays on the free AI).

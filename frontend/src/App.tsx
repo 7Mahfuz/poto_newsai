@@ -21,6 +21,7 @@ const Potomac24 = lazy(() => import('./pages/Potomac24').then((m) => ({ default:
 const Magazine = lazy(() => import('./pages/Magazine').then((m) => ({ default: m.Magazine })))
 const Opportunities = lazy(() => import('./pages/Opportunities').then((m) => ({ default: m.Opportunities })))
 const Radar = lazy(() => import('./pages/Radar').then((m) => ({ default: m.Radar })))
+const MarylandMedTech = lazy(() => import('./pages/MarylandMedTech').then((m) => ({ default: m.MarylandMedTech })))
 const Ecosystem = lazy(() => import('./pages/Ecosystem').then((m) => ({ default: m.Ecosystem })))
 const LiveDesk = lazy(() => import('./pages/LiveDesk').then((m) => ({ default: m.LiveDesk })))
 const LetsChat = lazy(() => import('./pages/LetsChat').then((m) => ({ default: m.LetsChat })))
@@ -63,6 +64,7 @@ export default function App() {
             <Route path="sources/potomac24" element={<Potomac24 />} />
             <Route path="radar" element={<Radar />} />
             <Route path="ecosystem" element={<Ecosystem />} />
+            <Route path="maryland-medtech" element={<MarylandMedTech />} />
             <Route path="live" element={<LiveDesk />} />
             <Route path="live/:id" element={<LiveDesk />} />
             <Route path="funding" element={<Opportunities key="funding" kind="funding" />} />

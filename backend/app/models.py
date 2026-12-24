@@ -534,3 +534,77 @@ class GraphSource(Base):
     status: Mapped[str] = mapped_column(String(20), default="done")  # done | failed
     error: Mapped[str | None] = mapped_column(Text)
     processed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class MedtechOrg(Base):
+    """Maryland MedTech: an organization of the Who's Who directory, with what its own website says about it."""
+
+    __tablename__ = "medtech_orgs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(400), unique=True)  # name + website: two NIH offices stay two rows
+    name: Mapped[str] = mapped_column(String(300))
+    website: Mapped[str | None] = mapped_column(String(1000))
+    site_name: Mapped[str | None] = mapped_column(String(300))  # what the website calls itself
+    # The website names another organization (the company was bought, or it is a parent's site): so may its social pages.
+    site_is_other: Mapped[bool] = mapped_column(Boolean, default=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    logo_url: Mapped[str | None] = mapped_column(String(1500))
+    site_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    site_error: Mapped[str | None] = mapped_column(Text)
+    added_by: Mapped[str] = mapped_column(String(20), default="directory")  # directory | editor
+    edited: Mapped[list | None] = mapped_column(JSON)  # fields an editor set: an update leaves them alone
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False)  # removed by an editor: an update doesn't bring it back
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class MedtechPerson(Base):
+    """Maryland MedTech: a person of the Who's Who directory, with their public LinkedIn profile (no contact details)."""
+
+    __tablename__ = "medtech_people"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(300), unique=True)  # the name, lower case, without PhD / MD
+    name: Mapped[str] = mapped_column(String(300))
+    credentials: Mapped[str | None] = mapped_column(String(100))  # "MD, MPH"
+    section: Mapped[str] = mapped_column(String(40), index=True)  # the directory's section: exits, capital, founders ...
+    position: Mapped[int] = mapped_column(Integer, default=0)  # the directory's order
+    role: Mapped[str | None] = mapped_column(Text)
+    known_for: Mapped[str | None] = mapped_column(Text)
+    photo_id: Mapped[str | None] = mapped_column(String(32))  # uploads.id
+    org_id: Mapped[int | None] = mapped_column(ForeignKey("medtech_orgs.id", ondelete="SET NULL"), index=True)
+    listed: Mapped[bool] = mapped_column(Boolean, default=True)  # False: no longer in the directory
+    # From LinkedIn
+    headline: Mapped[str | None] = mapped_column(Text)
+    location: Mapped[str | None] = mapped_column(String(200))
+    about: Mapped[str | None] = mapped_column(Text)
+    followers: Mapped[int | None] = mapped_column(Integer)
+    # {"current": [...], "experience": [...], "education": [...], "skills": [...], "honors": [...], ...}
+    profile: Mapped[dict | None] = mapped_column(JSON)
+    profile_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    profile_error: Mapped[str | None] = mapped_column(Text)
+    searched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # web search for other accounts
+    added_by: Mapped[str] = mapped_column(String(20), default="directory")  # directory | editor
+    edited: Mapped[list | None] = mapped_column(JSON)  # fields an editor set: an update leaves them alone
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False)  # removed by an editor: an update doesn't bring it back
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class MedtechLink(Base):
+    """Maryland MedTech: a social page, news page or feed of one person or one organization, and where it was found."""
+
+    __tablename__ = "medtech_links"
+    __table_args__ = (
+        UniqueConstraint("person_id", "url", name="uq_medtech_link_person"),
+        UniqueConstraint("org_id", "url", name="uq_medtech_link_org"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    person_id: Mapped[int | None] = mapped_column(ForeignKey("medtech_people.id", ondelete="CASCADE"), index=True)
+    org_id: Mapped[int | None] = mapped_column(ForeignKey("medtech_orgs.id", ondelete="CASCADE"), index=True)
+    platform: Mapped[str] = mapped_column(String(20), index=True)  # linkedin | x | facebook ... | bio | news | feed
+    url: Mapped[str] = mapped_column(String(1000))
+    found_on: Mapped[str] = mapped_column(String(20))  # directory | website | linkedin | search | editor
+    evidence: Mapped[str | None] = mapped_column(Text)  # the page or search result it came from
+    # ok | check (found by name: an editor confirms it is the right one) | removed (kept so it isn't added again)
+    status: Mapped[str] = mapped_column(String(10), default="ok", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

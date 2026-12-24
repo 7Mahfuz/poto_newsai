@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { BookOpenText, CalendarDays, Globe2, HandCoins, MapPinned, Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, MessagesSquare, Mic, Network, Newspaper, Radar, Radio, Rss, ScrollText, Search, Settings, Sunrise, Trophy, X } from 'lucide-react'
+import { BookOpenText, CalendarDays, Globe2, HandCoins, HeartPulse, MapPinned, Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, MessagesSquare, Mic, Network, Newspaper, Radar, Radio, Rss, ScrollText, Search, Settings, Sunrise, Trophy, X } from 'lucide-react'
 import { Fragment, Suspense, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
@@ -28,6 +28,7 @@ const NAV: NavItem[] = [
   { to: '/sources/potomac24', label: 'Potomac24 news', icon: ListChecks, desc: 'Scan Potomac24 organizations and inspect feed coverage.' },
   { to: '/radar', label: 'Scoop Radar', icon: Radar, section: 'intel', desc: 'Funding rounds (SEC Form D) and federal SBIR/STTR awards in the region, from public records, often before any press release. Write a brief in one click.' },
   { to: '/ecosystem', label: 'Ecosystem Map', icon: Network, section: 'intel', desc: "Who's who in the region's innovation scene: companies, founders, investors and programs, and how they connect. Ask it questions." },
+  { to: '/maryland-medtech', label: 'Maryland MedTech', icon: HeartPulse, section: 'intel', desc: "The Who's Who of Maryland medtech: people, their organizations, LinkedIn profiles and every public social page." },
   { to: '/live', label: 'Live Event Desk', icon: Radio, section: 'intel', desc: 'Record an event and watch the AI flag announcements, numbers and quotes as they happen. The story is one click away when it ends.' },
   { to: '/funding', label: 'Funding', icon: HandCoins, section: 'community', desc: 'Grants, loans and investment programs in MD, DC, VA and PA, with apply links.' },
   { to: '/pitch-competitions', label: 'Pitch competitions', icon: Trophy, section: 'community', desc: 'Pitch competitions, demo days and startup contests in the region, with prizes and how to enter.' },

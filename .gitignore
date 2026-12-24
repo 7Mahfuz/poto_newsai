@@ -12,5 +12,8 @@ __pycache__/
 frontend/node_modules/
 frontend/dist/
 
+# Collected people data (never in the public repository)
+Assets/private/
+
 # Worktrees
 .worktrees/
