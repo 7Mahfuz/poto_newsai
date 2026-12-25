@@ -267,3 +267,32 @@ def test_add_and_edit_an_organization(api, web):
     assert api.patch(f"/api/medtech/orgs/{org['id']}", json={"name": "Delta", "description": "Ours"}).status_code == 200
     got = api.get("/api/medtech").json()["orgs"][0]
     assert (got["name"], got["website"], got["description"], got["added_by"]) == ("Delta", "https://delta.com", "Ours", "editor")
+
+
+def test_an_added_news_page_is_read_for_news(api, sqlite_session_factory):
+    from app.services import medtech_news
+
+    org = api.post("/api/medtech/orgs", json={"name": "Zed Medical"}).json()["id"]
+    add = lambda url, **kw: api.post("/api/medtech/links", json={"url": url, "org_id": org, **kw}).json()["platform"]  # noqa: E731
+    assert add("https://zed.com") == "website"
+    assert add("https://zed.com/news", kind="news") == "news"
+    assert add("https://zed.com/feed", kind="feed") == "feed"
+    assert add("https://www.linkedin.com/company/zed", kind="news") == "linkedin"  # a social page stays one
+    with sqlite_session_factory() as db:
+        zed = next(o for o in medtech_news.organizations(db) if o["name"] == "Zed Medical")
+    assert [f["url"] for f in zed["feeds"]] == ["https://zed.com/news", "https://zed.com/feed"]
+
+
+def test_an_editor_corrects_a_link(api):
+    org = api.post("/api/medtech/orgs", json={"name": "Zed Medical"}).json()["id"]
+    add = lambda url: api.post("/api/medtech/links", json={"url": url, "org_id": org}).json()["id"]  # noqa: E731
+    links = lambda: sorted((x["platform"], x["url"]) for x in api.get("/api/medtech").json()["orgs"][0]["links"])  # noqa: E731
+    x, page = add("https://x.com/wrong"), add("https://zed.com/news")
+    assert api.put(f"/api/medtech/links/{x}", json={"url": "https://x.com/zed"}).status_code == 200
+    assert api.put(f"/api/medtech/links/{page}", json={"url": "https://zed.com/news", "kind": "news"}).status_code == 200  # only its kind
+    assert links() == [("news", "https://zed.com/news"), ("x", "https://x.com/zed")]
+    # Refused: nothing changes
+    assert api.put(f"/api/medtech/links/{page}", json={"url": "https://x.com/zed"}).status_code == 422
+    assert api.put(f"/api/medtech/links/{page}", json={"url": "nonsense"}).status_code == 422
+    assert api.put(f"/api/medtech/links/{x}", json={"url": "https://x.com/again"}).status_code == 422  # already replaced
+    assert links() == [("news", "https://zed.com/news"), ("x", "https://x.com/zed")]

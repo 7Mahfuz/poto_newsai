@@ -17,6 +17,7 @@ class LinkIn(BaseModel):
     url: str = Field(min_length=4, max_length=1000)
     person_id: int | None = None
     org_id: int | None = None
+    kind: Literal["website", "news", "feed"] = "website"  # what it is when it isn't a social page
 
 
 class PersonIn(BaseModel):
@@ -43,6 +44,11 @@ class OrgIn(BaseModel):
 
 class LinkPatch(BaseModel):
     status: Literal["ok", "check", "removed"]
+
+
+class LinkEdit(BaseModel):
+    url: str = Field(min_length=4, max_length=1000)
+    kind: Literal["website", "news", "feed"] = "website"
 
 
 @router.get("")
@@ -75,7 +81,7 @@ def person(person_id: int, db: Session = Depends(get_db)):
 @router.post("/links", status_code=201)
 def add_link(body: LinkIn, db: Session = Depends(get_db)):
     try:
-        return svc.new_link(db, body.url, body.person_id, body.org_id)
+        return svc.new_link(db, body.url, body.person_id, body.org_id, body.kind)
     except svc.MedtechError as e:
         raise HTTPException(422, str(e)) from e
 
@@ -86,6 +92,11 @@ def update_link(link_id: int, body: LinkPatch, db: Session = Depends(get_db)):
         return svc.set_link(db, link_id, body.status)
     except svc.MedtechError as e:
         raise HTTPException(404, str(e)) from e
+
+
+@router.put("/links/{link_id}")
+def edit_link(link_id: int, body: LinkEdit, db: Session = Depends(get_db)):
+    return _call(422, svc.edit_link, db, link_id, body.url, body.kind)
 
 
 def _call(status: int, fn, *args):

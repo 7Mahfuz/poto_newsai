@@ -10,9 +10,9 @@ import { Button, Card, Empty, Input, PageHeader, SafeImg, Select, Skeleton } fro
 import { useConfirm } from '../lib/confirm'
 import { ago, host, plural } from '../lib/format'
 import { FOUND_ON, PLATFORM_NAME, medtechApi } from '../lib/medtech'
-import type { LinkPlatform, MedtechLink, MedtechOrg, MedtechOverview, MedtechPerson, MedtechStatus } from '../lib/medtech'
+import type { LinkKind, LinkPlatform, MedtechLink, MedtechOrg, MedtechOverview, MedtechPerson, MedtechStatus } from '../lib/medtech'
 import { useMedtech } from '../lib/useMedtech'
-import { OrgForm, PersonForm } from './MedtechForms'
+import { LinkKindSelect, OrgForm, PersonForm } from './MedtechForms'
 import { Modal } from './workspace/shared'
 
 const KEY = ['medtech']
@@ -82,6 +82,7 @@ function LinkEditor({ links, owner, name }: { links: MedtechLink[]; owner: { per
   const qc = useQueryClient()
   const confirm = useConfirm()
   const [url, setUrl] = useState('')
+  const [kind, setKind] = useState<LinkKind>('website')
   const refresh = () => qc.invalidateQueries({ queryKey: KEY })
   const change = useMutation({
     mutationFn: ({ id, status }: { id: number; status: MedtechLink['status'] }) => medtechApi.setLink(id, status),
@@ -92,10 +93,11 @@ function LinkEditor({ links, owner, name }: { links: MedtechLink[]; owner: { per
     onError: (e: Error) => toast.error("That didn't save", { description: e.message }),
   })
   const add = useMutation({
-    mutationFn: () => medtechApi.addLink({ url, ...owner }),
+    mutationFn: () => medtechApi.addLink({ url, kind, ...owner }),
     onSuccess: (l) => {
       toast.success(`${PLATFORM_NAME[l.platform]} link added`)
       setUrl('')
+      setKind('website')
       refresh()
     },
     onError: (e: Error) => toast.error("The link wasn't added", { description: e.message }),
@@ -132,13 +134,14 @@ function LinkEditor({ links, owner, name }: { links: MedtechLink[]; owner: { per
         ))}
       </ul>
       <form
-        className="flex gap-2"
+        className="flex flex-wrap gap-2 sm:flex-nowrap"
         onSubmit={(e) => {
           e.preventDefault()
           if (url.trim()) add.mutate()
         }}
       >
         <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Paste a social page or website address" aria-label="New link address" />
+        <LinkKindSelect value={kind} onChange={setKind} />
         <Button type="submit" icon={<Plus className="size-4" />} loading={add.isPending} disabled={!url.trim()}>Add link</Button>
       </form>
     </div>

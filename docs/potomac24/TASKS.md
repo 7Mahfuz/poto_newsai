@@ -1057,9 +1057,10 @@ Frontend: `lib/words.ts`, `Review.tsx` (background list, toast, hints), `types.t
 **Source list** (next to the main button) on Potomac24 and MedTech News Review and both Daily Desks opens the page's list in a popup, so editors no longer leave the page to see links or add a source.
 - **Potomac24:** the same popup as on the Potomac24 news page: links, search, Add organization, edit, remove, import. "Test or follow" goes to that organization's feeds there (`/sources/potomac24?feeds=<id>`).
 - **MedTech:** people first, with their photos and organization (press it: another popup with all its links); organizations in the second tab; links, search, Add organization, Add person, edit; opening one shows its links to add, confirm or remove.
+- **Links in the MedTech forms:** Add/Edit person and organization take any number of links ("Add another link"). A link that isn't a social page can be marked News page or News feed (RSS): only those are read for news; before, every pasted address became a plain website. `POST /api/medtech/links` takes `kind`. The Edit forms (the pencil in the list) show every link it has, to change, remove or add to; `PUT /api/medtech/links/{id}` corrects one and keeps the old address as removed, so an update can't bring it back.
 - General News has no button: its websites are a fixed file, not editable in the app.
 
-Code: `components/SourceListButton.tsx`, `pages/MedtechSourceList.tsx`, `lib/useMedtech.ts` (shared with `MarylandMedTech.tsx`). No server change.
+Code: `components/SourceListButton.tsx`, `pages/MedtechSourceList.tsx`, `lib/useMedtech.ts` (shared with `MarylandMedTech.tsx`), `pages/MedtechForms.tsx`, `services/medtech.new_link`.
 
 ## 58. "Being written" shows only the page's own stories ✅ (2026-12-25, not deployed)
 

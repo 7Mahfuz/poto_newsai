@@ -816,8 +816,9 @@ def person_detail(db: Session, person_id: int) -> dict:
     return {**_person_out(p, sorted(links, key=lambda x: _ORDER.get(x["platform"], 99))), "about": p.about, "profile": p.profile}
 
 
-def new_link(db: Session, url: str, person_id: int | None = None, org_id: int | None = None) -> dict:
-    """An editor adds a page by its address. Social pages are recognized; any other address is a website."""
+def new_link(db: Session, url: str, person_id: int | None = None, org_id: int | None = None, kind: str = "website") -> dict:
+    """An editor adds a page by its address. Social pages are recognized; any other address is what the editor says it
+    is: a website, or a news page or feed (those two are read for news)."""
     if bool(person_id) == bool(org_id):
         raise MedtechError("Choose one person or one organization to add the link to.")
     if db.get(MedtechPerson if person_id else MedtechOrg, person_id or org_id) is None:
@@ -828,7 +829,7 @@ def new_link(db: Session, url: str, person_id: int | None = None, org_id: int | 
     parsed = urlparse(url)
     if not parsed.hostname or "." not in parsed.hostname:
         raise MedtechError("That doesn't look like a web address. Paste the full address, for example https://x.com/name.")
-    platform, clean = social_link(url) or ("website", url)
+    platform, clean = social_link(url) or (kind, url)
     q = select(MedtechLink).where(func.lower(MedtechLink.url) == clean.lower(),
                                   MedtechLink.person_id == person_id if person_id else MedtechLink.org_id == org_id)
     link = db.scalar(q)
@@ -837,9 +838,22 @@ def new_link(db: Session, url: str, person_id: int | None = None, org_id: int | 
     if link is None:
         link = MedtechLink(person_id=person_id, org_id=org_id, platform=platform, url=clean[:1000], found_on="editor")
         db.add(link)
-    link.status, link.found_on = "ok", "editor"
+    link.status, link.found_on, link.platform = "ok", "editor", platform
     db.commit()
     return _link_out(link)
+
+
+def edit_link(db: Session, link_id: int, url: str, kind: str = "website") -> dict:
+    """An editor corrects a link. The old address stays as a removed link, so an update can't bring it back."""
+    link = db.get(MedtechLink, link_id)
+    if link is None or link.status == "removed":
+        raise MedtechError("That link is no longer in the list.")
+    link.status = "removed"  # not saved yet: new_link saves both together, or neither
+    try:
+        return new_link(db, url, link.person_id, link.org_id, kind)
+    except MedtechError:
+        db.rollback()
+        raise
 
 
 def set_link(db: Session, link_id: int, status_: str) -> dict:

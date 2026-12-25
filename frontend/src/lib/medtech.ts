@@ -5,6 +5,9 @@ export type LinkPlatform =
   | 'linkedin' | 'x' | 'facebook' | 'instagram' | 'youtube' | 'tiktok' | 'threads' | 'bluesky' | 'vimeo' | 'medium' | 'flickr' | 'github'
   | 'website' | 'bio' | 'news' | 'feed'
 
+/** What an editor says a link is when it isn't a social page (those are recognized by their address). */
+export type LinkKind = 'website' | 'news' | 'feed'
+
 export interface MedtechLink {
   id: number
   platform: LinkPlatform
@@ -139,6 +142,7 @@ export const medtechApi = {
   editOrg: (id: number, body: OrgInput) => request<{ id: number }>(`/api/medtech/orgs/${id}`, { method: 'PATCH', body: json(body) }),
   remove: (kind: 'people' | 'orgs', id: number) => request<void>(`/api/medtech/${kind}/${id}`, { method: 'DELETE' }),
   read: (kind: 'people' | 'orgs', id: number) => request<MedtechStatus>(`/api/medtech/${kind}/${id}/read`, { method: 'POST' }),
-  addLink: (body: { url: string; person_id?: number; org_id?: number }) => request<MedtechLink>('/api/medtech/links', { method: 'POST', body: json(body) }),
+  addLink: (body: { url: string; kind?: LinkKind; person_id?: number; org_id?: number }) => request<MedtechLink>('/api/medtech/links', { method: 'POST', body: json(body) }),
+  editLink: (id: number, body: { url: string; kind: LinkKind }) => request<MedtechLink>(`/api/medtech/links/${id}`, { method: 'PUT', body: json(body) }),
   setLink: (id: number, status: MedtechLink['status']) => request<MedtechLink>(`/api/medtech/links/${id}`, { method: 'PATCH', body: json({ status }) }),
 }
