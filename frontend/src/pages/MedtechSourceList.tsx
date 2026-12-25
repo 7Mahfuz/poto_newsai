@@ -3,6 +3,7 @@ import { clsx } from 'clsx'
 import { ArrowUpRight, Building2, Pencil, Plus, Search } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Tip } from '../components/Tooltip'
 import { Button, Input, SafeImg, Skeleton } from '../components/ui'
 import { host } from '../lib/format'
 import { useMedtech } from '../lib/useMedtech'
@@ -14,7 +15,7 @@ type Kind = 'person' | 'org'
 
 export function MedtechSourceList({ onClose }: { onClose: () => void }) {
   const { data, st } = useMedtech()
-  const [tab, setTab] = useState<Kind>('org')
+  const [tab, setTab] = useState<Kind>('person')
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<{ kind: Kind; id: number } | null>(null)
   const [form, setForm] = useState<{ kind: Kind; id?: number } | null>(null)
@@ -27,8 +28,8 @@ export function MedtechSourceList({ onClose }: { onClose: () => void }) {
   const orgs = (d?.orgs ?? []).filter((o) => has(o.name, o.website, o.description, ...o.links.map((l) => l.url)))
   const rows =
     tab === 'org'
-      ? orgs.map((o) => ({ id: o.id, name: o.name, note: o.website ? host(o.website) : 'No website', img: o.logo_url, links: o.links }))
-      : people.map((p) => ({ id: p.id, name: [p.name, p.credentials].filter(Boolean).join(', '), note: [p.role, orgById.get(p.org_id ?? -1)?.name].filter(Boolean).join(' · '), img: p.photo, links: p.links }))
+      ? orgs.map((o) => ({ id: o.id, name: o.name, note: o.website ? host(o.website) : 'No website', img: o.logo_url, links: o.links, org: undefined }))
+      : people.map((p) => ({ id: p.id, name: [p.name, p.credentials].filter(Boolean).join(', '), note: p.role ?? '', img: p.photo, links: p.links, org: orgById.get(p.org_id ?? -1) }))
 
   const person = open?.kind === 'person' ? d?.people.find((p) => p.id === open.id) : undefined
   const org = open?.kind === 'org' ? orgById.get(open.id) : undefined
@@ -45,16 +46,16 @@ export function MedtechSourceList({ onClose }: { onClose: () => void }) {
         <div className="min-h-[70dvh]">
           <div className="sticky top-0 z-10 space-y-3 border-b border-line-soft bg-panel px-5 py-4">
             <p className="text-sm text-muted">
-              The people and organizations MedTech news comes from. Open one to see, add or remove its links.{' '}
+              The people and organizations MedTech news comes from. Press a person or their organization to see all its links and add more.{' '}
               <Link to="/maryland-medtech" onClick={onClose} className="inline-flex items-center gap-0.5 text-accent hover:underline">Full page <ArrowUpRight className="size-3.5" /></Link>
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="primary" icon={<Plus className="size-4" />} disabled={!d} onClick={() => setForm({ kind: 'org' })}>Add organization</Button>
               <Button size="sm" variant="primary" icon={<Plus className="size-4" />} disabled={!d} onClick={() => setForm({ kind: 'person' })}>Add person</Button>
+              <Button size="sm" variant="primary" icon={<Plus className="size-4" />} disabled={!d} onClick={() => setForm({ kind: 'org' })}>Add organization</Button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex rounded-xl border border-line p-1" role="tablist" aria-label="Which list">
-                {([['org', 'Organizations', orgs.length], ['person', 'People', people.length]] as const).map(([key, label, n]) => (
+                {([['person', 'People', people.length], ['org', 'Organizations', orgs.length]] as const).map(([key, label, n]) => (
                   <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={clsx('rounded-lg px-3 py-1 text-sm transition-colors', tab === key ? 'bg-accent text-on-accent' : 'text-muted hover:text-ink')}>
                     {label} <span className="font-mono text-xs opacity-75">{n}</span>
                   </button>
@@ -84,18 +85,27 @@ export function MedtechSourceList({ onClose }: { onClose: () => void }) {
             <ul className="divide-y divide-line-soft">
               {rows.map((r) => (
                 <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3 hover:bg-panel-2/50">
-                  <button type="button" onClick={() => setOpen({ kind: tab, id: r.id })} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                    {r.img || tab === 'person' ? (
-                      <SafeImg src={r.img ?? undefined} alt="" className={clsx('size-10 shrink-0', tab === 'person' ? 'rounded-full object-cover' : 'rounded-lg bg-white object-contain')} />
-                    ) : (
-                      <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-lg bg-panel-2 text-faint"><Building2 className="size-4" /></span>
-                    )}
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium">{r.name}</span>
-                      <span className="line-clamp-1 text-xs text-faint">{r.note}</span>
-                    </span>
-                  </button>
-                  <div className="order-last w-full pl-13 sm:order-none sm:w-auto sm:pl-0"><LinkIcons links={r.links} /></div>
+                  <div className="flex min-w-0 flex-1 items-center gap-4">
+                    <button type="button" tabIndex={-1} aria-hidden onClick={() => setOpen({ kind: tab, id: r.id })} className="shrink-0">
+                      {r.img || tab === 'person' ? (
+                        <SafeImg src={r.img ?? undefined} alt="" className={tab === 'person' ? 'size-16 rounded-2xl object-cover' : 'size-10 rounded-lg bg-white object-contain'} />
+                      ) : (
+                        <span className="grid size-10 place-items-center rounded-lg bg-panel-2 text-faint"><Building2 className="size-4" /></span>
+                      )}
+                    </button>
+                    <div className="min-w-0">
+                      <button type="button" onClick={() => setOpen({ kind: tab, id: r.id })} className="block text-left text-sm font-semibold hover:text-accent">{r.name}</button>
+                      {r.note && <p className="line-clamp-1 text-xs text-muted">{r.note}</p>}
+                      {r.org && (
+                        <Tip tip={{ title: r.org.name, description: 'Open this organization and all its links.' }}>
+                          <button type="button" onClick={() => setOpen({ kind: 'org', id: r.org!.id })} className="mt-1 inline-flex items-center gap-1.5 text-left text-[0.8125rem] font-medium text-accent hover:underline">
+                            <Building2 className="size-3.5 shrink-0" /> {r.org.name}
+                          </button>
+                        </Tip>
+                      )}
+                    </div>
+                  </div>
+                  <div className={clsx('order-last w-full sm:order-none sm:w-auto sm:pl-0', tab === 'person' ? 'pl-20' : 'pl-14')}><LinkIcons links={r.links} /></div>
                   <IconButton label={`Edit ${r.name}`} onClick={() => setForm({ kind: tab, id: r.id })}><Pencil className="size-3.5" /></IconButton>
                 </li>
               ))}

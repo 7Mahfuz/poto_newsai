@@ -1056,7 +1056,7 @@ Frontend: `lib/words.ts`, `Review.tsx` (background list, toast, hints), `types.t
 
 **Source list** (next to the main button) on Potomac24 and MedTech News Review and both Daily Desks opens the page's list in a popup, so editors no longer leave the page to see links or add a source.
 - **Potomac24:** the same popup as on the Potomac24 news page: links, search, Add organization, edit, remove, import. "Test or follow" goes to that organization's feeds there (`/sources/potomac24?feeds=<id>`).
-- **MedTech:** organizations and people with their links, search, Add organization, Add person, edit; opening one shows its links to add, confirm or remove.
+- **MedTech:** people first, with their photos and organization (press it: another popup with all its links); organizations in the second tab; links, search, Add organization, Add person, edit; opening one shows its links to add, confirm or remove.
 - General News has no button: its websites are a fixed file, not editable in the app.
 
 Code: `components/SourceListButton.tsx`, `pages/MedtechSourceList.tsx`, `lib/useMedtech.ts` (shared with `MarylandMedTech.tsx`). No server change.
