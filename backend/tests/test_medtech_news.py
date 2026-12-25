@@ -13,6 +13,32 @@ from app.services.llm import router as llm
 NOW = datetime.now(timezone.utc)
 
 
+def test_being_written_lists_and_clears_each_news_list_apart(api, db):
+    from app.models import DraftJob
+
+    ids = {}
+    for stream in ("p24", "medtech", "general"):
+        item = DeskItem(url=f"https://{stream}.example/a", title=stream, title_key=stream, org_name="Org", section="news", stream=stream, status="drafted")
+        db.add(item)
+        db.flush()
+        job = DraftJob(title=stream, status="done", request={"desk_item_id": item.id, "items": []})
+        db.add(job)
+        db.flush()
+        ids[stream] = job.id
+    picked = DraftJob(title="picked", status="done", request={"items": []})
+    db.add(picked)
+    db.commit()
+
+    def listed_jobs():
+        return {j["id"]: j["stream"] for j in api.get("/api/draft-jobs").json()}
+
+    assert listed_jobs() == {**{v: k for k, v in ids.items()}, picked.id: "p24"}
+    assert api.post("/api/draft-jobs/clear-finished?stream=medtech").status_code == 204
+    assert listed_jobs() == {ids["p24"]: "p24", ids["general"]: "general", picked.id: "p24"}
+    assert api.post("/api/draft-jobs/clear-finished").status_code == 204
+    assert listed_jobs() == {}
+
+
 def org(db, name, website=None, **k):
     o = MedtechOrg(key=name.lower(), name=name, website=website, **k)
     db.add(o)

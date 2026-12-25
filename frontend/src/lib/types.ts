@@ -765,6 +765,8 @@ export interface DraftJob {
   picked: number
   /** picks = articles from a scan · cards = Funding / Pitch competition cards · signals = Scoop Radar records */
   origin: 'picks' | 'cards' | 'workspace' | 'signals' | 'desk'
+  /** Whose review page lists it (missing from an older server: Potomac24). */
+  stream?: NewsStream
   skipped: { url: string; title: string; reason: string }[] | null
   error: string | null
   created_at: string

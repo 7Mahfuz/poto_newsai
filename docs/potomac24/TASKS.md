@@ -1052,6 +1052,12 @@ exception for background), `social_posts` notes, `api/articles.recheck_article`;
 Frontend: `lib/words.ts`, `Review.tsx` (background list, toast, hints), `types.ts`, tone labels in `NewsScan.tsx`,
 `LiveDesk.tsx`, `OpportunityStoryDialog.tsx`, `Radar.tsx`.
 
+## 58. "Being written" shows only the page's own stories ✅ (2026-12-25, not deployed)
+
+The box on every review page listed the stories of all three news lists, so MedTech News Review showed Potomac24 stories. Each page now lists, counts and clears only its own; the menu badges too. `GET /api/draft-jobs` gives each job's `stream`; `POST /api/draft-jobs/clear-finished?stream=` clears one list.
+
+Tests can no longer reach the database in `.env` (`backend/tests/conftest.py`): one had started a real news run once automatic news was on.
+
 ## 57. Claude (paid) only for manual fetch and manual writing ✅ (2026-12-24, not deployed)
 
 Automatic news never uses Claude, whatever is switched on in Settings > Claude: scheduled runs are wrapped in `claude.free_ai_only()` (`pipeline.execute`). News an editor fetches (Refresh news, Get social posts, Check now) and drafts an editor asks for use Claude when its switch is on. The switches are off to start with.

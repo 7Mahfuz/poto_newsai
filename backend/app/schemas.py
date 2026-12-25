@@ -431,6 +431,7 @@ class DraftJobOut(ORM):
     used: int
     picked: int = 0
     origin: str = "picks"  # picks (articles from a scan) | cards (Funding / Pitch competitions) | workspace | signals (Scoop Radar)
+    stream: str = "p24"  # whose review page lists it: p24 | general | medtech
     skipped: list[SkippedPick] | None
     error: str | None
     created_at: datetime

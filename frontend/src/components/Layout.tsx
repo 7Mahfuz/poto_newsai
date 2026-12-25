@@ -5,6 +5,7 @@ import { Fragment, Suspense, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
 import { isWriting, useDraftJobs } from '../lib/draftJobs'
+import type { NewsStream } from '../lib/types'
 import { useRecorder } from '../lib/recorder'
 import { BrandLogo } from './BrandLogo'
 import { CommandPalette } from './CommandPalette'
@@ -61,12 +62,13 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
   const counts = useQuery({ queryKey: ['article-counts', 'p24'], queryFn: () => api.articles({ size: 1, stream: 'p24' }), refetchInterval: 30_000 })
   const generalCounts = useQuery({ queryKey: ['article-counts', 'general'], queryFn: () => api.articles({ size: 1, stream: 'general' }), refetchInterval: 30_000 })
   const medtechCounts = useQuery({ queryKey: ['article-counts', 'medtech'], queryFn: () => api.articles({ size: 1, stream: 'medtech' }), refetchInterval: 30_000 })
-  const allWriting = (useDraftJobs().data ?? []).filter(isWriting).length
-  // Each review page's badge: its own drafts waiting; stories being written show on the Potomac24 one.
+  const writingNow = (useDraftJobs().data ?? []).filter(isWriting)
+  const writingFor = (stream: NewsStream) => writingNow.filter((j) => (j.stream ?? 'p24') === stream).length
+  // Each review page's badge: its own drafts waiting and its own stories being written.
   const badgeCounts = (item: NavItem) =>
     item.badge === 'general' || item.badge === 'medtech'
-      ? { drafts: (item.badge === 'general' ? generalCounts : medtechCounts).data?.counts.draft ?? 0, writing: 0 }
-      : { drafts: counts.data?.counts.draft ?? 0, writing: allWriting }
+      ? { drafts: (item.badge === 'general' ? generalCounts : medtechCounts).data?.counts.draft ?? 0, writing: writingFor(item.badge) }
+      : { drafts: counts.data?.counts.draft ?? 0, writing: writingFor('p24') }
   const recorder = useRecorder()
   const micLive = recorder.status === 'recording' || recorder.status === 'paused'
   const micBusy = recorder.parts.some((p) => p.status === 'waiting' || p.status === 'transcribing')

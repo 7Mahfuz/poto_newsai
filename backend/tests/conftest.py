@@ -11,6 +11,31 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 
+@pytest.fixture(scope="session")
+def _spare_database():
+    from app import models  # noqa: F401  (registers tables)
+    from app.db import Base
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _never_the_real_database(_spare_database):
+    """Code that opens its own session (background threads, the pipeline) gets an empty database, never the one in
+    .env: with automatic news on, a test once started a real run there."""
+    from app.db import SessionLocal, engine
+
+    @event.listens_for(engine, "do_connect")
+    def _refuse(*_):
+        raise RuntimeError("A test tried to open the real database")
+
+    SessionLocal.configure(bind=_spare_database)
+    yield  # stays that way: a leftover background thread must not reach the real one either
+
+
 @pytest.fixture
 def sqlite_session_factory():
     from app import models  # noqa: F401  (registers tables)

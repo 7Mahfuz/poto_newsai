@@ -8,7 +8,8 @@ import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
 import { isActive, isWaiting, isWriting, useDraftJobs } from '../lib/draftJobs'
 import { plural } from '../lib/format'
-import type { DraftJob } from '../lib/types'
+import { streamOf } from '../lib/streams'
+import type { DraftJob, NewsStream } from '../lib/types'
 import { Tip } from './Tooltip'
 import { Button, Card } from './ui'
 
@@ -49,7 +50,7 @@ export function DraftJobsWatcher() {
         toast.error("A story couldn't be written", {
           description: `${j.title.slice(0, 80)}: ${j.error ?? 'unknown error'}`,
           duration: 12_000,
-          action: { label: 'Details', onClick: () => navigate('/queue') },
+          action: { label: 'Details', onClick: () => navigate(streamOf(j.stream).path) },
         })
       }
     }
@@ -64,6 +65,9 @@ export function WritingPill() {
   const jobs = useDraftJobs()
   const active = (jobs.data ?? []).filter(isWriting).length
   const waiting = (jobs.data ?? []).filter(isWaiting).length
+  // The page that lists them (Potomac24 when they are from several lists).
+  const shown = (jobs.data ?? []).filter(active ? isWriting : isWaiting)
+  const to = streamOf(shown.every((j) => j.stream === shown[0]?.stream) ? shown[0]?.stream : 'p24').path
   if (!active && waiting) {
     return (
       <Tip
@@ -74,7 +78,7 @@ export function WritingPill() {
         }}
       >
         <Link
-          to="/queue"
+          to={to}
           className="flex h-9 shrink-0 items-center gap-2 rounded-lg border border-line-soft bg-panel-2 px-3 text-sm text-muted transition-colors hover:text-ink"
         >
           <Hourglass className="size-4" />
@@ -95,7 +99,7 @@ export function WritingPill() {
       }}
     >
       <Link
-        to="/queue"
+        to={to}
         className="flex h-9 shrink-0 items-center gap-2 rounded-lg border border-accent/30 bg-accent/10 px-3 text-sm text-accent transition-colors hover:bg-accent/15"
       >
         <LoaderCircle className="size-4 animate-spin" />
@@ -106,16 +110,16 @@ export function WritingPill() {
   )
 }
 
-/** "Being written" list at the top of the Potomac24 News Review. */
-export function DraftJobsPanel() {
+/** "Being written" list at the top of a review page: only that page's stories. */
+export function DraftJobsPanel({ stream }: { stream: NewsStream }) {
   const jobs = useDraftJobs()
   const refresh = useRefreshDrafts()
   const qc = useQueryClient()
-  const list = jobs.data ?? []
+  const list = (jobs.data ?? []).filter((j) => (j.stream ?? 'p24') === stream)
   const reload = () => qc.invalidateQueries({ queryKey: ['draft-jobs'] })
 
   const clear = useMutation({
-    mutationFn: api.clearFinishedDraftJobs,
+    mutationFn: () => api.clearFinishedDraftJobs(stream),
     onSettled: reload,
     onError: (e: Error) => toast.error("The list wasn't cleared", { description: e.message }),
   })
@@ -273,7 +277,7 @@ function JobRow({ job, onChange }: { job: DraftJob; onChange: () => void }) {
 }
 
 function StatusLine({ job }: { job: DraftJob }) {
-  const noun = job.origin === 'desk' ? 'Potomac24 list item' : job.origin === 'cards' ? 'Funding / Pitch card' : job.origin === 'signals' ? 'public record' : job.origin === 'workspace' ? 'part of material' : 'article'
+  const noun = job.origin === 'desk' ? (job.stream === 'medtech' ? 'MedTech list item' : job.stream === 'general' ? 'General News item' : 'Potomac24 list item') : job.origin === 'cards' ? 'Funding / Pitch card' : job.origin === 'signals' ? 'public record' : job.origin === 'workspace' ? 'part of material' : 'article'
   if (job.status === 'queued') return <>Waiting its turn (two stories are written at a time) · <Since iso={job.created_at} /></>
   if (job.status === 'running')
     return job.step === 'writing'

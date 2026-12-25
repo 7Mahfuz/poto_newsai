@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_, select
@@ -6,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.auth import require_admin
 from app.db import get_db
-from app.models import DraftJob, GeneratedArticle, RawArticle, StoryCluster, as_utc
+from app.models import DeskItem, DraftJob, GeneratedArticle, RawArticle, StoryCluster, as_utc
 from app.schemas import (
     ArticleDetail,
     ClusterOut,
@@ -174,6 +175,14 @@ def compose_story(body: ComposeIn, db: Session = Depends(get_db)):
     return gen
 
 
+def _streams(db: Session, jobs: list[DraftJob]) -> dict[int, str]:
+    """{job id: the news list it belongs to}: its desk item's, else its draft's, else Potomac24."""
+    item_of = {j.id: (j.request or {}).get("desk_item_id") for j in jobs}
+    items = dict(db.execute(select(DeskItem.id, DeskItem.stream).where(DeskItem.id.in_({i for i in item_of.values() if i}))).all())
+    drafts = dict(db.execute(select(GeneratedArticle.id, GeneratedArticle.stream).where(GeneratedArticle.id.in_({j.article_id for j in jobs if j.article_id}))).all())
+    return {j.id: items.get(item_of[j.id]) or drafts.get(j.article_id) or "p24" for j in jobs}
+
+
 def _job_out(job: DraftJob) -> DraftJobOut:
     req = job.request
     cards = req.get("opportunity_ids") or []
@@ -222,9 +231,10 @@ def list_draft_jobs(db: Session = Depends(get_db)):
         select(DraftJob)
         .where(DraftJob.dismissed.is_(False), DraftJob.created_at >= since)
         .order_by(DraftJob.id.desc())
-        .limit(50)
-    )
-    return [_job_out(j) for j in jobs]
+        .limit(100)
+    ).all()
+    streams = _streams(db, jobs)
+    return [_job_out(j).model_copy(update={"stream": streams[j.id]}) for j in jobs]
 
 
 def _get_job(db: Session, job_id: int) -> DraftJob:
@@ -258,9 +268,13 @@ def dismiss_draft_job(job_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/draft-jobs/clear-finished", status_code=204)
-def clear_finished_draft_jobs(db: Session = Depends(get_db)):
-    for job in db.scalars(select(DraftJob).where(DraftJob.status.in_(["done", "failed"]), DraftJob.dismissed.is_(False))):
-        job.dismissed = True
+def clear_finished_draft_jobs(stream: Literal["p24", "general", "medtech"] | None = None, db: Session = Depends(get_db)):
+    """Hide the finished ones: of one news list, or of all of them."""
+    jobs = db.scalars(select(DraftJob).where(DraftJob.status.in_(["done", "failed"]), DraftJob.dismissed.is_(False))).all()
+    streams = _streams(db, jobs) if stream else {}
+    for job in jobs:
+        if stream is None or streams[job.id] == stream:
+            job.dismissed = True
     db.commit()
 
 

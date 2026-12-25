@@ -291,7 +291,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
 
       <RefreshStatus stream={stream} />
       {!general && <SocialStatusCard stream={stream} />}
-      <DraftJobsPanel />
+      <DraftJobsPanel stream={stream} />
 
       {!general && <OrgCards stream={stream} chosen={orgs.ids} all={orgs.all} onPick={pickOrg} />}
 

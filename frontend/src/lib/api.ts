@@ -346,7 +346,7 @@ export const api = {
   draftJobs: () => request<DraftJob[]>('/api/draft-jobs'),
   retryDraftJob: (id: number) => request<DraftJob>(`/api/draft-jobs/${id}/retry`, { method: 'POST' }),
   dismissDraftJob: (id: number) => request<void>(`/api/draft-jobs/${id}/dismiss`, { method: 'POST' }),
-  clearFinishedDraftJobs: () => request<void>('/api/draft-jobs/clear-finished', { method: 'POST' }),
+  clearFinishedDraftJobs: (stream: NewsStream) => request<void>(`/api/draft-jobs/clear-finished?stream=${stream}`, { method: 'POST' }),
   ignoreStory: (id: number) => request<Cluster>(`/api/stories/${id}/ignore`, { method: 'POST' }),
   raw: (id: number) => request<RawArticleDetail>(`/api/raw/${id}`),
 
