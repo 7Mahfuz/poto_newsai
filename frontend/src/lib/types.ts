@@ -1,3 +1,4 @@
+import { samePicture, storyPictures } from './bodyImages.ts'
 export type SourceType = 'rss' | 'website' | 'sitemap' | 'wordpress' | 'events' | 'youtube' | 'calendar' | 'newsletter'
 export type Health = 'ok' | 'warning' | 'error' | 'unknown'
 export type ArticleStatus = 'draft' | 'approved' | 'rejected' | 'published'
@@ -408,10 +409,13 @@ export function chosenImage(a: { image_url?: string | null; image_candidates?: I
   return a.image_candidates?.find((c) => c.url === a.image_url) ?? null
 }
 
-/** Not free-licensed (an outlet's own photo, or an AI remake of one) and nobody confirmed rights yet. */
-export function imageRightsUnconfirmed(a: { image_url?: string | null; image_candidates?: ImageCandidate[] | null }): boolean {
-  const c = chosenImage(a)
-  return Boolean(c && !c.safe && !c.rights_confirmed)
+/** A picture in use (the main one, or one inside the story) is not free-licensed (an outlet's own photo, or an AI
+ *  remake of one) and nobody confirmed rights yet. */
+export function imageRightsUnconfirmed(a: { image_url?: string | null; image_candidates?: ImageCandidate[] | null; body_md?: string }): boolean {
+  const placed = storyPictures(a.body_md)
+  return (a.image_candidates ?? []).some(
+    (c) => !c.safe && !c.rights_confirmed && (c.url === a.image_url || placed.some((p) => samePicture(p.url, c.url))),
+  )
 }
 
 export function reviewRisks(a: {
@@ -419,6 +423,7 @@ export function reviewRisks(a: {
   originality_detail: Originality | null
   image_url?: string | null
   image_candidates?: ImageCandidate[] | null
+  body_md?: string
 }): ReviewRisk[] {
   const risks: ReviewRisk[] = []
   if (a.fact_check?.verdict === 'fail') risks.push('fact_check_failed')
@@ -444,8 +449,8 @@ export interface Originality {
 /** Fallback for drafts written before the threshold was stored on them. */
 export const DEFAULT_OVERLAP_THRESHOLD = 0.12
 
-/** What PATCH /api/articles/{id} accepts: article fields, plus confirming rights to the current image. */
-export type ArticlePatch = Partial<ArticleDetail> & { image_rights_confirmed?: boolean }
+/** What PATCH /api/articles/{id} accepts: article fields, plus confirming rights to the main image (or the one at image_rights_url). */
+export type ArticlePatch = Partial<ArticleDetail> & { image_rights_confirmed?: boolean; image_rights_url?: string }
 
 export interface ArticleDetail {
   id: number

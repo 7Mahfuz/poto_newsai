@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from app.config import get_settings
 from app.models import GeneratedArticle
-from app.services import originality
+from app.services import body_images, originality
 
 # Machine-readable risk codes; the UI maps them to friendly text.
 FACT_FAIL = "fact_check_failed"
@@ -24,21 +24,23 @@ def chosen_image(a: GeneratedArticle) -> dict | None:
 
 
 def image_rights_unconfirmed(a: GeneratedArticle) -> bool:
-    """The draft shows a photo that isn't free-licensed (an outlet's own, or an AI remake of one) and no
+    """The draft shows (as its main picture or inside the story) a photo that isn't free-licensed (an outlet's own, or an AI remake of one) and no
     editor has said the newsroom has rights to it."""
-    c = chosen_image(a)
-    return bool(c) and not c.get("safe") and not c.get("rights_confirmed")
+    used = body_images.urls(a.body_md)
+    return any(not c.get("safe") and not c.get("rights_confirmed")
+               for c in a.image_candidates or [] if c.get("url") and (c["url"] == a.image_url or body_images.has(used, c["url"])))
 
 
-def confirm_image_rights(a: GeneratedArticle, editor: str | None = None) -> None:
-    """Record that the newsroom has rights to the current image (on its picker entry)."""
-    if not a.image_url:
+def confirm_image_rights(a: GeneratedArticle, editor: str | None = None, url: str | None = None) -> None:
+    """Record that the newsroom has rights to the main picture, or the one at `url` (on its picker entry)."""
+    url = url or a.image_url
+    if not url:
         return
     stamp = {"rights_confirmed": True, "rights_confirmed_at": datetime.now(timezone.utc).isoformat()}
     if editor:
         stamp["rights_confirmed_by"] = editor
     # New list: JSON columns don't track in-place edits.
-    a.image_candidates = [{**c, **stamp} if c.get("url") == a.image_url else c for c in a.image_candidates or []]
+    a.image_candidates = [{**c, **stamp} if c.get("url") == url else c for c in a.image_candidates or []]
 
 
 def review_risks(a: GeneratedArticle) -> list[str]:
@@ -60,7 +62,7 @@ def recheck_originality(a: GeneratedArticle) -> None:
     """Re-score the (edited) body against the sources. Cheap: no LLM call."""
     old = a.originality_detail or {}
     threshold = old.get("threshold", get_settings().originality_max_overlap)
-    score, detail = originality.check(a.body_md, {s.id: s.text or "" for s in a.sources})
+    score, detail = originality.check(a.body_text, {s.id: s.text or "" for s in a.sources})
     detail["threshold"] = threshold
     detail["flagged"] = (1 - score) > threshold
     detail["rewritten"] = old.get("rewritten", False)

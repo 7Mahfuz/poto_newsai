@@ -1052,6 +1052,24 @@ exception for background), `social_posts` notes, `api/articles.recheck_article`;
 Frontend: `lib/words.ts`, `Review.tsx` (background list, toast, hints), `types.ts`, tone labels in `NewsScan.tsx`,
 `LiveDesk.tsx`, `OpportunityStoryDialog.tsx`, `Radar.tsx`.
 
+## 60. Pictures anywhere in the story ✅ (2026-12-25, not deployed)
+
+On every Review page (Potomac24, MedTech, General), an editor can put any number of pictures between the paragraphs.
+
+- **Add pictures to the story** (or the small **+ Picture** button between two paragraphs) opens a window: choose several
+  of the article's pictures, upload one or more files with a credit, and say where they go.
+- **Drag and drop:** a thumbnail from the Images list, files from the computer, or a picture already in the story. A line
+  shows where it will land.
+- Each placed picture can be moved up or down, given a caption, or taken out. Changes save at once, with **Undo**.
+- **Edit text** shows a picture as one short line, `[Picture 1: caption]`. Move the line to move it, delete it to remove it.
+- **Rights:** an outlet's photo inside the story needs "We have rights" like the main picture; approving warns otherwise.
+- The AI and the checks never see the pictures. Rewrites and quick edits put them back at about the same depth. The PDF
+  shows them.
+
+Stored as normal Markdown image lines in the story text: no database migration.
+Files: `backend/app/services/body_images.py`, `frontend/src/lib/bodyImages.ts`, `frontend/src/components/StoryBody.tsx`,
+`frontend/src/pages/Review.tsx`. Tests: `backend/tests/test_body_images.py`, `frontend/tests/bodyImages.test.ts`.
+
 ## 59. Source list popup on the review and Daily Desk pages ✅ (2026-12-25, not deployed)
 
 **Source list** (next to the main button) on Potomac24 and MedTech News Review and both Daily Desks opens the page's list in a popup, so editors no longer leave the page to see links or add a source.

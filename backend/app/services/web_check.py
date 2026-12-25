@@ -297,7 +297,7 @@ def check_article(db, a, query: str | None = None, providers: list[str] | None =
     if strict:
         lead = next((s.text for s in titled if s.title == headline and s.text), "") or (real[0].text if real and real[0].text else "")
         judge_by = fuller_headline(headline, org, lead)
-    res = check(headline, when, org, draft_text=f"{a.headline}\n{a.dek or ''}\n{a.body_md}",
+    res = check(headline, when, org, draft_text=f"{a.headline}\n{a.dek or ''}\n{a.body_text}",
                 source_texts=[f"{s.title or ''}\n{s.text or ''}" for s in a.sources], own_urls=[s.url for s in real],
                 query=query, providers=providers, extra_hits=extra_hits, pages=pages, judge_by=judge_by)
     res["headline"] = headline

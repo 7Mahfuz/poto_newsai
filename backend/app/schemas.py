@@ -296,6 +296,8 @@ class ArticlePatch(BaseModel):
     image_credit: str | None = None
     # The editor confirms the newsroom has rights to the current image (an outlet's photo or a remake of one).
     image_rights_confirmed: bool | None = None
+    # Which picture that is about: one placed in the story. Not given: the main picture.
+    image_rights_url: str | None = Field(None, max_length=2000)
     reviewer_notes: str | None = None
     rating: Literal[-1, 0, 1] | None = None
 
@@ -348,6 +350,7 @@ class ImageUploadIn(BaseModel):
 
     upload_id: str = Field(min_length=32, max_length=32, pattern="^[0-9a-f]{32}$")
     credit: str | None = Field(None, max_length=300)
+    select: bool = True  # make it the main picture; False: only add it to the list (for a place in the story)
 
 
 class ImageTextIn(BaseModel):

@@ -168,12 +168,17 @@ def candidate(db, headline: str, label: str | None = None, org_name: str | None 
     }
 
 
-def drop_uploads(db, cards: list[dict]) -> None:
-    """Delete replaced cards' stored pictures (a card is redrawn whenever the headline or logo changes)."""
+def drop_uploads(db, cards: list[dict], body_md: str | None = None) -> None:
+    """Delete replaced cards' stored pictures (a card is redrawn whenever the headline or logo changes). One the
+    editor placed in the story (body_md) is kept: the story still shows it."""
     from app.models import Upload
+    from app.services import body_images
     from app.services.daily_desk import _UPLOAD_URL
 
+    used = body_images.urls(body_md)
     for c in cards:
+        if body_images.has(used, c.get("url")):
+            continue
         m = _UPLOAD_URL.search(c.get("url") or "")
         up = db.get(Upload, m.group(1)) if m else None
         if up is not None:

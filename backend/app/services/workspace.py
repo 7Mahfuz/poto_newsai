@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import GeneratedArticle, Workspace, WorkspaceItem, WorkspaceMessage, utcnow
+from app.services import body_images
 from app.services.llm.router import LLMError, get_router
 from app.services.prompts_store import get_active, house_system
 from app.services.transcript import PART_CHARS, EventDetails, clean_transcript, split_parts
@@ -420,13 +421,14 @@ def revise_draft(db: Session, ws: Workspace, article: GeneratedArticle, instruct
     prompt = get_active(db, "polish")
     user = (
         f"INSTRUCTION: {instruction}\nUse only facts already in the article or in the MATERIALS below; never invent any.\n\n"
-        f"ARTICLE BODY:\n{article.body_md}\n\n---\nFor reference only:\n{ctx}"
+        f"ARTICLE BODY:\n{article.body_text}\n\n---\nFor reference only:\n{ctx}"
     )
     data, model = get_router().complete_json("polish", house_system(prompt.system), user)
     after = str(data.get("body_md") or "").strip()
     if not after:
         raise LLMError("The AI returned an empty text")
     before = article.body_md
+    after = body_images.put_back(after, before)  # the pictures placed in the story stay
     article.body_md = after
     summary = str(data.get("summary_of_changes") or "").strip() or "Changed as asked."
     asked = WorkspaceMessage(workspace_id=ws.id, role="user", kind="revision", content=instruction, article_id=article.id)

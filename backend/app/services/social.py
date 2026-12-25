@@ -41,7 +41,7 @@ def _fit_x(post: str) -> str:
 
 
 def clean_pack(data: dict, article: GeneratedArticle) -> dict:
-    body = _norm(f"{article.headline} {article.dek or ''} {article.body_md}")
+    body = _norm(f"{article.headline} {article.dek or ''} {article.body_text}")
     cards = []
     for c in data.get("cards") or []:
         if not isinstance(c, dict):
@@ -82,7 +82,7 @@ def build(db: Session, article: GeneratedArticle, note: str | None = None) -> di
     prompt = get_active(db, "social_pack")
     user = (
         f"HEADLINE: {article.headline}\nDEK: {article.dek or ''}\nCATEGORY: {article.category}\n"
-        f"TAGS: {', '.join(article.tags or [])}\n\nARTICLE:\n{article.body_md}"
+        f"TAGS: {', '.join(article.tags or [])}\n\nARTICLE:\n{article.body_text}"
     )
     if note and note.strip():
         user += f"\n\nEDITOR NOTE (tone, audience, focus; never a reason to add facts): {note.strip()[:500]}"

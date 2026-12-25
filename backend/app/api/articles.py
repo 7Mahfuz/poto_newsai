@@ -28,7 +28,7 @@ from app.schemas import (
 from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
 from app.services import claude, daily_desk, draft_info, news_card, editorial, image_edit, images, p24_categories, pdf_export, photo_text, radar, social, social_posts
-from app.services import opportunity_story, web_check
+from app.services import body_images, opportunity_story, web_check
 from app.services import links as link_tools
 from app.services.opportunity_story import is_card_source, regenerate_note, regenerate_prompt
 from app.services.writer import (
@@ -276,6 +276,7 @@ def update_article(
     a = _get(db, article_id)
     data = body.model_dump(exclude_unset=True)
     rights_confirmed = data.pop("image_rights_confirmed", None)
+    rights_url = data.pop("image_rights_url", None)
     if "category" in data:
         if data["category"] not in CATEGORIES:
             raise HTTPException(422, f"Unknown topic. Use one of: {', '.join(CATEGORIES)}")
@@ -286,7 +287,8 @@ def update_article(
         if unknown:
             raise HTTPException(422, f"Not a potomac24.com category: {', '.join(unknown)}. Pick one from the list.")
         data["p24_categories"] = known
-    body_changed = "body_md" in data and data["body_md"] != a.body_md
+    # Placing or moving a picture leaves the text, so its checks still hold.
+    body_changed = "body_md" in data and not body_images.same_text(data["body_md"], a.body_md)
     for k, v in data.items():
         setattr(a, k, v)
     if "headline" in data:
@@ -297,7 +299,7 @@ def update_article(
         editorial.recheck_originality(a)
         editorial.mark_fact_check_stale(a)
     if rights_confirmed:
-        editorial.confirm_image_rights(a, editor)
+        editorial.confirm_image_rights(a, editor, rights_url)
     db.commit()
     return _get(db, article_id)
 
@@ -708,7 +710,7 @@ def redraw_news_card(article_id: int, request: Request, db: Session = Depends(ge
             card = next((c for c in a.image_candidates or [] if c.get("provider") == "card"), None)
         else:
             card = news_card.candidate(db, a.headline, card_label(a.p24_categories, a.category), base_url=_public_base(request))
-            news_card.drop_uploads(db, [c for c in a.image_candidates or [] if c.get("provider") == "card"])
+            news_card.drop_uploads(db, [c for c in a.image_candidates or [] if c.get("provider") == "card"], a.body_md)
             a.image_candidates = [c for c in a.image_candidates or [] if c.get("provider") != "card"]
             daily_desk.add_candidate(a, card)
     except news_card.CardError as e:
@@ -861,7 +863,8 @@ def add_image_link(article_id: int, body: ImageLinkIn, db: Session = Depends(get
 
 @router.post("/{article_id}/images/upload", response_model=ArticleDetail)
 def use_uploaded_image(article_id: int, body: ImageUploadIn, request: Request, db: Session = Depends(get_db)):
-    """Use a photo the editor uploaded: added first to the image list and chosen as the draft's image."""
+    """Use a photo the editor uploaded: added first to the image list and chosen as the draft's image
+    (select=false: only added, to be placed inside the story)."""
     a = _get(db, article_id)
     up = db.get(Upload, body.upload_id)
     if up is None:
@@ -877,7 +880,7 @@ def use_uploaded_image(article_id: int, body: ImageUploadIn, request: Request, d
         "filename": up.filename,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
-    daily_desk.add_candidate(a, cand, select=True)
+    daily_desk.add_candidate(a, cand, select=body.select)
     db.commit()
     return _get(db, article_id)
 
@@ -1025,6 +1028,13 @@ def delete_article(article_id: int, db: Session = Depends(get_db)):
     db.commit()
 
 
+def _stored_picture(db: Session, url: str) -> bytes | None:
+    """An uploaded picture straight from the database (its address may have no host)."""
+    m = daily_desk._UPLOAD_URL.search(url)
+    up = db.get(Upload, m.group(1)) if m else None
+    return up.data if up else None
+
+
 @router.get("/{article_id}/export", response_class=PlainTextResponse)
 def export_article(article_id: int, format: str = "md", db: Session = Depends(get_db)):
     a = _get(db, article_id)
@@ -1034,7 +1044,7 @@ def export_article(article_id: int, format: str = "md", db: Session = Depends(ge
     if format == "pdf":
         name = f"{a.slug or 'article'}-{a.id}.pdf"[:120]
         return Response(
-            pdf_export.article_pdf(a),
+            pdf_export.article_pdf(a, load=lambda url: _stored_picture(db, url) or pdf_export._image(url)),
             media_type="application/pdf",
             headers={"Content-Disposition": f'attachment; filename="{name}"'},
         )

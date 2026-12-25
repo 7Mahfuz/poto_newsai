@@ -625,7 +625,7 @@ def story_pictures(db: Session, gen: GeneratedArticle, item: DeskItem, base_url:
     stock = [c for c in rest if c.get("stock")]
     gen.image_candidates = real + extra + ([card] if card else []) + stock
     if card:
-        news_card.drop_uploads(db, old_cards)
+        news_card.drop_uploads(db, old_cards, gen.body_md)
         if showing_card:
             gen.image_url, gen.image_credit = card["url"], card["credit"]
     db.commit()

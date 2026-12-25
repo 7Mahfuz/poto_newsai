@@ -406,7 +406,7 @@ def _build(count: int, skip_events: bool) -> None:
             for a in articles:
                 n += 1
                 _set_state(db, done=n - 1, step=f"Reading: {a.headline[:90]}")
-                _read_one(db, "article", a.id, a.headline, f"{a.dek or ''}\n\n{a.body_md}", None, a.created_at.date() if a.created_at else None, errors)
+                _read_one(db, "article", a.id, a.headline, f"{a.dek or ''}\n\n{a.body_text}", None, a.created_at.date() if a.created_at else None, errors)
             after = db.scalar(select(func.count()).select_from(Entity)) or 0
             _set_state(db, running=False, done=n, step="Done", added_entities=after - before, errors=errors[:10],
                        finished_at=datetime.now(timezone.utc).isoformat(),
@@ -695,7 +695,7 @@ def gather(db: Session, question: str, budget: int = 45_000) -> list[dict]:
     if terms:
         conds = [func.lower(GeneratedArticle.headline).like(f"%{t}%") for t in terms[:6]]
         for a in db.scalars(select(GeneratedArticle).where(GeneratedArticle.status.in_(["approved", "published"]), or_(*conds)).order_by(GeneratedArticle.created_at.desc()).limit(4)):
-            add({"type": "draft", "key": a.id, "title": a.headline, "text": f"{a.headline}\n{a.body_md[:2500]}", "url": None, "app": f"/review/{a.id}", "date": a.created_at.date().isoformat() if a.created_at else None})
+            add({"type": "draft", "key": a.id, "title": a.headline, "text": f"{a.headline}\n{a.body_text[:2500]}", "url": None, "app": f"/review/{a.id}", "date": a.created_at.date().isoformat() if a.created_at else None})
 
     for i, r in enumerate(records, 1):
         r["ref"] = f"R{i}"

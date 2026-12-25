@@ -523,7 +523,7 @@ def _story_brief(db: Session, article: GeneratedArticle) -> str:
     dates = [s.published_at for s in article.sources if s.published_at and not is_note(s.url)]
     when = min(dates).astimezone(ET).strftime("%b %d, %Y") if dates else "unknown"
     sources = [f"- {s.title or ''} {s.url}".strip() for s in article.sources if s.url.startswith("http")][:8]
-    body = re.sub(r"\s+", " ", article.body_md or "")[:1800]
+    body = re.sub(r"\s+", " ", article.body_text)[:1800]
     return "\n".join(filter(None, [
         f"HEADLINE: {article.headline}",
         f"SUBHEADLINE: {article.dek}" if article.dek else None,
@@ -760,7 +760,7 @@ def picture_prompt(db: Session, article: GeneratedArticle) -> dict:
         f"HEADLINE: {article.headline}",
         f"SUBHEADLINE: {article.dek}" if article.dek else None,
         f"SUMMARY: {article.summary}" if article.summary else None,
-        f"STORY: {_clip(article.body_md or '', 1500)}",
+        f"STORY: {_clip(article.body_text, 1500)}",
         "Write the description for ONE new AI picture for this story: setting, objects, composition, light, colours and "
         "mood, in 60-90 words, at most 550 characters. Follow the house style exactly. Don't copy a real photo, don't "
         "name the organization. In why, say in one sentence what the picture shows and why it fits.",

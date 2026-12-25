@@ -309,8 +309,9 @@ export const api = {
   /** Use a card made in the news card studio (uploaded first with uploadImage). */
   useDesignedCard: (id: number, upload_id: string, template: string, photo_url?: string) =>
     request<ArticleDetail>(`/api/articles/${id}/images/design`, { method: 'POST', body: json({ upload_id, template, photo_url: photo_url || null }) }),
-  useUploadedImage: (id: number, upload_id: string, credit?: string) =>
-    request<ArticleDetail>(`/api/articles/${id}/images/upload`, { method: 'POST', body: json({ upload_id, credit: credit || null }) }),
+  /** select false: only added to the article's pictures (to place inside the story), not made the main one. */
+  useUploadedImage: (id: number, upload_id: string, credit?: string, select = true) =>
+    request<ArticleDetail>(`/api/articles/${id}/images/upload`, { method: 'POST', body: json({ upload_id, credit: credit || null, select }) }),
 
   desk: (day?: string, stream: NewsStream = 'p24') => request<DeskDay>(`/api/desk${qs({ day, stream })}`),
   updateDeskItem: (id: number, body: { section?: DeskSection; action?: 'dismiss' | 'restore' }) =>

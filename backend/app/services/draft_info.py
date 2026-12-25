@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import DeskItem, GeneratedArticle, Opportunity, RawArticle, as_utc
+from app.services import body_images
 from app.services import links as link_tools
 from app.services.opportunity_story import opportunity_id_from_url
 
@@ -34,7 +35,7 @@ _WORD = re.compile(r"[^\W_]+(?:['’.,-][^\W_]+)*")
 def word_count(body_md: str | None) -> int:
     """Words a reader sees in the story's body: link texts count, addresses, markdown marks and the "How to get
     involved" box don't. frontend/src/lib/words.ts counts the same way (live while editing)."""
-    text = link_tools.strip_action_box(body_md)
+    text = link_tools.strip_action_box(body_images.strip(body_md))
     text = _BARE_URL.sub(" ", _MD_LINK.sub(r"\1", _MD_IMAGE.sub(" ", text)))
     return len(_WORD.findall(text))
 

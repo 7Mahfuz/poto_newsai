@@ -148,6 +148,13 @@ class GeneratedArticle(Base):
     sources: Mapped[list[RawArticle]] = relationship(secondary="generated_article_sources")
 
     @property
+    def body_text(self) -> str:
+        """The story's text without the pictures placed in it: what the AI and the checks read."""
+        from app.services.body_images import strip
+
+        return strip(self.body_md)
+
+    @property
     def word_count(self) -> int:
         """Words in the story's body (not counting the "How to get involved" link box): read by the schemas."""
         from app.services.draft_info import word_count

@@ -31,6 +31,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
+import { InStoryBadge, StoryBody } from '../components/StoryBody'
 import { SocialPackCard } from '../components/SocialPack'
 import { SocialBadge, SocialMark, WebsiteBadge } from '../components/SocialBadge'
 import { ActionLinkButton, KeyDateChip, StoryTypeBadge } from '../components/StoryType'
@@ -49,11 +50,13 @@ import { api, mediaUrl } from '../lib/api'
 import { CATEGORY_NAMES, categoryMeta } from '../lib/categories'
 import { useConfirm } from '../lib/confirm'
 import { prepareImage, toBase64 } from '../lib/files'
+import { storyPictures, fromEditable, samePicture, toEditable } from '../lib/bodyImages'
+import { creditOf, DRAG_PICTURE, kindOf, needsRights, ownerOf, shortCredit } from '../lib/pictures'
 import { ago, easternDate, host, isDateOnly, pct } from '../lib/format'
 import { alpha, inkFor } from '../lib/ink'
 import { LENGTH_PRESETS, loadRewritePrefs, MAX_WORDS, MIN_WORDS, rangeProblem, saveRewritePrefs, wordCount, wordsLabel } from '../lib/words'
 import type { RewritePrefs } from '../lib/words'
-import { chosenImage, DEFAULT_OVERLAP_THRESHOLD, imageRightsUnconfirmed, reviewRisks } from '../lib/types'
+import { chosenImage, DEFAULT_OVERLAP_THRESHOLD, reviewRisks } from '../lib/types'
 import type { ArticleDetail, ArticlePatch, FactCheck, HeadlineIdea, ImageCandidate, PolishAction, RawArticleDetail, ReviewAction, ReviewRisk, SourceLink, StoryType } from '../lib/types'
 
 /** Parts of a transcript pasted on the From transcript page, or Funding / Pitch cards: no web page to link to. */
@@ -79,16 +82,16 @@ type TextDraft = { headline: string; dek: string; body_md: string; summary: stri
 const toDraft = (a: ArticleDetail): TextDraft => ({
   headline: a.headline,
   dek: a.dek ?? '',
-  body_md: a.body_md,
+  body_md: toEditable(a.body_md), // pictures as short [Picture 1: …] lines
   summary: a.summary ?? '',
   key_points: (a.key_points ?? []).join('\n'),
   tags: (a.tags ?? []).join(', '),
 })
 
-const fromDraft = (d: TextDraft): Partial<ArticleDetail> => ({
+const fromDraft = (d: TextDraft, saved: string): Partial<ArticleDetail> => ({
   headline: d.headline.trim(),
   dek: d.dek.trim() || null,
-  body_md: d.body_md,
+  body_md: fromEditable(d.body_md, saved),
   summary: d.summary.trim() || null,
   key_points: d.key_points.split('\n').map((k) => k.trim()).filter(Boolean),
   tags: d.tags.split(',').map((t) => t.trim().replace(/^#/, '')).filter(Boolean),
@@ -98,29 +101,8 @@ const RISK_TEXT: Record<ReviewRisk, string> = {
   fact_check_failed: 'The fact check found claims that are unsupported or contradict the sources.',
   fact_check_stale: 'The text was edited after the fact check ran, so its result may no longer be accurate.',
   too_close_to_source: 'The wording is too close to one of the source articles.',
-  image_rights_unconfirmed: "The image is another outlet's photo (or an AI remake of one) and nobody has confirmed we have rights to publish it.",
+  image_rights_unconfirmed: "A picture (the main one, or one inside the story) is another outlet's photo, or an AI remake of one, and nobody has confirmed we have rights to publish it.",
 }
-
-const PROVIDER_LABEL: Record<string, string> = {
-  pexels: 'Pexels',
-  unsplash: 'Unsplash',
-  wikimedia: 'Wikimedia',
-  upload: 'Your upload',
-  ai_generated: 'AI picture',
-  listing: 'Organizer',
-  published: 'Published photo',
-}
-
-/** The credit line for a picture. Drafts written before outlet credits said "reference only": name the site. */
-const creditOf = (c: ImageCandidate) =>
-  c.provider === 'source' && (!c.credit || c.credit.startsWith('Source outlet image')) ? `Photo: ${host(c.link || c.url)}` : c.credit
-
-/** A few words for the thumbnail label: who the photo belongs to. */
-const shortCredit = (c: ImageCandidate) =>
-  c.ai_generated ? 'AI picture' : c.ai_edited ? 'AI-edited' : c.outlet || (c.provider === 'source' ? host(c.link || c.url) : PROVIDER_LABEL[c.provider] || c.credit)
-
-/** Whose photo it is, for sentences ("It belongs to …"). */
-const ownerOf = (c: ImageCandidate) => c.outlet || host(c.link || c.based_on || c.url)
 
 function ReviewDesk({ article }: { article: ArticleDetail }) {
   const qc = useQueryClient()
@@ -217,8 +199,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
     onError: (e: Error) => toast.error("Status didn't change", { description: e.message }),
   })
   const confirm = useConfirm()
-  const confirmRights = async () => {
-    const c = chosenImage(article)
+  const confirmRights = async (c: ImageCandidate | null, credit?: string | null) => {
     if (!c) return
     const ok = await confirm({
       title: 'Confirm we may publish this image?',
@@ -228,13 +209,13 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
             {c.ai_edited ? `This AI-edited image is based on a photo by ${ownerOf(c)}.` : `This photo belongs to ${ownerOf(c)}.`} Confirm only if
             Potomac24 has permission or a licence to publish it (for example a wire subscription or the owner's OK).
           </p>
-          <p>It will be published with the credit “{article.image_credit || creditOf(c)}”, and your name is recorded with the confirmation.</p>
+          <p>It will be published with the credit “{credit || creditOf(c)}”, and your name is recorded with the confirmation.</p>
         </>
       ),
       confirmLabel: 'Yes, we have rights',
       cancelLabel: 'Not sure',
     })
-    if (ok) save.mutate({ image_rights_confirmed: true })
+    if (ok) save.mutate({ image_rights_confirmed: true, image_rights_url: c.url })
   }
   const decide = async (action: ReviewAction) => {
     const risks = action === 'approve' || action === 'publish' ? reviewRisks(article) : []
@@ -331,7 +312,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
           className="min-w-0 overflow-hidden rounded-2xl border border-line-soft bg-proof"
         >
           {article.image_url ? (
-            <HeroImage article={article} onConfirmRights={confirmRights} confirming={save.isPending} />
+            <HeroImage article={article} onConfirmRights={() => void confirmRights(chosenImage(article), article.image_credit)} confirming={save.isPending} />
           ) : (
             <div className="flex items-center gap-2 border-b border-dashed border-line px-6 py-3 text-sm text-faint sm:px-10">
               <ImageOff className="size-4" /> No image chosen yet. Pick one in the Image panel on the left.
@@ -374,7 +355,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
                     disabled={!dirty || !draft.headline.trim() || !draft.body_md.trim()}
                     tip={{ title: 'Save text changes', description: 'Save edits and automatically re-score wording originality.' }}
                     disabledReason={!draft.headline.trim() || !draft.body_md.trim() ? 'Headline and body are required.' : !dirty ? 'No unsaved edits yet.' : undefined}
-                    onClick={() => saveText.mutate(fromDraft(draft))}
+                    onClick={() => saveText.mutate(fromDraft(draft, article.body_md))}
                   >
                     Save changes
                   </Button>
@@ -392,7 +373,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
                 <Field label="Subheadline">
                   <Input value={draft.dek} onChange={(e) => setDraft({ ...draft, dek: e.target.value })} placeholder="One sentence under the headline" />
                 </Field>
-                <Field label={`Body · ${wordCount(draft.body_md).toLocaleString()} words`} hint="Markdown: blank line between paragraphs, ## for subheads. Saving re-checks the wording against the sources.">
+                <Field label={`Body · ${wordCount(fromEditable(draft.body_md, article.body_md)).toLocaleString()} words`} hint={`Markdown: blank line between paragraphs, ## for subheads. ${storyPictures(article.body_md).length ? 'A [Picture 1: …] line is a picture: move the line to move it, delete the line to take it out. ' : ''}Saving re-checks the wording against the sources.`}>
                   <Textarea value={draft.body_md} onChange={(e) => setDraft({ ...draft, body_md: e.target.value })} rows={22} className="font-serif text-[1.0625rem]" />
                 </Field>
                 <Field label="Summary">
@@ -414,9 +395,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
                 <Tip tip={{ title: 'Length', description: 'Words in the story body, not counting the headline, subheadline or the “How to get involved” box. Set a word range under Rewrite with AI.' }}>
                   <p className="mt-4 inline-block text-xs uppercase tracking-wider text-faint">{wordsLabel(article.word_count)}</p>
                 </Tip>
-                <div className="prose dark:prose-invert mt-4 max-w-none font-serif text-[1.125rem] leading-[1.75] prose-p:text-ink/90 prose-headings:font-display prose-headings:tracking-tight prose-a:text-accent prose-strong:text-ink prose-blockquote:border-accent/60">
-                  <Markdown>{article.body_md}</Markdown>
-                </div>
+                <StoryBody article={article} onUpdated={refresh} onConfirmRights={(c) => void confirmRights(c)} />
                 <p className="mt-8 border-t border-line-soft pt-4 text-sm text-faint">
                   {article.sources.length > 0 && article.sources.every(isCard)
                     ? 'Based on Funding and Pitch competition cards checked by the newsroom.'
@@ -971,7 +950,7 @@ function Decision({
           <p className="mt-2 flex items-start gap-1.5 text-xs text-accent">
             <ShieldAlert className="mt-px size-3.5 shrink-0" />
             {risks.length === 1 ? '1 open warning' : `${risks.length} open warnings`}
-            {risks.includes('image_rights_unconfirmed') ? ' (see the image and Checks)' : ' in Checks'}. You will be asked to confirm.
+            {risks.includes('image_rights_unconfirmed') ? ' (see the pictures and Checks)' : ' in Checks'}. You will be asked to confirm.
           </p>
         )
       )}
@@ -1248,7 +1227,7 @@ function Regenerate({
               ? prefs.useWeb
                 ? 'This can take 2–3 minutes. You can keep reading the draft meanwhile.'
                 : 'Usually under a minute.'
-              : 'Replaces the current text and re-runs every check. Manual edits are not kept.'}
+              : 'Replaces the current text and re-runs every check. Your text edits are not kept; pictures placed in the story are.'}
           </p>
         </div>
       )}
@@ -1266,7 +1245,6 @@ const POLISH: { action: PolishAction; label: string; hint: string }[] = [
   { action: 'tighten', label: 'Tighten', hint: 'Remove repetition and fix grammar and Reuters style, same length' },
 ]
 
-const words = (text: string) => text.split(/\s+/).filter(Boolean).length
 
 /** Headline ideas and quick edits. Every suggestion is previewed; nothing changes until the editor accepts it. */
 function AiTools({
@@ -1296,9 +1274,9 @@ function AiTools({
         body: (
           <div className="space-y-2">
             {r.summary_of_changes && <p>{r.summary_of_changes}</p>}
-            <p className="font-mono text-[0.6875rem] text-faint">{words(article.body_md)} → {words(r.body_md)} words</p>
+            <p className="font-mono text-[0.6875rem] text-faint">{wordCount(article.body_md)} → {wordCount(r.body_md)} words</p>
             <div className="prose prose-sm max-h-72 max-w-none overflow-y-auto rounded-lg border border-line-soft bg-panel-2/40 p-3 text-ink dark:prose-invert">
-              <Markdown>{r.body_md}</Markdown>
+              <Markdown components={{ img: ({ src, alt }) => <SafeImg src={src as string} alt={alt} /> }}>{r.body_md}</Markdown>
             </div>
             <p>Using it replaces the story text. The wording check re-runs; run the fact check again before approving.</p>
           </div>
@@ -1654,7 +1632,7 @@ function HeroPicture({ full, thumb }: { full: string; thumb?: string }) {
 
 function HeroImage({ article, onConfirmRights, confirming }: { article: ArticleDetail; onConfirmRights: () => void; confirming: boolean }) {
   const c = chosenImage(article)
-  const unconfirmed = imageRightsUnconfirmed(article)
+  const unconfirmed = Boolean(c && needsRights(c))
   const credit = article.image_credit || (c ? creditOf(c) : '')
   return (
     <figure>
@@ -1722,29 +1700,12 @@ function HeroImage({ article, onConfirmRights, confirming }: { article: ArticleD
   )
 }
 
-/** What kind of picture a candidate is, for its label in the picker. */
-function kindOf(c: ImageCandidate): string {
-  if (c.text_added) return 'With text'
-  if (c.provider === 'congress') return 'Official portrait'
-  if (c.person) return 'Portrait'
-  if (c.ai_edited) return 'AI remake'
-  if (c.ai_generated) return 'AI picture'
-  if (c.provider === 'card') return 'News card'
-  if (c.provider === 'design') return 'Designed card'
-  if (c.provider === 'source') return 'Story photo'
-  if (c.provider === 'company') return 'Company photo'
-  if (c.provider === 'coverage') return c.coverage_verdict === 'maybe' ? 'Other coverage?' : 'Other coverage'
-  if (c.provider === 'link') return 'Added by link'
-  if (c.provider === 'upload') return 'Upload'
-  if (c.stock) return 'Stock photo'
-  return 'Free photo'
-}
-
 function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; onPick: (c: ImageCandidate) => void; onUpdated: (d: ArticleDetail) => void }) {
   const all = article.image_candidates ?? []
   // Stock photos show nothing of the story: kept out of sight unless the editor asks (or one is in use).
   const stock = all.filter((c) => c.stock && c.url !== article.image_url)
   const [showStock, setShowStock] = useState(false)
+  const placed = storyPictures(article.body_md)
   const candidates = showStock ? all : all.filter((c) => !stock.includes(c))
   const card = all.find((c) => c.provider === 'card')
   const [studioOpen, setStudioOpen] = useState(false)
@@ -1798,8 +1759,12 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
       <div id="image-panel" />
       <div className="flex items-baseline justify-between gap-2">
         <Eyebrow>Images{all.length > 0 && ` · ${all.length}`}</Eyebrow>
-        {candidates.length > 1 && <span className="text-[0.6875rem] text-faint">Click one to use it</span>}
-      </div>
+              </div>
+      {candidates.length > 0 && (
+        <p className="mt-1 text-xs text-muted">
+          <strong className="font-medium text-ink">Click</strong> one to make it the main picture, or <strong className="font-medium text-ink">drag</strong> it to any place in the story.
+        </p>
+      )}
       <p className="mt-1 text-xs text-faint">
         Real pictures come first: the story's own photos, the company's, and the Potomac24 news card. No AI picture is made unless you ask below.
       </p>
@@ -1842,7 +1807,8 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
           <div className="mt-3 grid grid-cols-2 gap-2">
             {candidates.map((c) => {
               const active = c.url === article.image_url
-              const caution = !c.safe && !c.rights_confirmed
+              const caution = needsRights(c)
+              const inStory = placed.some((p) => samePicture(p.url, c.url))
               return (
                 <Tip
                   key={c.url}
@@ -1865,12 +1831,26 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
                       .join(' · '),
                   }}
                 >
-                  <button
+                  {/* Not a <button>: Firefox can't drag those. */}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={active}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData(DRAG_PICTURE, c.url)
+                      e.dataTransfer.effectAllowed = 'copy'
+                    }}
                     onClick={() => onPick(c)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return
+                      e.preventDefault()
+                      onPick(c)
+                    }}
                     aria-label={`Use image: ${creditOf(c)}`}
-                    className={clsx('group relative aspect-[4/3] overflow-hidden rounded-lg border-2 transition-all', active ? 'border-accent ring-2 ring-accent/30' : 'border-transparent hover:border-line')}
+                    className={clsx('group relative cursor-pointer aspect-[4/3] overflow-hidden rounded-lg border-2 transition-all', active ? 'border-accent ring-2 ring-accent/30' : 'border-transparent hover:border-line')}
                   >
-                    <SafeImg src={c.thumb ?? c.url} alt={c.alt ?? ''} loading="lazy" className="size-full object-cover transition-transform group-hover:scale-[1.03]" />
+                    <SafeImg src={c.thumb ?? c.url} alt={c.alt ?? ''} loading="lazy" draggable={false} className="size-full object-cover transition-transform group-hover:scale-[1.03]" />
                     <span className="absolute left-1 top-1 flex items-center gap-1">
                       <span className="rounded bg-canvas/90 px-1.5 py-px font-mono text-[0.5625rem] uppercase tracking-wide text-ink">{kindOf(c)}</span>
                       {caution && (
@@ -1887,7 +1867,8 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
                         <Check className="size-2.5" /> In use
                       </span>
                     )}
-                  </button>
+                    {inStory && <InStoryBadge className="absolute bottom-6 right-1" />}
+                  </div>
                 </Tip>
               )
             })}

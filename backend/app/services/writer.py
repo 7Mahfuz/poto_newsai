@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import GeneratedArticle, GeneratedArticleSource, RawArticle, StoryCluster
-from app.services import images, news_card, originality, p24_categories, pubdate
+from app.services import body_images, images, news_card, originality, p24_categories, pubdate
 from app.services import links as link_tools
 from app.services import story_type as story_types
 from app.services.categories import normalize_category
@@ -276,7 +276,7 @@ def write_article(
     user = "FACT SHEETS:\n\n" + _fact_sheets(sources)
     if previous is not None:
         # Without its link box: a fresh one is added after writing.
-        old_body = link_tools.strip_action_box(previous.body_md)
+        old_body = link_tools.strip_action_box(previous.body_text)
         user = f"PUBLISHED VERSION:\nHEADLINE: {previous.headline}\nDEK: {previous.dek or ''}\n\n{old_body}\n\n" + user
     if style_note:
         user += f"\n\nEDITOR NOTE: {style_note}"
@@ -334,7 +334,7 @@ POLISH_INSTRUCTIONS = {
 
 def headline_options(db: Session, article: GeneratedArticle) -> list[dict]:
     prompt = get_active(db, "headlines")
-    user = f"CURRENT HEADLINE: {article.headline}\nDEK: {article.dek or ''}\n\nARTICLE:\n{article.body_md}"
+    user = f"CURRENT HEADLINE: {article.headline}\nDEK: {article.dek or ''}\n\nARTICLE:\n{article.body_text}"
     data, _ = get_router().complete_json("headlines", house_system(prompt.system), user)
     out = []
     for o in data.get("options") or []:
@@ -353,11 +353,13 @@ def polish_body(db: Session, body_md: str, action: str, note: str | None = None)
     prompt = get_active(db, "polish")
     instruction = POLISH_INSTRUCTIONS[action] + (f" Also: {note}" if note else "")
     body_md, box = link_tools.split_action_box(body_md)  # the link box is kept word for word, not polished
+    before, body_md = body_md, body_images.strip(body_md)  # and so are the pictures placed in the story
     data, model = get_router().complete_json("polish", house_system(prompt.system), f"INSTRUCTION: {instruction}\n\nARTICLE BODY:\n{body_md}")
     text = str(data.get("body_md") or "").strip()
     if not text:
         raise LLMError("The AI returned an empty text")
-    text = f"{link_tools.strip_action_box(text)}\n\n{box}" if box else text
+    text = body_images.put_back(link_tools.strip_action_box(text) if box else text, before)
+    text = f"{text}\n\n{box}" if box else text
     return {"body_md": text, "summary_of_changes": data.get("summary_of_changes"), "model": model}
 
 
@@ -374,6 +376,7 @@ def fact_check(db: Session, body_md: str, sources: list[RawArticle], background:
     """The AI fact check of a story against its fact sheets. `background`: the general background the writer added
     (kept on the result, so the Review page can show it for the editors to verify)."""
     prompt = get_active(db, "factcheck")
+    body_md = body_images.strip(body_md)
     user = f"ARTICLE:\n{body_md}\n\nFACT SHEETS:\n{_fact_sheets(sources)}"
     background = background_in(body_md, background)
     if background:
@@ -510,6 +513,8 @@ def generate_from_sources(
     checks = fact_check(db, article["body_md"], sources, background=article.get("background"))
     # Apply / register / donate / volunteer / take-part links, highlighted at the end (after the checks, so
     # the box's link texts never count as copied wording or as claims).
+    if existing is not None:  # the pictures the editor placed in the story stay in it
+        article["body_md"] = body_images.put_back(article["body_md"], link_tools.strip_action_box(existing.body_md))
     article["body_md"] = link_tools.with_action_box(article["body_md"], link_tools.story_action_links(sources))
     candidates = image_candidates(db, article, sources, provided_images)
     try:
@@ -521,6 +526,11 @@ def generate_from_sources(
     except news_card.CardError as e:
         log.info("No news card: %s", e)
     chosen = default_image(candidates)
+    if existing is not None and (used := body_images.urls(existing.body_md)):
+        # Pictures placed in the story stay in the list as they were (credit, confirmed rights).
+        placed = {c["url"]: c for c in existing.image_candidates or [] if body_images.has(used, c.get("url"))}
+        listed = {c.get("url") for c in candidates}
+        candidates = [placed.get(c.get("url"), c) for c in candidates] + [c for u, c in placed.items() if u not in listed]
 
     fields = dict(
         cluster_id=cluster.id if cluster else None,
@@ -550,7 +560,7 @@ def generate_from_sources(
     )
     if existing is not None:
         gen = existing
-        news_card.drop_uploads(db, [c for c in existing.image_candidates or [] if c.get("provider") == "card"])
+        news_card.drop_uploads(db, [c for c in existing.image_candidates or [] if c.get("provider") == "card"], existing.body_md)
         for k, v in fields.items():
             setattr(gen, k, v)
         gen.reviewed_at = None

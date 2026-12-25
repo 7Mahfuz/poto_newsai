@@ -1,3 +1,4 @@
+import { withoutPictures } from './bodyImages'
 import { ACTION_BOX_TITLE } from './storyTypes'
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -9,7 +10,7 @@ const WORD = /[\p{L}\p{N}]+(?:['’.,-][\p{L}\p{N}]+)*/gu
 /** Words a reader sees in a story's body. Counts the same way as the server (backend draft_info.word_count):
  *  link texts count; addresses, markdown marks and the link box don't. */
 export function wordCount(md: string | null | undefined): number {
-  const text = (md ?? '')
+  const text = withoutPictures(md ?? '')
     .replace(BOX, '\n')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')

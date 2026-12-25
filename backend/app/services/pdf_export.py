@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import re
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 import httpx
@@ -15,6 +16,7 @@ from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 
 from app.models import GeneratedArticle
+from app.services import body_images
 from app.services.fetch.http import check_url_allowed
 
 MAX_IMAGE_BYTES = 8_000_000
@@ -47,7 +49,7 @@ def inline_md(text: str) -> str:
 
 
 def blocks(body_md: str) -> list[tuple[str, str]]:
-    """("h", text) headings, ("li", text) bullets, ("quote", text), ("p", text) paragraphs."""
+    """("img", its markdown line) pictures, ("h", text) headings, ("li", text) bullets, ("quote", text), ("p", text) paragraphs."""
     out: list[tuple[str, str]] = []
     para: list[str] = []
 
@@ -60,6 +62,9 @@ def blocks(body_md: str) -> list[tuple[str, str]]:
         line = raw.strip()
         if not line:
             flush()
+        elif body_images.LINE.match(line):
+            flush()
+            out.append(("img", line))
         elif m := re.match(r"^#{1,6}\s+(.*)", line):
             flush()
             out.append(("h", m.group(1)))
@@ -105,7 +110,29 @@ class _Doc(FPDF):
         self.cell(18, 5, f"Page {self.page_no()}/{{nb}}", align="R")
 
 
-def article_pdf(a: GeneratedArticle, image_bytes: bytes | None = None, fetch_image: bool = True) -> bytes:
+def _draw(pdf: FPDF, data: bytes, credit: str | None) -> None:
+    """A picture across the page (at most MAX_IMAGE_HEIGHT tall) with its credit under it."""
+    try:
+        from PIL import Image
+
+        w = pdf.epw
+        with Image.open(io.BytesIO(data)) as im:
+            ratio = im.height / im.width if im.width else 0.5
+        h = min(w * ratio, MAX_IMAGE_HEIGHT)
+        iw = h / ratio if ratio else w
+        pdf.image(io.BytesIO(data), x=pdf.l_margin + (w - iw) / 2, w=iw, h=h)
+        if credit:
+            pdf.set_font("Helvetica", "", 7.5)
+            pdf.set_text_color(*MUTED)
+            pdf.multi_cell(w, 4, clean(credit), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.ln(4)
+    except Exception:  # noqa: BLE001 - unsupported image format: export without it
+        pass
+
+
+def article_pdf(a: GeneratedArticle, image_bytes: bytes | None = None, fetch_image: bool = True,
+                load: Callable[[str], bytes | None] | None = None) -> bytes:
+    """load: reads a picture's bytes from its address (None: download it)."""
     exported = datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC")
     status = STATUS_LABEL.get(a.status, a.status.upper())
     pdf = _Doc(clean(f"Potomac24 / NewsAI  -  {status}  -  article #{a.id}  -  exported {exported}"))
@@ -131,27 +158,19 @@ def article_pdf(a: GeneratedArticle, image_bytes: bytes | None = None, fetch_ima
         pdf.multi_cell(w, 6.5, clean(a.dek), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.ln(4)
 
-    data = image_bytes if image_bytes is not None else (_image(a.image_url) if a.image_url and fetch_image else None)
+    load = load or _image
+    data = image_bytes if image_bytes is not None else (load(a.image_url) if a.image_url and fetch_image else None)
     if data:
-        try:
-            from PIL import Image
-
-            with Image.open(io.BytesIO(data)) as im:
-                ratio = im.height / im.width if im.width else 0.5
-            h = min(w * ratio, MAX_IMAGE_HEIGHT)
-            iw = h / ratio if ratio else w
-            pdf.image(io.BytesIO(data), x=pdf.l_margin + (w - iw) / 2, w=iw, h=h)
-            if a.image_credit:
-                pdf.set_font("Helvetica", "", 7.5)
-                pdf.set_text_color(*MUTED)
-                pdf.multi_cell(w, 4, clean(a.image_credit), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-            pdf.ln(4)
-        except Exception:  # noqa: BLE001 - unsupported image format: export without it
-            pass
+        _draw(pdf, data, a.image_credit)
 
     for kind, text in blocks(a.body_md):
         pdf.set_text_color(*INK)
-        if kind == "h":
+        if kind == "img":
+            picture = body_images.parse(text) or {}
+            if fetch_image and picture and (data := load(picture["url"])):
+                pdf.ln(1.5)
+                _draw(pdf, data, picture["caption"])
+        elif kind == "h":
             pdf.ln(2)
             pdf.set_font("Helvetica", "B", 13)
             pdf.multi_cell(w, 7, inline_md(text).replace("__", "").replace("**", ""), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
