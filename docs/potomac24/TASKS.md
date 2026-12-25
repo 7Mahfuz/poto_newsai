@@ -1052,6 +1052,15 @@ exception for background), `social_posts` notes, `api/articles.recheck_article`;
 Frontend: `lib/words.ts`, `Review.tsx` (background list, toast, hints), `types.ts`, tone labels in `NewsScan.tsx`,
 `LiveDesk.tsx`, `OpportunityStoryDialog.tsx`, `Radar.tsx`.
 
+## 59. Source list popup on the review and Daily Desk pages ✅ (2026-12-25, not deployed)
+
+**Source list** (next to the main button) on Potomac24 and MedTech News Review and both Daily Desks opens the page's list in a popup, so editors no longer leave the page to see links or add a source.
+- **Potomac24:** the same popup as on the Potomac24 news page: links, search, Add organization, edit, remove, import. "Test or follow" goes to that organization's feeds there (`/sources/potomac24?feeds=<id>`).
+- **MedTech:** organizations and people with their links, search, Add organization, Add person, edit; opening one shows its links to add, confirm or remove.
+- General News has no button: its websites are a fixed file, not editable in the app.
+
+Code: `components/SourceListButton.tsx`, `pages/MedtechSourceList.tsx`, `lib/useMedtech.ts` (shared with `MarylandMedTech.tsx`). No server change.
+
 ## 58. "Being written" shows only the page's own stories ✅ (2026-12-25, not deployed)
 
 The box on every review page listed the stories of all three news lists, so MedTech News Review showed Potomac24 stories. Each page now lists, counts and clears only its own; the menu badges too. `GET /api/draft-jobs` gives each job's `stream`; `POST /api/draft-jobs/clear-finished?stream=` clears one list.

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
 import { ArrowUpRight, Building2, Check, CircleAlert, Globe, HeartPulse, LoaderCircle, MapPin, Newspaper, Pencil, Plus, RefreshCw, Rss, Search, Trash2, UserRound } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -11,6 +11,7 @@ import { useConfirm } from '../lib/confirm'
 import { ago, host, plural } from '../lib/format'
 import { FOUND_ON, PLATFORM_NAME, medtechApi } from '../lib/medtech'
 import type { LinkPlatform, MedtechLink, MedtechOrg, MedtechOverview, MedtechPerson, MedtechStatus } from '../lib/medtech'
+import { useMedtech } from '../lib/useMedtech'
 import { OrgForm, PersonForm } from './MedtechForms'
 import { Modal } from './workspace/shared'
 
@@ -41,7 +42,7 @@ function Mark({ platform }: { platform: LinkPlatform }) {
 }
 
 /** One row of small icons; a dot marks links an editor still has to check. */
-function LinkIcons({ links }: { links: MedtechLink[] }) {
+export function LinkIcons({ links }: { links: MedtechLink[] }) {
   if (!links.length) return <span className="text-xs text-faint">None found</span>
   return (
     <div className="flex flex-wrap gap-1.5">
@@ -203,7 +204,7 @@ function OtherSite({ org }: { org: MedtechOrg }) {
   )
 }
 
-function PersonDialog({ person, org, section, busy, onClose, onOrg, onEdit }: { person: MedtechPerson; org?: MedtechOrg; section?: string; busy: boolean; onClose: () => void; onOrg: (id: number) => void; onEdit: () => void }) {
+export function PersonDialog({ person, org, section, busy, onClose, onOrg, onEdit }: { person: MedtechPerson; org?: MedtechOrg; section?: string; busy: boolean; onClose: () => void; onOrg: (id: number) => void; onEdit: () => void }) {
   const detail = useQuery({ queryKey: [...KEY, 'person', person.id], queryFn: () => medtechApi.person(person.id) })
   const d = detail.data
   const p = d?.profile
@@ -261,7 +262,7 @@ function PersonDialog({ person, org, section, busy, onClose, onOrg, onEdit }: { 
   )
 }
 
-function OrgDialog({ org, people, busy, onClose, onPerson, onEdit }: { org: MedtechOrg; people: MedtechPerson[]; busy: boolean; onClose: () => void; onPerson: (id: number) => void; onEdit: () => void }) {
+export function OrgDialog({ org, people, busy, onClose, onPerson, onEdit }: { org: MedtechOrg; people: MedtechPerson[]; busy: boolean; onClose: () => void; onPerson: (id: number) => void; onEdit: () => void }) {
   return (
     <Modal open wide title={org.name} onClose={onClose}>
       <div className="space-y-6 p-5">
@@ -288,7 +289,7 @@ function OrgDialog({ org, people, busy, onClose, onPerson, onEdit }: { org: Medt
   )
 }
 
-function Progress({ status }: { status: MedtechStatus }) {
+export function Progress({ status }: { status: MedtechStatus }) {
   if (status.running)
     return (
       <Card className="mb-6 p-4">
@@ -325,18 +326,7 @@ export function MarylandMedTech() {
   const [open, setOpen] = useState<{ kind: 'person' | 'org'; id: number } | null>(null)
   const [form, setForm] = useState<{ kind: 'person' | 'org'; id?: number } | null>(null)
 
-  const data = useQuery({ queryKey: KEY, queryFn: medtechApi.overview })
-  const status = useQuery({ queryKey: [...KEY, 'status'], queryFn: medtechApi.status, refetchInterval: (q) => (q.state.data?.running ? 2500 : false) })
-  const st = status.data ?? data.data?.status
-  const wasRunning = useRef(false)
-  useEffect(() => {
-    if (wasRunning.current && st && !st.running) {
-      const r = st.result
-      if (r) toast.success('Update finished', { description: `${plural(r.new_people ?? 0, 'new person', 'new people')}, ${plural(r.profiles ?? 0, 'profile')} read, ${plural((r.org_links ?? 0) + (r.people_links ?? 0), 'new link')}.` })
-      qc.invalidateQueries({ queryKey: KEY })
-    }
-    wasRunning.current = Boolean(st?.running)
-  }, [st, qc])
+  const { data, st } = useMedtech()
 
   const collect = useMutation({
     mutationFn: medtechApi.collect,

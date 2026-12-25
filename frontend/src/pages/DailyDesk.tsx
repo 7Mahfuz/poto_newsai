@@ -10,6 +10,7 @@ import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { OrgPicker } from '../components/OrgPicker'
 import { RefreshNewsButton, RefreshStatus } from '../components/RefreshNews'
+import { SourceListButton } from '../components/SourceListButton'
 import { Tip } from '../components/Tooltip'
 import { Button, Card, Chip, Empty, Eyebrow, Input, PageHeader, SafeImg, Skeleton, StatusPill } from '../components/ui'
 import { api } from '../lib/api'
@@ -111,7 +112,9 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
         eyebrow="Newsroom"
         title={meta.title}
         actions={
-          manual ? (
+          <>
+          {stream !== 'general' && <SourceListButton stream={stream} />}
+          {manual ? (
             <RefreshNewsButton from={d.day} to={d.day} rangeText={rangeText(d.day, d.today)} stream={stream} />
           ) : (
           <Button
@@ -125,7 +128,8 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
           >
             {running ? 'Checking…' : 'Check now'}
           </Button>
-          )
+          )}
+          </>
         }
       >
         {manual && !general ? (

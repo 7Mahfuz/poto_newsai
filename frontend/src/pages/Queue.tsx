@@ -10,6 +10,7 @@ import { OrgPicker } from '../components/OrgPicker'
 import { RefreshNewsButton, RefreshStatus } from '../components/RefreshNews'
 import { SocialPostsButton, SocialStatusCard } from '../components/SocialPosts'
 import { SourceBadges } from '../components/SocialBadge'
+import { SourceListButton } from '../components/SourceListButton'
 import { ActionLinkButton, KeyDateChip, StoryTypeBadge } from '../components/StoryType'
 import { STORY_TYPES, storyTypeMeta } from '../lib/storyTypes'
 import { Tip } from '../components/Tooltip'
@@ -275,6 +276,8 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
         eyebrow={page_.name}
         title={titleBits.length || region ? `${[region && REGIONS.find((r) => r.key === region)?.name, ...titleBits].filter(Boolean).join(' · ')} drafts` : 'Drafts'}
         actions={
+          <>
+          {stream !== 'general' && <SourceListButton stream={stream} />}
           <Button
             variant="primary"
             icon={<SlidersHorizontal className="size-4" />}
@@ -284,6 +287,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
             {panelName}
             {filterCount > 0 && <span className="rounded-full bg-on-accent/20 px-1.5 font-mono text-[0.6875rem]" aria-label={`${filterCount} on`}>{filterCount}</span>}
           </Button>
+          </>
         }
       >
         {page_.intro} {auto ? page_.auto : page_.manual}

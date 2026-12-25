@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
 import { ChevronDown, CircleCheck, Clock, ExternalLink, FileText, FlaskConical, ListChecks, MapPin, Plus, Settings2, X } from 'lucide-react'
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { RunButton } from '../components/RunButton'
 import { Tip } from '../components/Tooltip'
@@ -68,6 +68,15 @@ export function Potomac24() {
   const coreCount = allOrgs.filter((o) => o.group === 'core').length
   const companyCount = allOrgs.length - coreCount
   const orgs = allOrgs.filter((o) => o.group === group)
+  // "Test or follow" in the source list popup of another page lands here with ?feeds=<organization>.
+  const [params, setParams] = useSearchParams()
+  const wanted = params.get('feeds')
+  useEffect(() => {
+    if (!wanted || !list.data) return
+    showFeeds(wanted)
+    setParams({}, { replace: true })
+  })
+
   const pendingReady = orgs.flatMap((o) => o.feeds.filter((f) => f.quality === 'ready' && !f.added).map((f) => ({ o, f })))
   const addedCount = orgs.reduce((n, o) => n + o.feeds.filter((f) => f.added).length, 0)
 
