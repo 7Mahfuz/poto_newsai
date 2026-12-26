@@ -1,17 +1,19 @@
-/** The dashboard: how the Potomac24 news stands, and Maryland MedTech by section. Nothing else. */
+/** The dashboard: what needs the editor now in the Potomac24 news and in Maryland MedTech. Nothing else. */
 import { useQuery } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { ArrowRight, KeyRound, Newspaper } from 'lucide-react'
+import { ArrowRight, DownloadCloud, KeyRound, Newspaper, Send } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { OrgCards } from '../components/OrgCards'
+import { useOrgDrafts } from '../components/OrgCards'
 import { Tip } from '../components/Tooltip'
 import { Button, Card, Eyebrow, SafeImg, Skeleton } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, clock, plural } from '../lib/format'
 import { useOrgChoice } from '../lib/grabOrgs'
+import { NEEDS, NEEDS_ORDER } from '../lib/needs'
+import { clearReviewQueue } from '../lib/reviewQueue'
 import { STREAM } from '../lib/streams'
-import type { Dashboard as DashboardData, DashboardNews, MedtechSection, NewsStream } from '../lib/types'
+import type { Dashboard as DashboardData, DashboardNews, DraftNeeds, MedtechSection, NewsStream } from '../lib/types'
 
 export function Dashboard() {
   const q = useQuery({
@@ -23,35 +25,83 @@ export function Dashboard() {
   const [today] = useState(() => new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }))
   if (!q.data) return <DashboardSkeleton error={q.error?.message} onRetry={() => q.refetch()} />
   const d = q.data
+  const first = d.p24.latest[0] ?? d.medtech.latest[0]
   return (
-    <div className="space-y-12">
-      <header>
-        <Eyebrow>{today}</Eyebrow>
-        <h1 className="display mt-2 text-3xl font-bold sm:text-4xl">Dashboard</h1>
-        <p className="mt-2 text-sm text-muted">{checkText(d)}</p>
+    <div className="space-y-10">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <Eyebrow>{today}</Eyebrow>
+          <h1 className="display mt-2 text-3xl font-bold sm:text-4xl">Dashboard</h1>
+          <p className="mt-2 text-sm text-muted">{checkText(d)}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Tip tip={{ title: 'Get Potomac24 news', description: 'Choose the days and organizations, then read their websites and posts now.' }}>
+            <Link to={`${STREAM.p24.path}?get=1`} className={outline}><DownloadCloud className="size-4" /> Get news</Link>
+          </Tip>
+          {first && (
+            <Tip tip={{ title: 'Start reviewing', description: 'Opens the newest draft. After you approve or reject it, the next one opens.' }}>
+              <Link to={`/review/${first.id}`} onClick={clearReviewQueue} className="inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-on-accent shadow-[0_8px_20px_-10px_var(--c-accent)] hover:bg-accent-hover">
+                Start reviewing <ArrowRight className="size-4" />
+              </Link>
+            </Tip>
+          )}
+        </div>
       </header>
 
       {!d.ai_ready && <KeysBanner />}
 
       <NewsSection title="Potomac24 news" stream="p24" news={d.p24}>
-        <OrgDraftCards stream="p24" />
+        <BusiestOrgs stream="p24" />
       </NewsSection>
 
-      <NewsSection
-        title="Maryland MedTech"
-        stream="medtech"
-        news={d.medtech}
-        intro={
-          <>
-            {plural(d.medtech.people, 'person', 'people')}, {plural(d.medtech.orgs, 'organization')} and {plural(d.medtech.links, 'page')} on the list
-            {d.medtech.to_check > 0 && <>, {d.medtech.to_check} more to check</>}.{' '}
-            <Link to="/maryland-medtech" className="text-accent hover:underline">Open the list</Link>
-          </>
-        }
-      >
-        <MedtechSections sections={d.medtech.sections} />
-      </NewsSection>
+      {d.medtech.draft > 0 || d.medtech.approved > 0 ? (
+        <NewsSection title="Maryland MedTech" stream="medtech" news={d.medtech} intro={<MedtechIntro d={d} />}>
+          <MedtechSections sections={d.medtech.sections} />
+        </NewsSection>
+      ) : (
+        <QuietMedtech d={d} />
+      )}
     </div>
+  )
+}
+
+const outline = 'inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-panel px-4 text-sm font-medium hover:border-faint hover:bg-panel-2'
+
+function MedtechIntro({ d }: { d: DashboardData }) {
+  return (
+    <>
+      {plural(d.medtech.people, 'person', 'people')}, {plural(d.medtech.orgs, 'organization')} and {plural(d.medtech.links, 'page')} on the list
+      {d.medtech.to_check > 0 && <>, {d.medtech.to_check} more to check</>}.{' '}
+      <Link to="/maryland-medtech" className="text-accent hover:underline">Open the list</Link>
+    </>
+  )
+}
+
+/** Nothing to do in MedTech: one short card instead of a page of zeros. */
+function QuietMedtech({ d }: { d: DashboardData }) {
+  return (
+    <section aria-label="Maryland MedTech" className="rounded-2xl border border-line-soft bg-panel p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="display text-xl font-semibold">Maryland MedTech</h2>
+          <p className="mt-1 text-sm text-muted">No drafts are waiting{d.medtech.published > 0 && `, ${d.medtech.published} published`}. <MedtechIntro d={d} /></p>
+        </div>
+        <Tip tip={{ title: 'Get MedTech news', description: 'Choose the days and organizations, then read their websites and posts now.' }}>
+          <Link to={`${STREAM.medtech.path}?get=1`} className={outline}><DownloadCloud className="size-4" /> Get MedTech news</Link>
+        </Tip>
+      </div>
+      {d.medtech.sections.length > 0 && (
+        <ul className="mt-4 flex flex-wrap gap-2">
+          {d.medtech.sections.map((s) => (
+            <li key={s.key}>
+              <Link to={`/maryland-medtech?section=${encodeURIComponent(s.key)}`} className="inline-flex min-h-8 items-center gap-2 rounded-lg bg-panel-2 px-3 py-1 text-[0.8125rem] text-muted hover:text-ink">
+                {s.title} <span className="tabular-nums">{s.people}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 
@@ -60,51 +110,62 @@ function checkText(d: DashboardData): string {
   const last = d.last_check_at ? `Last check ${ago(d.last_check_at)}. ` : ''
   return d.auto_news
     ? `${last}News is checked every hour, next at ${clock(d.next_run_at)}.`
-    : 'Automatic news is off. News comes in when you press Filters & refresh on a review page.'
+    : 'Automatic news is off. Press Get news when you want it.'
 }
 
 function NewsSection({ title, stream, news, intro, children }: { title: string; stream: NewsStream; news: DashboardNews; intro?: ReactNode; children: ReactNode }) {
   const page = STREAM[stream]
+  const all = `${page.path}?status=draft&days=all`
   return (
     <section aria-label={title}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="display text-2xl font-semibold">{title}</h2>
-          {intro && <p className="mt-1 text-sm text-muted">{intro}</p>}
+          <p className="mt-1 text-sm text-muted">
+            {plural(news.draft, 'draft')} waiting, {news.today} written in the last 24 hours, {news.published} published. {intro}
+          </p>
         </div>
-        <Tip tip={{ title: page.review, description: 'Read, edit and approve the drafts.' }}>
-          <Link to={`${page.path}?status=draft&days=all`} className="inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-panel px-4 text-sm font-medium hover:border-faint">
-            Review drafts <ArrowRight className="size-4" />
-          </Link>
-        </Tip>
+        <ReviewLink stream={stream} to={all} className="text-sm text-accent hover:underline">See all drafts</ReviewLink>
       </div>
 
-      <dl className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line-soft bg-line-soft sm:grid-cols-4">
-        <Count label="In review" n={news.draft} to={`${page.path}?status=draft&days=all`} strong />
-        <Count label="Written in the last 24 hours" n={news.today} />
-        <Count label="Approved" n={news.approved} to={`${page.path}?status=approved&days=all`} />
-        <Count label="Published" n={news.published} to={`${page.path}?status=published&days=all`} />
-      </dl>
+      <div className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {NEEDS_ORDER.map((k) => {
+          const m = NEEDS[k]
+          return <Todo key={k} stream={stream} to={`${all}&needs=${k}`} n={news.needs?.[k] ?? 0} label={TODO[k].label} note={TODO[k].note} icon={m.icon} tone={m.tone} />
+        })}
+        <Todo stream={stream} to={`${page.path}?status=approved&days=all`} n={news.approved} label="Approved, not published" note="Put them on the site, then mark them as published." icon={Send} tone="border-line bg-panel-2 text-ink" />
+      </div>
 
       <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <div className="min-w-0 xl:col-span-2">{children}</div>
-        <Latest news={news} stream={stream} />
+        <div className="min-w-0 xl:col-span-2"><Latest news={news} stream={stream} /></div>
+        <div className="min-w-0">{children}</div>
       </div>
     </section>
   )
 }
 
-function Count({ label, n, to, strong }: { label: string; n: number; to?: string; strong?: boolean }) {
-  const body = (
-    <>
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className={clsx('display mt-1 text-3xl font-bold tabular-nums', strong && n > 0 && 'text-accent')}>{n}</dd>
-    </>
-  )
-  return to ? (
-    <Link to={to} className="flex flex-col justify-between bg-panel p-4 hover:bg-panel-2">{body}</Link>
-  ) : (
-    <div className="flex flex-col justify-between bg-panel p-4">{body}</div>
+const TODO: Record<DraftNeeds, { label: string; note: string }> = {
+  ready: { label: 'Ready to approve', note: 'Every check passed. Read and approve.' },
+  photo: { label: 'Confirm photo rights', note: 'The text is fine. Confirm the photo or pick another.' },
+  text: { label: 'Check the text', note: "The checks found something, or haven't run." },
+}
+
+/** A link to a review page that shows every organization (a choice left on from last time would hide drafts). */
+function ReviewLink({ stream, to, className, children }: { stream: NewsStream; to: string; className?: string; children: ReactNode }) {
+  const orgs = useOrgChoice(stream)
+  return <Link to={to} onClick={() => orgs.set([])} className={className}>{children}</Link>
+}
+
+function Todo({ stream, to, n, label, note, icon: Icon, tone }: { stream: NewsStream; to: string; n: number; label: string; note: string; icon: typeof Send; tone: string }) {
+  return (
+    <ReviewLink stream={stream} to={to} className={clsx('group flex flex-col rounded-2xl border border-line-soft bg-panel p-4 transition-colors hover:border-faint', n === 0 && 'opacity-60')}>
+      <span className="flex items-center justify-between">
+        <span className="display text-3xl font-bold tabular-nums">{n}</span>
+        <span className={clsx('grid size-9 place-items-center rounded-lg border', tone)}><Icon className="size-4" /></span>
+      </span>
+      <span className="mt-2 text-sm font-medium group-hover:text-accent">{label}</span>
+      <span className="mt-0.5 text-xs leading-relaxed text-muted max-sm:hidden">{note}</span>
+    </ReviewLink>
   )
 }
 
@@ -118,16 +179,16 @@ function Latest({ news, stream }: { news: DashboardNews; stream: NewsStream }) {
           <Link to={STREAM[stream].path} className="text-accent hover:underline">{STREAM[stream].review}</Link> and press Filters & refresh.
         </p>
       ) : (
-        <ul className="mt-2 divide-y divide-line-soft">
+        <ul className="mt-2 grid grid-cols-1 gap-x-6 md:grid-cols-2">
           {news.latest.map((a) => (
-            <li key={a.id}>
-              <Link to={`/review/${a.id}`} className="group flex items-center gap-3 py-3">
+            <li key={a.id} className="min-w-0 border-t border-line-soft">
+              <Link to={`/review/${a.id}`} onClick={clearReviewQueue} className="group flex items-center gap-3 py-3">
                 <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-panel-2 text-faint">
                   {a.image_url ? <SafeImg src={a.image_url} alt="" className="size-full object-cover" loading="lazy" /> : <Newspaper className="size-4" />}
                 </span>
                 <span className="min-w-0">
                   <span className="line-clamp-2 text-sm leading-snug group-hover:text-accent">{a.headline}</span>
-                  <span className="mt-0.5 block truncate text-xs text-faint">{[a.org_name, ago(a.created_at)].filter(Boolean).join(' · ')}</span>
+                  <span className="mt-0.5 block truncate text-xs text-muted">{[a.org_name, ago(a.created_at)].filter(Boolean).join(' · ')}</span>
                 </span>
               </Link>
             </li>
@@ -148,9 +209,40 @@ function useOpenDrafts(stream: NewsStream) {
   }
 }
 
-function OrgDraftCards({ stream }: { stream: NewsStream }) {
+/** Where most of the waiting drafts come from. */
+function BusiestOrgs({ stream }: { stream: NewsStream }) {
   const open = useOpenDrafts(stream)
-  return <OrgCards stream={stream} chosen={[]} all={false} dense onPick={(id) => open(id ? [id] : [])} />
+  const q = useOrgDrafts(stream)
+  if (q.isPending) return <Skeleton className="h-72" />
+  const orgs = [...(q.data?.orgs ?? [])].filter((o) => o.drafts > 0).sort((a, b) => b.drafts - a.drafts)
+  const max = orgs[0]?.drafts ?? 1
+  return (
+    <Card className="p-5">
+      <h3 className="text-sm font-semibold">Drafts by organization</h3>
+      {!q.data ? (
+        <p className="mt-3 text-sm text-muted" role="alert">The organizations didn't load. They are tried again every minute.</p>
+      ) : orgs.length === 0 ? (
+        <p className="mt-3 text-sm text-muted">No organization has drafts waiting.</p>
+      ) : (
+        <ul className="mt-2">
+          {orgs.slice(0, 5).map((o) => (
+            <li key={o.id}>
+              <button type="button" onClick={() => open([o.id])} className="group w-full py-2 text-left text-sm">
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 truncate group-hover:text-accent">{o.name}</span>
+                  <span className="shrink-0 tabular-nums text-muted">{o.drafts}</span>
+                </span>
+                <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-panel-2" aria-hidden>
+                  <span className="block h-full rounded-full bg-accent/60" style={{ width: `${Math.max(3, (o.drafts / max) * 100)}%` }} />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {orgs.length > 5 && <button type="button" onClick={() => open([])} className="mt-2 text-sm text-accent hover:underline">See all drafts from {plural(orgs.length, 'organization')}</button>}
+    </Card>
+  )
 }
 
 function MedtechSections({ sections }: { sections: MedtechSection[] }) {
@@ -162,7 +254,7 @@ function MedtechSections({ sections }: { sections: MedtechSection[] }) {
       </p>
     )
   return (
-    <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+    <ul className="grid grid-cols-1 gap-2.5 sm:max-xl:grid-cols-2">
       {sections.map((s) => (
         <li key={s.key} className="flex flex-col justify-between gap-3 rounded-xl border border-line-soft bg-panel p-4">
           <div>

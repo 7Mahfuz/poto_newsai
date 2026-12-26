@@ -5,6 +5,7 @@ import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Button, Card, Eyebrow, Input } from './ui'
 import { Tip } from './Tooltip'
+import { openDeskTab } from '../lib/deskTabs'
 import { api } from '../lib/api'
 import { ago, easternDate, host } from '../lib/format'
 import { platformOf, PLATFORM_LABEL } from '../lib/social'
@@ -51,7 +52,7 @@ export function useAddSource(article: ArticleDetail, onUpdated: (d: ArticleDetai
       onUpdated(d)
       toast.success('Added to the draft’s sources', {
         description: `${p.title || host(p.url)}. The text isn't changed yet: rewrite the draft to work it in.`,
-        action: { label: 'Go to Rewrite', onClick: () => document.getElementById('rewrite-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) },
+        action: { label: 'Go to Rewrite', onClick: () => openDeskTab('rewrite') },
       })
     },
     onError: (e: Error) => toast.error("That page wasn't added", { description: e.message }),

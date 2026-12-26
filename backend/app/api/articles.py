@@ -27,7 +27,7 @@ from app.schemas import (
 )
 from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
-from app.services import claude, daily_desk, draft_info, news_card, editorial, image_edit, images, p24_categories, pdf_export, photo_text, radar, social, social_posts
+from app.services import claude, daily_desk, draft_info, news_card, editorial, image_edit, images, p24_categories, pdf_export, photo_text, radar, review_state, social, social_posts
 from app.services import body_images, opportunity_story, web_check
 from app.services import links as link_tools
 from app.services.opportunity_story import is_card_source, regenerate_note, regenerate_prompt
@@ -55,6 +55,7 @@ def _card(a: GeneratedArticle, dates: list[dict] | None = None) -> ArticleCard:
     card.social_posts = social_posts.post_links(s.url for s in a.sources)
     card.website_url = next((s.url for s in a.sources if s.url and not social_posts.platform_of(s.url)), None)
     card.fact_verdict = (a.fact_check or {}).get("verdict")
+    card.needs = review_state.state_of(a)
     published = [s.published_at for s in a.sources if s.published_at]
     card.source_published_at = max(published) if published else None
     return card
@@ -111,6 +112,7 @@ def list_articles(
     stream: str | None = Query(None, description="p24 (Potomac24 News Review) | general (General News Review); none = all"),
     region: str | None = Query(None, description="General news: DC | MD | VA | PA"),
     org: list[str] = Query([], description="Only drafts from these organizations (ids from GET /api/desk/orgs, the News from picker)"),
+    needs: str | None = Query(None, description="ready | photo | text: only drafts in review with this still open"),
     sort: str = Query("source", description="source: newest source article first | written: newest draft first"),
     page: int = Query(1, ge=1),
     size: int = Query(24, ge=1, le=100),
@@ -175,6 +177,17 @@ def list_articles(
     for f in filters + [x for x in (by_topic, by_type) if x is not None]:
         region_stmt = region_stmt.where(f)
     filters += [f for f in (by_topic, by_type, by_region) if f is not None]
+    # "Needs" pills (drafts in review only): each pill's count respects every other filter.
+    needs_counts = {}
+    if status == "draft":
+        states = review_state.draft_states(db, stream)
+        ids = select(GeneratedArticle.id)
+        for f in filters:
+            ids = ids.where(f)
+        found = [states.get(i) for i in db.scalars(ids)]
+        needs_counts = {s: found.count(s) for s in review_state.STATES}
+        if needs in review_state.STATES:
+            filters.append(GeneratedArticle.id.in_([i for i, s in states.items() if s == needs]))
     for f in filters:
         stmt, count_stmt = stmt.where(f), count_stmt.where(f)
     total = db.scalar(count_stmt) or 0
@@ -206,6 +219,7 @@ def list_articles(
         "category_counts": dict(db.execute(cat_stmt).all()),
         "type_counts": dict(db.execute(type_stmt).all()),
         "region_counts": dict(db.execute(region_stmt).all()),
+        "needs_counts": needs_counts,
         "hidden_counts": hidden_counts,
         "source_counts": dict(db.execute(outlets).all()),
     }

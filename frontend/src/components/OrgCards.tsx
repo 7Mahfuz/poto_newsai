@@ -4,7 +4,7 @@
  */
 import { useQuery } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { Layers } from 'lucide-react'
+import { ChevronDown, Layers } from 'lucide-react'
 import { useState } from 'react'
 import { api, mediaUrl } from '../lib/api'
 import { ago, plural } from '../lib/format'
@@ -42,6 +42,49 @@ function Logo({ src, name }: { src: string | null; name: string }) {
 
 const base = 'flex w-full min-w-0 items-center gap-3 rounded-xl border p-3 text-left transition-colors'
 const look = (active: boolean) => (active ? 'border-accent bg-accent/10' : 'border-line-soft bg-panel hover:border-faint')
+
+/** One slim row on the review pages: every organization, the busiest few, and a button that opens the full cards. */
+export function OrgStrip({ stream, chosen, all, onPick }: { stream: NewsStream; chosen: string[]; all: boolean; onPick: (id: string | null) => void }) {
+  const q = useOrgDrafts(stream)
+  const [open, setOpen] = useState(false)
+  if (q.isPending) return <Skeleton className="mb-4 h-9" />
+  if (!q.data) return <OrgCards stream={stream} chosen={chosen} all={all} onPick={onPick} /> // says what went wrong
+  const busy = [...q.data.orgs].filter((o) => o.drafts > 0).sort((a, b) => b.drafts - a.drafts)
+  // A chosen organization always has its chip, also when it isn't one of the busiest.
+  const top = busy.slice(0, 5)
+  const shown = [...q.data.orgs.filter((o) => !all && chosen.includes(o.id) && !top.includes(o)), ...top]
+  const chip = (active: boolean) =>
+    clsx('flex h-9 shrink-0 items-center gap-2 rounded-lg border px-3 text-[0.8125rem] transition-colors', active ? 'border-accent bg-accent/10 font-medium text-ink' : 'border-line-soft bg-panel text-muted hover:border-faint hover:text-ink')
+  return (
+    <div className="mb-4">
+      <div className="flex items-center gap-2">
+        <div className="flex min-w-0 gap-2 overflow-x-auto [scrollbar-width:none]" role="group" aria-label="Organizations">
+          <Tip tip={{ title: 'All organizations', description: `Show every draft waiting in review, from all days (${q.data.total}).` }}>
+            <button type="button" aria-pressed={all} onClick={() => onPick(null)} className={chip(all)}>
+              All organizations <span className="tabular-nums text-accent">{q.data.total}</span>
+            </button>
+          </Tip>
+          {shown.map((o) => {
+            const active = !all && chosen.includes(o.id)
+            return (
+              <Tip key={o.id} tip={{ title: o.name, description: active ? 'Showing only this organization. Press again to show all of them.' : `Show ${plural(o.drafts, 'draft')} waiting in review, from all days.` }}>
+                <button type="button" aria-pressed={active} onClick={() => onPick(active ? null : o.id)} className={chip(active)}>
+                  <span className="max-w-[12rem] truncate">{o.name}</span> <span className="tabular-nums text-accent">{o.drafts}</span>
+                </button>
+              </Tip>
+            )
+          })}
+        </div>
+        <Tip tip={{ title: open ? 'Hide the full list' : 'Every organization', description: 'All organizations with their drafts and when the newest came in.' }}>
+          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="ml-auto flex h-9 shrink-0 items-center gap-1 rounded-lg px-2 text-[0.8125rem] text-muted hover:bg-panel-2 hover:text-ink">
+            {open ? 'Less' : 'More'} <ChevronDown className={clsx('size-4 transition-transform', open && 'rotate-180')} />
+          </button>
+        </Tip>
+      </div>
+      {open && <div className="mt-3"><OrgCards stream={stream} chosen={chosen} all={all} onPick={onPick} /></div>}
+    </div>
+  )
+}
 
 export function OrgCards({ stream, chosen, all, dense = false, onPick }: { stream: NewsStream; chosen: string[]; all: boolean; dense?: boolean; onPick: (id: string | null) => void }) {
   const q = useOrgDrafts(stream)

@@ -1,11 +1,11 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { ArrowDownWideNarrow, CalendarDays, DownloadCloud, Eye, EyeOff, LayoutGrid, Link2, MapPin, Newspaper, Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { ArrowDownWideNarrow, ArrowRight, CalendarDays, Check, DownloadCloud, Eye, EyeOff, LayoutGrid, List, MapPin, Newspaper, Search, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { DraftJobsPanel } from '../components/DraftJobs'
-import { OrgCards } from '../components/OrgCards'
+import { OrgStrip, useOrgDrafts } from '../components/OrgCards'
 import { OrgPicker } from '../components/OrgPicker'
 import { RefreshNewsButton, RefreshStatus } from '../components/RefreshNews'
 import { SocialPostsButton, SocialStatusCard } from '../components/SocialPosts'
@@ -14,7 +14,7 @@ import { SourceListButton } from '../components/SourceListButton'
 import { ActionLinkButton, KeyDateChip, StoryTypeBadge } from '../components/StoryType'
 import { STORY_TYPES, storyTypeMeta } from '../lib/storyTypes'
 import { Tip } from '../components/Tooltip'
-import { Button, Empty, Input, OriginalityMeter, PageHeader, SafeImg, Skeleton, StatusPill } from '../components/ui'
+import { Button, Empty, Input, SafeImg, Skeleton, StatusPill } from '../components/ui'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
 import { useAutoNews } from '../lib/deskSettings'
@@ -23,8 +23,9 @@ import { useOrgChoice } from '../lib/grabOrgs'
 import { toast } from 'sonner'
 import { CATEGORIES, categoryMeta } from '../lib/categories'
 import { ago, easternDate, isDateOnly, plural } from '../lib/format'
-import { inkForName } from '../lib/ink'
-import type { ArticleCard, ArticleStatus, NewsStream, Region, StoryType } from '../lib/types'
+import { NEEDS, NEEDS_ORDER } from '../lib/needs'
+import { saveReviewQueue } from '../lib/reviewQueue'
+import type { ArticleCard, ArticleStatus, DraftNeeds, NewsStream, Region, StoryType } from '../lib/types'
 import { Modal } from './workspace/shared'
 
 /** General News states, in the order of the pills. */
@@ -119,6 +120,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
   const status = (params.get('status') ?? 'draft') as ArticleStatus | ''
   const category = params.get('category') ?? ''
   const storyType = (params.get('type') ?? '') as StoryType | ''
+  const needs = (status === 'draft' ? params.get('needs') ?? '' : '') as DraftNeeds | ''
   const page = Math.max(1, Number(params.get('page') ?? 1) || 1)
   // Days: yesterday and today by default. Other days load only when the editor presses Fetch news (load=1 in
   // the URL, so coming back from a draft keeps them).
@@ -161,7 +163,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
     return () => clearTimeout(t)
   }, [search, q, setParams])
 
-  const go = (next: { status?: string; category?: string; type?: string; region?: string; sort?: string; page?: number }) => {
+  const go = (next: { status?: string; category?: string; type?: string; region?: string; sort?: string; needs?: string; page?: number }) => {
     const p: Record<string, string> = { status: next.status ?? status }
     const c = next.category ?? category
     if (c) p.category = c
@@ -170,6 +172,8 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
     const r = next.region ?? region
     if (r) p.region = r
     if ((next.sort ?? sort) === 'written') p.sort = 'written'
+    const nd = next.needs ?? needs
+    if (nd && p.status === 'draft') p.needs = nd
     if (q) p.q = q
     if (allDays) p.days = 'all'
     if (from !== yesterday) p.from = from
@@ -205,13 +209,23 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
   // An organization chosen on purpose shows all its drafts, also one on the hidden list (Eventbrite).
   const hide = orgs.all ? hidden.hide : []
   const auto = useAutoNews(stream)
-  const [panel, setPanel] = useState(false)
+  // ?get=1: the dashboard's Get news button opens the window straight away.
+  const [panel, setPanel] = useState(() => params.get('get') === '1')
+  useEffect(() => {
+    if (!params.has('get')) return
+    setParams((prev) => {
+      const p = new URLSearchParams(prev)
+      p.delete('get')
+      return p
+    }, { replace: true })
+  }, [params, setParams])
+  const [view, setView] = useView()
   const panelName = general ? 'Filters & get news' : 'Filters & refresh'
   const list = useQuery({
-    queryKey: ['articles', stream, status, category, storyType, region, sort, q, page, allDays || from, allDays || to, hide, orgs.ids],
+    queryKey: ['articles', stream, status, category, storyType, region, sort, needs, q, page, allDays || from, allDays || to, hide, orgs.ids],
     queryFn: () =>
       api.articles({
-        stream, status: status || undefined, category: category || undefined, story_type: storyType || undefined, region: region || undefined,
+        stream, status: status || undefined, category: category || undefined, story_type: storyType || undefined, region: region || undefined, needs: needs || undefined,
         sort, q, page, size: 24, date_from: allDays ? undefined : from, date_to: allDays ? undefined : to, hide, org: orgs.ids,
       }),
     placeholderData: keepPreviousData,
@@ -219,6 +233,12 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
     enabled: loaded && !orgs.loading,
     refetchInterval: auto ? 60_000 : false, // the hourly check's drafts appear without a reload
   })
+  // What Previous / Next on the story page go through, and where its back link returns to.
+  const { pathname, search: urlSearch } = useLocation()
+  useEffect(() => {
+    if (list.data && !list.isPlaceholderData) saveReviewQueue({ stream, url: pathname + urlSearch, ids: list.data.items.map((a) => a.id) })
+  }, [list.data, list.isPlaceholderData, stream, pathname, urlSearch])
+  const waiting = useOrgDrafts(stream, !general).data?.total
   // Another choice under News from changes which drafts are on each page: start again from page 1.
   const firstOrgKey = useRef(orgKey)
   useEffect(() => {
@@ -254,6 +274,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
   }
   const counts = loaded ? list.data?.counts ?? {} : {}
   const catCounts = loaded ? list.data?.category_counts ?? {} : {}
+  const needsCounts = loaded ? list.data?.needs_counts ?? {} : {}
   const typeCounts = loaded ? list.data?.type_counts ?? {} : {}
   const regionCounts = loaded ? list.data?.region_counts ?? {} : {}
   const inRegions = Object.values(regionCounts).reduce((a, b) => a + (b ?? 0), 0)
@@ -272,11 +293,13 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
 
   return (
     <div>
-      <PageHeader
-        eyebrow={page_.name}
-        title={titleBits.length || region ? `${[region && REGIONS.find((r) => r.key === region)?.name, ...titleBits].filter(Boolean).join(' · ')} drafts` : 'Drafts'}
-        actions={
-          <>
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0">
+          <h1 className="display text-3xl font-bold">{page_.name}</h1>
+          {(titleBits.length > 0 || region) && <p className="mt-1 text-sm font-medium">{[region && REGIONS.find((r) => r.key === region)?.name, ...titleBits].filter(Boolean).join(' · ')}</p>}
+          <p className="mt-1 max-w-2xl text-sm text-muted">{page_.intro} {auto ? page_.auto : page_.manual}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           {stream !== 'general' && <SourceListButton stream={stream} />}
           <Button
             variant="primary"
@@ -287,19 +310,16 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
             {panelName}
             {filterCount > 0 && <span className="rounded-full bg-on-accent/20 px-1.5 font-mono text-[0.6875rem]" aria-label={`${filterCount} on`}>{filterCount}</span>}
           </Button>
-          </>
-        }
-      >
-        {page_.intro} {auto ? page_.auto : page_.manual}
-      </PageHeader>
+        </div>
+      </header>
 
       <RefreshStatus stream={stream} />
       {!general && <SocialStatusCard stream={stream} />}
       <DraftJobsPanel stream={stream} />
 
-      {!general && <OrgCards stream={stream} chosen={orgs.ids} all={orgs.all} onPick={pickOrg} />}
+      {!general && <OrgStrip stream={stream} chosen={orgs.ids} all={orgs.all} onPick={pickOrg} />}
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-line-soft bg-panel p-1">
           {TABS.map((t) => {
             const n = !loaded ? '–' : t.key ? counts[t.key] ?? 0 : total
@@ -318,7 +338,8 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
             )
           })}
         </div>
-        <div className="relative w-full sm:w-72">
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+        <div className="relative min-w-0 flex-1 sm:w-72">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
           <Input
             type="search"
@@ -342,11 +363,39 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
             </Tip>
           )}
         </div>
+        <ViewToggle view={view} onChange={setView} />
+        </div>
       </div>
+
+      {status === 'draft' && loaded && (
+        <div className="mb-3 flex gap-2 overflow-x-auto [scrollbar-width:none]" role="group" aria-label="What the drafts still need">
+          {NEEDS_ORDER.map((k) => {
+            const m = NEEDS[k]
+            const n = needsCounts[k] ?? 0
+            return (
+              <Tip key={k} tip={{ title: m.label, description: `${m.desc} ${needs === k ? 'Press again to show every draft.' : n ? `Show ${n === 1 ? 'this draft' : `these ${n} drafts`}.` : 'None in this view.'}` }}>
+                <button
+                  type="button"
+                  aria-pressed={needs === k}
+                  onClick={() => go({ needs: needs === k ? '' : k })}
+                  className={clsx('flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-[0.8125rem] transition-colors', needs === k ? clsx(m.tone, 'font-medium ring-1 ring-current') : 'border-line-soft bg-panel text-muted hover:border-faint hover:text-ink')}
+                >
+                  <m.icon className={clsx('size-4', m.iconTone)} /> {m.label} <span className="tabular-nums text-ink">{n}</span>
+                </button>
+              </Tip>
+            )
+          })}
+        </div>
+      )}
 
       <div className="mb-5 flex flex-wrap items-center gap-2 text-[0.8125rem]" role="group" aria-label="What is shown">
         <span className="text-muted">Showing</span>
         <ActiveFilter label={rangeText.charAt(0).toUpperCase() + rangeText.slice(1)} onOpen={() => setPanel(true)} onRemove={isDefault && !allDays ? undefined : () => setDays(yesterday, today)} />
+        {status === 'draft' && loaded && !allDays && orgs.all && waiting !== undefined && waiting > (counts.draft ?? 0) && (
+          <Tip tip={{ title: 'Show all days', description: 'Every draft waiting in review, whatever day it was written.' }}>
+            <button type="button" onClick={showAllDays} className="rounded-lg px-1.5 py-1 text-accent hover:underline">{counts.draft ?? 0} of {waiting} waiting · Show all days</button>
+          </Tip>
+        )}
         {!orgs.all && <ActiveFilter label={orgs.label} onOpen={() => setPanel(true)} onRemove={() => orgs.set([])} />}
         {region && <ActiveFilter label={REGIONS.find((r) => r.key === region)?.name ?? region} onOpen={() => setPanel(true)} onRemove={() => go({ region: '' })} />}
         {storyType && <ActiveFilter label={storyTypeMeta(storyType).plural} onOpen={() => setPanel(true)} onRemove={() => go({ type: '' })} />}
@@ -491,7 +540,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
       ) : list.data && list.data.items.length === 0 ? (
         <Empty
           icon={<Newspaper className="size-6" />}
-          title={q ? 'No drafts match that search' : !orgs.all && !storyType && !category && !region ? `No drafts from ${orgs.label}${allDays ? '' : ` from ${rangeText}`}` : storyType ? `No ${storyTypeMeta(storyType).plural.toLowerCase()} drafts here` : category ? `No ${category} drafts here` : region ? `No ${REGIONS.find((r) => r.key === region)?.name} drafts here` : status === 'draft' ? allDays ? 'No drafts waiting' : `No drafts waiting from ${rangeText}` : allDays ? 'Nothing here' : `Nothing here from ${rangeText}`}
+          title={q ? 'No drafts match that search' : needs ? `No “${NEEDS[needs].label}” drafts here` : !orgs.all && !storyType && !category && !region ? `No drafts from ${orgs.label}${allDays ? '' : ` from ${rangeText}`}` : storyType ? `No ${storyTypeMeta(storyType).plural.toLowerCase()} drafts here` : category ? `No ${category} drafts here` : region ? `No ${REGIONS.find((r) => r.key === region)?.name} drafts here` : status === 'draft' ? allDays ? 'No drafts waiting' : `No drafts waiting from ${rangeText}` : allDays ? 'Nothing here' : `Nothing here from ${rangeText}`}
           action={
             hiddenTotal > 0 && !storyType && !category && !q ? (
               <Button tip={{ title: 'Show hidden outlets', description: `Show the ${plural(hiddenTotal, 'draft')} from ${hide.join(', ')}.` }} onClick={() => changeHidden(hidden.showAll)}>
@@ -507,6 +556,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
                 >
                   {panelName}
                 </Button>
+                {needs && <Button tip={{ title: 'Show every draft', description: 'Take off this filter.' }} onClick={() => go({ needs: '' })}>Show every draft</Button>}
                 {(filtered || q) && (
                   <Button
                     variant="ghost"
@@ -534,9 +584,15 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
         </Empty>
       ) : (
         <>
-          <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-            {list.data?.items.map((a, i) => <DraftCard key={a.id} a={a} i={i} />)}
-          </div>
+          {view === 'list' ? (
+            <ul className="divide-y divide-line-soft overflow-hidden rounded-2xl border border-line-soft bg-panel">
+              {list.data?.items.map((a) => <DraftRow key={a.id} a={a} showStatus={status === ''} />)}
+            </ul>
+          ) : (
+            <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+              {list.data?.items.map((a, i) => <DraftCard key={a.id} a={a} i={i} showStatus={status === ''} />)}
+            </div>
+          )}
           {pages > 1 && (
             <div className="mt-8 flex items-center justify-center gap-3">
               <Button
@@ -821,139 +877,184 @@ function DeleteDraft({ a }: { a: ArticleCard }) {
     if (ok) remove.mutate()
   }
   return (
-    // Overlay matching the card's 16:9 image so the button sits at the image's
-    // bottom-right corner, clear of the status pill and source badges at the top.
-    <div className="pointer-events-none absolute inset-x-0 top-0 z-10 aspect-[16/9]">
-      <Tip tip={{ title: 'Delete draft', description: 'Remove this draft for good (you are asked first).' }}>
-        <button
-          type="button"
-          onClick={ask}
-          disabled={remove.isPending}
-          aria-label={`Delete "${a.headline}"`}
-          className="pointer-events-auto absolute bottom-3 right-3 grid size-8 place-items-center rounded-lg bg-canvas/85 text-muted shadow-sm backdrop-blur hover:bg-danger hover:text-white disabled:opacity-50"
-        >
-          <Trash2 className="size-4" />
-        </button>
-      </Tip>
-    </div>
-  )
-}
-
-/** The source's own headline under ours, in small type; hover shows each source's full headline. */
-function OriginalHeadline({ items }: { items: ArticleCard['source_headlines'] }) {
-  if (items.length === 0) return null
-  const [first] = items
-  const more = items.length - 1
-  const tip = {
-    title: items.length === 1 ? `Original headline · ${first.source}` : `Original headlines · ${items.length} sources`,
-    description: items.length === 1 ? first.title : items.map((h) => `${h.source}: ${h.title}`).join('\n\n'),
-  }
-  return (
-    <Tip tip={tip}>
-      <p className="mt-1.5 line-clamp-2 text-[0.6875rem] leading-snug text-faint">
-        <span className="font-mono uppercase tracking-[0.1em]">Original headline</span>
-        {first.source && <span> · {first.source}</span>}: <span className="italic">{first.title}</span>
-        {more > 0 && <span className="not-italic text-muted"> (+{more} more)</span>}
-      </p>
+    <Tip tip={{ title: 'Delete draft', description: 'Remove this draft for good (you are asked first).' }}>
+      <button
+        type="button"
+        onClick={ask}
+        disabled={remove.isPending}
+        aria-label={`Delete "${a.headline}"`}
+        className="grid size-8 shrink-0 place-items-center rounded-lg text-faint hover:bg-danger/10 hover:text-danger disabled:opacity-50"
+      >
+        <Trash2 className="size-4" />
+      </button>
     </Tip>
   )
 }
 
-function DraftCard({ a, i }: { a: ArticleCard; i: number }) {
+const VIEW_KEY = 'newsai.queue.view'
+type View = 'cards' | 'list'
+
+/** Cards or a compact list; remembered in this browser. */
+function useView(): [View, (v: View) => void] {
+  const [view, setView] = useState<View>(() => (localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'cards'))
+  return [
+    view,
+    (v) => {
+      setView(v)
+      localStorage.setItem(VIEW_KEY, v)
+    },
+  ]
+}
+
+function ViewToggle({ view, onChange }: { view: View; onChange: (v: View) => void }) {
+  const options = [
+    { key: 'cards' as const, label: 'Cards', desc: 'Large pictures and summaries.', icon: LayoutGrid },
+    { key: 'list' as const, label: 'List', desc: 'One line per draft: more of them on the screen.', icon: List },
+  ]
+  return (
+    <div className="flex shrink-0 gap-1 rounded-lg border border-line-soft bg-panel p-1" role="group" aria-label="View">
+      {options.map((o) => (
+        <Tip key={o.key} tip={{ title: o.label, description: o.desc }}>
+          <button type="button" aria-label={o.label} aria-pressed={view === o.key} onClick={() => onChange(o.key)} className={clsx('grid size-8 place-items-center rounded-md', view === o.key ? 'bg-panel-2 text-ink' : 'text-faint hover:text-ink')}>
+            <o.icon className="size-4" />
+          </button>
+        </Tip>
+      ))}
+    </div>
+  )
+}
+
+/** Decide from the list. Approve is offered only when nothing is open; anything else is opened first. */
+function QuickActions({ a }: { a: ArticleCard }) {
+  const qc = useQueryClient()
+  const reload = () => {
+    for (const key of ['articles', 'article-counts', 'dashboard', 'stories']) void qc.invalidateQueries({ queryKey: [key] })
+    void qc.invalidateQueries({ queryKey: ['article', a.id] })
+  }
+  const undo = async () => {
+    try {
+      await api.review(a.id, 'reopen')
+      toast.success('Back in review', { description: a.headline })
+    } catch (e) {
+      toast.error("That wasn't undone", { description: (e as Error).message })
+    }
+    reload()
+  }
+  const decide = useMutation({
+    mutationFn: (action: 'approve' | 'reject') => api.review(a.id, action),
+    onSuccess: (_, action) => {
+      toast.success(action === 'approve' ? 'Approved' : 'Rejected', { description: a.headline, duration: 8000, action: { label: 'Undo', onClick: () => void undo() } })
+      reload()
+    },
+    onError: (e: Error) => toast.error("Status didn't change", { description: e.message }),
+  })
+  if (a.status !== 'draft') return <DeleteDraft a={a} />
+  return (
+    <div className="flex items-center gap-1">
+      <DeleteDraft a={a} />
+      <Button size="sm" variant="ghost" disabled={decide.isPending} tip={{ title: 'Reject draft', description: 'Moves it to Rejected. You can undo it.' }} onClick={() => decide.mutate('reject')}>
+        Reject
+      </Button>
+      {a.needs === 'ready' ? (
+        <Button size="sm" variant="success" loading={decide.isPending} icon={<Check className="size-3.5" />} tip={{ title: 'Approve draft', description: 'The checks passed. Marks it ready to publish; you can undo it.' }} onClick={() => decide.mutate('approve')}>
+          Approve
+        </Button>
+      ) : (
+        <Link to={`/review/${a.id}`} aria-label={`Open "${a.headline}"`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 text-[0.8125rem] font-medium hover:border-faint hover:bg-panel-2">
+          Open <ArrowRight className="size-3.5" />
+        </Link>
+      )}
+    </div>
+  )
+}
+
+function NeedsLabel({ needs }: { needs: DraftNeeds }) {
+  const m = NEEDS[needs] ?? NEEDS.text // a server that does not send it yet
+  return (
+    <Tip tip={{ title: m.label, description: m.desc }}>
+      <span className={clsx('inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-medium', m.tone)}>
+        <m.icon className="size-3.5" /> {m.label}
+      </span>
+    </Tip>
+  )
+}
+
+/** Who published it and when; hover for the original headline, length and dates. */
+function SourceLine({ a }: { a: ArticleCard }) {
+  const at = a.source_published_at
+  const age = at ? (isDateOnly(at) ? easternDate(at) : ago(at)) : `drafted ${ago(a.created_at)}`
+  const headline = a.source_headlines?.[0]
+  const details = [
+    headline && `Original headline: ${headline.title}${a.source_headlines.length > 1 ? ` (+${a.source_headlines.length - 1} more)` : ''}`,
+    `Drafted ${ago(a.created_at)}${a.word_count ? `, ${a.word_count.toLocaleString()} words` : ''}${a.originality_score !== null ? `, ${Math.round(a.originality_score * 100)}% original wording` : ''}.`,
+  ].filter(Boolean)
+  return (
+    <Tip tip={{ title: a.source_names.join(', ') || 'Newsroom', description: details.join('\n\n') }}>
+      <span className="block min-w-0 truncate text-xs text-muted">{[a.source_names[0], a.source_names.length > 1 && `+${a.source_names.length - 1}`].filter(Boolean).join(' ')} · {age}</span>
+    </Tip>
+  )
+}
+
+function DraftRow({ a, showStatus }: { a: ArticleCard; showStatus: boolean }) {
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-panel-2/40">
+      <Link to={`/review/${a.id}`} className="group flex min-w-0 flex-1 basis-72 items-center gap-3">
+        <span className="grid h-12 w-[4.5rem] shrink-0 place-items-center overflow-hidden rounded-lg bg-panel-2 text-faint">
+          {a.image_url ? <SafeImg src={a.image_url} alt="" loading="lazy" className="size-full object-cover" /> : <Newspaper className="size-4" />}
+        </span>
+        <span className="min-w-0">
+          <span className="line-clamp-2 text-sm font-medium leading-snug group-hover:text-accent">{a.headline}</span>
+          <SourceLine a={a} />
+        </span>
+      </Link>
+      <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-between">
+        {a.status === 'draft' ? <NeedsLabel needs={a.needs} /> : showStatus && <StatusPill status={a.status} />}
+        <QuickActions a={a} />
+      </div>
+    </li>
+  )
+}
+
+function DraftCard({ a, i, showStatus }: { a: ArticleCard; i: number; showStatus: boolean }) {
   const topic = categoryMeta(a.category)
   return (
-    <motion.div className="relative min-w-0" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.04, duration: 0.35 }}>
-      <Link
-        to={`/review/${a.id}`}
-        className="group flex h-full flex-col overflow-hidden rounded-2xl border border-line-soft bg-panel transition-all duration-200 hover:-translate-y-0.5 hover:border-line hover:shadow-[0_18px_40px_-22px_rgb(0_0_0/0.35)]"
-      >
+    <motion.div
+      className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line-soft bg-panel transition-[border-color,box-shadow] duration-200 hover:border-line hover:shadow-[0_18px_40px_-22px_rgb(0_0_0/0.35)]"
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: Math.min(i, 8) * 0.04, duration: 0.35 }}
+    >
+      <Link to={`/review/${a.id}`} className="group flex flex-1 flex-col">
         <div className="relative aspect-[16/9] overflow-hidden bg-panel-2">
           {a.image_url ? (
             <SafeImg src={a.image_url} alt="" loading="lazy" className="size-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
           ) : (
             <div className="grid size-full place-items-center text-line"><topic.icon className="size-14" strokeWidth={1.25} /></div>
           )}
-          <div className="absolute left-3 top-3"><StatusPill status={a.status} /></div>
-          <StoryTypeBadge type={a.story_type} solid className="absolute bottom-3 left-3" />
-          <SourceBadges websiteUrl={a.website_url} posts={a.social_posts} solid className="absolute right-3 top-3 max-w-[60%]" />
+          <SourceBadges websiteUrl={a.website_url} posts={a.social_posts} solid className="absolute right-3 top-3 max-w-[70%]" />
         </div>
-        <div className="flex flex-1 flex-col p-5">
-          <span className="flex items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-[0.14em] text-accent">
-            <topic.icon className="size-3.5" /> {a.category}
-            {a.region && (
-              <span className="ml-1 inline-flex items-center gap-1 rounded border border-line-soft px-1.5 py-px text-muted">
-                <MapPin className="size-3" /> {a.region}
-              </span>
-            )}
-          </span>
+        <div className="flex flex-1 flex-col px-5 pb-4 pt-4">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+            {a.status === 'draft' ? <NeedsLabel needs={a.needs} /> : showStatus && <StatusPill status={a.status} />}
+            {a.story_type !== 'news' && <StoryTypeBadge type={a.story_type} />}
+            <span>{a.category}</span>
+            {a.region && <span className="inline-flex items-center gap-1"><MapPin className="size-3" /> {a.region}</span>}
+          </div>
           <h3 className="display mt-2 text-xl font-semibold leading-tight group-hover:text-accent">{a.headline}</h3>
-          <OriginalHeadline items={a.source_headlines ?? []} />
           {a.summary && <p className="mt-2 line-clamp-2 text-sm text-muted">{a.summary}</p>}
           {(a.key_dates.length > 0 || a.apply_links.length > 0) && (
             <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">
               {a.key_dates.slice(0, 2).map((d, k) => <KeyDateChip key={k} d={d} compact={a.key_dates.length > 1} />)}
-              {a.key_dates.length > 2 && <span className="text-faint">+{a.key_dates.length - 2} dates</span>}
-              {a.apply_links.slice(0, 2).map((l) => <ActionLinkButton key={l.url} link={l} />)}
+              {a.key_dates.length > 2 && <span>+{a.key_dates.length - 2} dates</span>}
+              {a.apply_links.slice(0, 1).map((l) => <ActionLinkButton key={l.url} link={l} />)}
             </div>
           )}
-          <div className="mt-auto flex items-center justify-between gap-3 border-t border-line-soft pt-4">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="flex -space-x-1">
-                {a.source_names.slice(0, 4).map((n) => (
-                  <Tip key={n} tip={{ title: n, description: 'Contributing source outlet.' }}>
-                    <span className="size-3 rounded-full ring-2 ring-panel" style={{ background: inkForName(n) }} />
-                  </Tip>
-                ))}
-              </span>
-              <span className="truncate text-xs text-muted">{a.source_names.join(' · ')}</span>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              {a.fact_verdict === 'pass' ? (
-                <ShieldCheck className="size-4 text-success" aria-label="Fact check passed" />
-              ) : a.fact_verdict === 'warn' || a.fact_verdict === 'fail' ? (
-                <ShieldAlert className={clsx('size-4', a.fact_verdict === 'fail' ? 'text-danger' : 'text-accent')} aria-label="Fact check issues" />
-              ) : null}
-              <OriginalityMeter score={a.originality_score} compact />
-            </div>
-          </div>
-          <p className="mt-2 flex flex-wrap gap-x-1.5 font-mono text-[0.625rem] text-faint">
-            {a.source_published_at && (
-              <>
-                {isDateOnly(a.source_published_at) ? (
-                  <Tip tip={{ title: 'Source published', description: `${easternDate(a.source_published_at)} — the source gave the date but no time.` }}>
-                    <span>Source {easternDate(a.source_published_at)}</span>
-                  </Tip>
-                ) : (
-                  <Tip tip={{ title: 'Source published', description: `${new Date(a.source_published_at).toLocaleString()} — when the newest source story went out.` }}>
-                    <span>Source {ago(a.source_published_at)}</span>
-                  </Tip>
-                )}
-                <span aria-hidden>·</span>
-              </>
-            )}
-            <Tip tip={{ title: 'Drafted', description: `${new Date(a.created_at).toLocaleString()} — when NewsAI wrote this draft.` }}>
-              <span>Drafted {ago(a.created_at)}</span>
-            </Tip>
-            {a.word_count > 0 && (
-              <>
-                <span aria-hidden>·</span>
-                <Tip tip={{ title: 'Length', description: `${a.word_count.toLocaleString()} words in the story body (about ${Math.max(1, Math.round(a.word_count / 230))} min read). Set a word range under Rewrite with AI on the draft.` }}>
-                  <span>{a.word_count.toLocaleString()} words</span>
-                </Tip>
-              </>
-            )}
-            {a.link_count > 0 && (
-              <>
-                <span aria-hidden>·</span>
-                <Tip tip={{ title: 'Links', description: `${a.link_count} link${a.link_count === 1 ? '' : 's'}: the source pages and the links found in them. Open the draft to see them all.` }}>
-                  <span className="inline-flex items-center gap-0.5"><Link2 className="size-3" /> {a.link_count}</span>
-                </Tip>
-              </>
-            )}
-          </p>
+          <div className="mt-auto pt-3"><SourceLine a={a} /></div>
         </div>
       </Link>
-      <DeleteDraft a={a} />
+      <div className="flex items-center justify-end border-t border-line-soft px-3 py-2.5">
+        <QuickActions a={a} />
+      </div>
     </motion.div>
   )
 }

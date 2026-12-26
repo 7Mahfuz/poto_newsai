@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   ExternalLink,
   FileDown,
@@ -27,9 +29,9 @@ import {
   X,
 } from 'lucide-react'
 import { motion } from 'motion/react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { InStoryBadge, StoryBody } from '../components/StoryBody'
 import { SocialPackCard } from '../components/SocialPack'
@@ -46,6 +48,9 @@ import { claudeReason, money, useClaudeStatus } from '../lib/claude'
 import { useSeconds } from '../lib/useSeconds'
 import { Button, Card, Chip, Eyebrow, Field, ImageTextOption, imageTextMissing, imageTextToSend, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
 import { streamOf } from '../lib/streams'
+import { onDeskTab, openDeskTab, type DeskTab } from '../lib/deskTabs'
+import { NEEDS, needsOf } from '../lib/needs'
+import { useReviewQueue } from '../lib/reviewQueue'
 import { api, mediaUrl } from '../lib/api'
 import { CATEGORY_NAMES, categoryMeta } from '../lib/categories'
 import { useConfirm } from '../lib/confirm'
@@ -112,6 +117,29 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
   const [editing, setEditing] = useState(false)
   const [googleOpen, setGoogleOpen] = useState(false)
   const [draft, setDraft] = useState<TextDraft>(() => toDraft(article))
+  const queue = useReviewQueue(article.stream ?? 'p24', article.id)
+  const [tab, setTab] = useState<DeskTab>(loadTab)
+  const panel = useRef<HTMLElement>(null)
+  // Each story opens at its top, also when it follows another one.
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [])
+  const chooseTab = (t: DeskTab) => {
+    setTab(t)
+    sessionStorage.setItem(TAB_KEY, t)
+    panel.current?.scrollTo({ top: 0 })
+  }
+  useEffect(
+    () =>
+      onDeskTab((t) => {
+        setTab(t)
+        sessionStorage.setItem(TAB_KEY, t)
+        // On a phone the panel is below the story: go to it.
+        if (window.matchMedia('(max-width: 1023px)').matches) requestAnimationFrame(() => panel.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+        else panel.current?.scrollTo({ top: 0 })
+      }),
+    [],
+  )
   const dirty = editing && JSON.stringify(draft) !== JSON.stringify(toDraft(article))
   const startEditing = () => {
     setDraft(toDraft(article)) // always start from the latest saved text
@@ -194,11 +222,36 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
     onSuccess: (d, { action }) => {
       refresh(d)
       const label = { approve: 'Approved', reject: 'Rejected', publish: 'Marked as published', reopen: 'Moved back to review' }[action]
-      toast.success(label, { description: d.headline })
+      if (action !== 'approve' && action !== 'reject') {
+        if (action === 'reopen') queue.unmark()
+        toast.success(label, { description: d.headline })
+        return
+      }
+      // Decided: on to the next draft, with a way back.
+      const { next, prev, url } = queue
+      queue.markDone()
+      toast.success(label, { description: d.headline, duration: 8000, action: { label: 'Undo', onClick: () => void undo() } })
+      const to = next ?? prev
+      navigate(to ? `/review/${to}` : url)
     },
     onError: (e: Error) => toast.error("Status didn't change", { description: e.message }),
   })
+  const undo = async () => {
+    try {
+      refresh(await api.review(article.id, 'reopen'))
+      queue.unmark()
+      toast.success('Back in review', { description: article.headline })
+      navigate(`/review/${article.id}`)
+    } catch (e) {
+      toast.error("That wasn't undone", { description: `${(e as Error).message} Open the story and press Move back to review.` })
+    }
+  }
   const confirm = useConfirm()
+  // Leaving the story: ask first when there are unsaved text edits.
+  const leave = async (to: string) => {
+    if (dirty && !(await confirm({ title: 'Leave without saving?', body: <p>Your changes to this draft haven't been saved.</p>, confirmLabel: 'Leave', cancelLabel: 'Keep editing', tone: 'danger' }))) return
+    navigate(to)
+  }
   const confirmRights = async (c: ImageCandidate | null, credit?: string | null) => {
     if (!c) return
     const ok = await confirm({
@@ -241,69 +294,59 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
       toast.success('Draft deleted', { description: article.headline })
       qc.removeQueries({ queryKey: ['article', article.id] })
       for (const key of ['articles', 'article-counts', 'dashboard', 'stories']) qc.invalidateQueries({ queryKey: [key] })
-      navigate('/queue')
+      queue.markDone()
+      const to = queue.next ?? queue.prev
+      navigate(to ? `/review/${to}` : queue.url)
     },
     onError: (e: Error) => toast.error("Draft wasn't deleted", { description: e.message }),
   })
 
+  const askDelete = async () => {
+    const ok = await confirm({
+      tone: 'danger',
+      title: 'Delete this draft?',
+      body: <p>The story stays in Stories, so you can write a fresh draft from it later. Your edits and notes on this draft are lost.</p>,
+      confirmLabel: 'Delete draft',
+    })
+    if (ok) remove.mutate()
+  }
+  const place = streamOf(article.stream)
+  const pictureCount = article.image_candidates?.length ?? 0
+
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <Tip tip={{ title: `Back to ${streamOf(article.stream).review}`, description: 'Return to the drafts.' }}>
-          <Link to={streamOf(article.stream).path} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
-            <ArrowLeft className="size-4" /> {streamOf(article.stream).review}
-          </Link>
+      <ReviewBar
+        article={article}
+        queue={queue}
+        backTo={place.review}
+        pending={review.isPending}
+        lockedReason={editing ? 'Save or cancel your text edits first.' : undefined}
+        onLeave={(to) => void leave(to)}
+        onReview={(action) => void decide(action)}
+      />
+
+      <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-faint">
+        {websiteSource && <WebsiteBadge href={websiteSource.url} />}
+        {postSources.map((s) => <SocialBadge key={s.id} platform={platformOf(s.url)!} href={s.url} />)}
+        <Tip tip={{ title: 'Written', description: `${new Date(article.created_at).toLocaleString()}${article.model_used ? `, by ${article.model_used} (prompt v${article.prompt_version})` : ''}.` }}>
+          <span className="whitespace-nowrap">Written {ago(article.created_at)}</span>
         </Tip>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 font-mono text-[0.6875rem] text-faint">
-          <StoryTypeBadge type={article.story_type} />
-          {websiteSource && <WebsiteBadge href={websiteSource.url} />}
-          {postSources.map((s) => <SocialBadge key={s.id} platform={platformOf(s.url)!} href={s.url} />)}
-          <StatusPill status={article.status} />
-          <span className="whitespace-nowrap">written {ago(article.created_at)}</span>
-          {article.model_used && <span className="hidden md:inline">· {article.model_used} · prompt v{article.prompt_version}</span>}
-          <Button
-            size="sm"
-            variant={googleOpen ? 'primary' : 'outline'}
-            className="font-sans"
-            icon={<Search className="size-4" />}
-            aria-expanded={googleOpen}
-            tip={{ title: 'Top news from Google', description: "Opens a side window with Google's top results for this story. Search again with other words and add any page to the draft." }}
-            onClick={() => setGoogleOpen(!googleOpen)}
-          >
-            Google top news
-          </Button>
-        </div>
+        <Button
+          size="sm"
+          variant={googleOpen ? 'primary' : 'outline'}
+          className="ml-auto"
+          icon={<Search className="size-4" />}
+          aria-expanded={googleOpen}
+          tip={{ title: 'Top news from Google', description: "Opens a side window with Google's top results for this story. Search again with other words and add any page to the draft." }}
+          onClick={() => setGoogleOpen(!googleOpen)}
+        >
+          Google top news
+        </Button>
       </div>
       <GooglePanel article={article} open={googleOpen} onClose={() => setGoogleOpen(false)} onUpdated={refresh} />
 
-      {/* Wide screens: sources | proof | desk. Narrower: sources become a row above the proof. */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[300px_minmax(0,1fr)_340px]">
-        {/* LEFT: the draft's image, then the sources, each in its own ink */}
-        <aside className="min-w-0 lg:col-span-2 2xl:sticky 2xl:top-20 2xl:col-span-1 2xl:max-h-[calc(100vh-6rem)] 2xl:overflow-y-auto 2xl:pr-1">
-          <div className="mb-6 max-w-xl 2xl:max-w-none">
-            <ImagePicker article={article} onPick={(c) => pickImage.mutate(c)} onUpdated={refresh} />
-          </div>
-          <DatesAndLinks article={article} onUpdated={refresh} />
-          <div className="mb-3 flex items-baseline justify-between">
-            <Eyebrow>Sources · {article.sources.length}</Eyebrow>
-            <span className="hidden text-[0.6875rem] text-faint sm:inline">hover a source or claim to trace it</span>
-          </div>
-          <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-1">
-          {article.sources.map((s) => (
-            <SourceCard
-              key={s.id}
-              source={s}
-              ink={inks.get(s.id)!}
-              overlap={article.originality_detail?.per_source?.[String(s.id)]}
-              threshold={article.originality_detail?.threshold ?? DEFAULT_OVERLAP_THRESHOLD}
-              lit={hoverSource === s.id || claimSources.includes(s.id)}
-              dim={(hoverSource !== null && hoverSource !== s.id) || (hoverClaim !== null && !claimSources.includes(s.id))}
-              onHover={setHoverSource}
-            />
-          ))}
-          </div>
-        </aside>
-
+      {/* The story, with the tools in one side panel (below the story on phones and small tablets). */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_400px]">
         {/* CENTER: the AI article as a proof */}
         <motion.article
           initial={{ opacity: 0, y: 10 }}
@@ -315,7 +358,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
             <HeroImage article={article} onConfirmRights={() => void confirmRights(chosenImage(article), article.image_credit)} confirming={save.isPending} />
           ) : (
             <div className="flex items-center gap-2 border-b border-dashed border-line px-6 py-3 text-sm text-faint sm:px-10">
-              <ImageOff className="size-4" /> No image chosen yet. Pick one in the Image panel on the left.
+              <ImageOff className="size-4" /> No image chosen yet. Pick one under Pictures.
             </div>
           )}
           <div className="px-6 py-8 sm:px-10">
@@ -446,49 +489,185 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
           )}
         </motion.article>
 
-        {/* RIGHT: desk notes and decisions */}
-        <aside className="space-y-4">
-          <Decision article={article} pending={review.isPending} deleting={remove.isPending} lockedReason={editing ? 'Save or cancel your text edits first.' : undefined} onReview={decide} onDelete={async () => {
-            const ok = await confirm({
-              tone: 'danger',
-              title: 'Delete this draft?',
-              body: <p>The story stays in Stories, so you can write a fresh draft from it later. Your edits and notes on this draft are lost.</p>,
-              confirmLabel: 'Delete draft',
-            })
-            if (ok) remove.mutate()
-          }} />
-          <Regenerate article={article} onDone={refresh} editing={editing} onReopen={() => decide('reopen')} />
-          <AiTools
-            article={article}
-            editing={editing}
-            onUseHeadline={(h) => save.mutate({ headline: h.headline, ...(h.dek ? { dek: h.dek } : {}) })}
-            onUseBody={(body_md) => saveText.mutate({ body_md })}
-          />
-          <SocialPackCard articleId={article.id} headline={article.headline} />
-          <Checks article={article} inks={inks} onRecheck={() => recheck.mutate()} rechecking={recheck.isPending} />
-          <ResearchCard article={article} onUpdated={refresh} onOpenGoogle={() => setGoogleOpen(true)} />
-          <ClaudeTools article={article} onUpdated={refresh} />
-          <Card className="p-5">
-            <Eyebrow>Summary</Eyebrow>
-            <p className="mt-2 text-sm leading-relaxed text-muted">{article.summary}</p>
-            {article.key_points && article.key_points.length > 0 && (
-              <ul className="mt-4 space-y-2">
-                {article.key_points.map((k, i) => (
-                  <li key={i} className="flex gap-2.5 text-sm leading-snug">
-                    <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-accent" />
-                    {k}
-                  </li>
+        {/* The panel's tabs stay mounted, so a typed note or a running search survives switching. */}
+        <aside
+          ref={panel}
+          aria-label="Tools for this story"
+          className="min-w-0 scroll-mt-32 lg:sticky lg:top-[7.75rem] lg:max-h-[calc(100dvh-8.5rem)] lg:self-start lg:overflow-y-auto lg:overscroll-contain"
+        >
+          <DeskTabs tab={tab} onChange={chooseTab} pictures={pictureCount} open={article.status === 'draft' && needsOf(article) !== 'ready'} />
+          <TabPanel id="check" tab={tab}>
+            <BeforeApproving article={article} rechecking={recheck.isPending} onRecheck={() => recheck.mutate()} />
+            <Checks article={article} inks={inks} onRecheck={() => recheck.mutate()} rechecking={recheck.isPending} />
+            <section aria-label="Sources">
+              <div className="mb-2 flex items-baseline justify-between">
+                <Eyebrow>Sources · {article.sources.length}</Eyebrow>
+                <span className="text-[0.6875rem] text-faint [@media(hover:none)]:hidden">hover one to see its claims</span>
+              </div>
+              <div className="space-y-3">
+                {article.sources.map((s) => (
+                  <SourceCard
+                    key={s.id}
+                    source={s}
+                    ink={inks.get(s.id)!}
+                    overlap={article.originality_detail?.per_source?.[String(s.id)]}
+                    threshold={article.originality_detail?.threshold ?? DEFAULT_OVERLAP_THRESHOLD}
+                    lit={hoverSource === s.id || claimSources.includes(s.id)}
+                    dim={(hoverSource !== null && hoverSource !== s.id) || (hoverClaim !== null && !claimSources.includes(s.id))}
+                    onHover={setHoverSource}
+                  />
                 ))}
-              </ul>
-            )}
-            {article.tags && (
-              <div className="mt-4 flex flex-wrap gap-1.5">{article.tags.map((t) => <Chip key={t}>#{t}</Chip>)}</div>
-            )}
-          </Card>
-          <Feedback article={article} onSave={(body) => save.mutate(body)} />
+              </div>
+            </section>
+            <DatesAndLinks article={article} onUpdated={refresh} />
+            <ResearchCard article={article} onUpdated={refresh} onOpenGoogle={() => setGoogleOpen(true)} />
+            <Feedback article={article} onSave={(body) => save.mutate(body)} />
+          </TabPanel>
+          <TabPanel id="pictures" tab={tab}>
+            <ImagePicker article={article} onPick={(c) => pickImage.mutate(c)} onUpdated={refresh} />
+          </TabPanel>
+          <TabPanel id="rewrite" tab={tab}>
+            <Regenerate article={article} onDone={refresh} editing={editing} onReopen={() => decide('reopen')} />
+            <AiTools
+              article={article}
+              editing={editing}
+              onUseHeadline={(h) => save.mutate({ headline: h.headline, ...(h.dek ? { dek: h.dek } : {}) })}
+              onUseBody={(body_md) => saveText.mutate({ body_md })}
+            />
+            <ClaudeTools article={article} onUpdated={refresh} />
+          </TabPanel>
+          <TabPanel id="share" tab={tab}>
+            <Card className="p-5">
+              <Eyebrow>Copy or download</Eyebrow>
+              <div className="-ml-2 mt-2 flex flex-wrap gap-1">
+                <ExportButton id={article.id} format="md" />
+                <PdfButton article={article} />
+                <ExportButton id={article.id} format="json" />
+              </div>
+            </Card>
+            <SocialPackCard articleId={article.id} headline={article.headline} />
+            <Card className="p-5">
+              <Eyebrow>Summary</Eyebrow>
+              <p className="mt-2 text-sm leading-relaxed text-muted">{article.summary}</p>
+              {article.key_points && article.key_points.length > 0 && (
+                <ul className="mt-4 space-y-2">
+                  {article.key_points.map((k, i) => (
+                    <li key={i} className="flex gap-2.5 text-sm leading-snug">
+                      <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-accent" />
+                      {k}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {article.tags && (
+                <div className="mt-4 flex flex-wrap gap-1.5">{article.tags.map((t) => <Chip key={t}>#{t}</Chip>)}</div>
+              )}
+            </Card>
+          </TabPanel>
+          <div className="mt-4 pb-2 text-right">
+            <Tip disabled={remove.isPending} tip={{ title: 'Delete draft', description: 'Delete this draft for good (you are asked first). The story stays in Stories.', disabledReason: 'Deleting draft…' }}>
+              <button type="button" onClick={() => void askDelete()} disabled={remove.isPending} className="text-xs text-muted hover:text-danger disabled:opacity-50">{remove.isPending ? 'Deleting…' : 'Delete this draft'}</button>
+            </Tip>
+          </div>
         </aside>
       </div>
     </div>
+  )
+}
+
+const TAB_KEY = 'newsai.deskTab'
+const TABS: { key: DeskTab; label: string; desc: string }[] = [
+  { key: 'check', label: 'Check', desc: 'What is open before you approve, the fact check, the sources, dates and links, and your notes.' },
+  { key: 'pictures', label: 'Pictures', desc: 'Choose the main picture, drag one into the story, upload, or make a news card.' },
+  { key: 'rewrite', label: 'Rewrite', desc: 'Have the AI write it again, suggest headlines, shorten or research more.' },
+  { key: 'share', label: 'Share', desc: 'Copy, download, make social posts, and read the summary.' },
+]
+/** The tab stays the same from one story to the next in this browser tab. */
+const loadTab = (): DeskTab => TABS.find((t) => t.key === sessionStorage.getItem(TAB_KEY))?.key ?? 'check'
+
+function DeskTabs({ tab, onChange, pictures, open }: { tab: DeskTab; onChange: (t: DeskTab) => void; pictures: number; open: boolean }) {
+  const move = (e: React.KeyboardEvent, i: number) => {
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+    if (!step) return
+    e.preventDefault()
+    const next = TABS[(i + step + TABS.length) % TABS.length].key
+    onChange(next)
+    document.getElementById(`tab-${next}`)?.focus()
+  }
+  return (
+    <div className="sticky top-0 z-10 bg-canvas pb-3 max-lg:static">
+      <div role="tablist" aria-label="Tools" className="grid grid-cols-4 gap-1 rounded-xl border border-line-soft bg-panel p-1">
+        {TABS.map((t, i) => (
+          <Tip key={t.key} tip={{ title: t.label, description: t.desc }} block>
+            <button
+              type="button"
+              role="tab"
+              id={`tab-${t.key}`}
+              aria-selected={tab === t.key}
+              aria-controls={`panel-${t.key}`}
+              tabIndex={tab === t.key ? 0 : -1}
+              onClick={() => onChange(t.key)}
+              onKeyDown={(e) => move(e, i)}
+              className={clsx('flex h-9 w-full items-center justify-center gap-1.5 rounded-lg text-[0.8125rem] transition-colors', tab === t.key ? 'bg-panel-2 font-medium text-ink' : 'text-muted hover:text-ink')}
+            >
+              {t.label}
+              {t.key === 'check' && open && <span className="size-1.5 rounded-full bg-accent" aria-label="something is open" />}
+              {t.key === 'pictures' && pictures > 0 && <span className="text-xs tabular-nums text-muted">{pictures}</span>}
+            </button>
+          </Tip>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function TabPanel({ id, tab, children }: { id: DeskTab; tab: DeskTab; children: ReactNode }) {
+  return (
+    <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={tab !== id} className={clsx(tab === id && 'space-y-4')}>
+      {children}
+    </div>
+  )
+}
+
+/** What is still open on this draft, in plain words, each with the button that settles it. */
+function BeforeApproving({ article, rechecking, onRecheck }: { article: ArticleDetail; rechecking: boolean; onRecheck: () => void }) {
+  if (article.status !== 'draft' && article.status !== 'approved') return null
+  const risks = reviewRisks(article)
+  const fc = article.fact_check
+  const items: { key: string; text: string; action?: ReactNode }[] = risks.map((r) => ({ key: r, text: RISK_TEXT[r] }))
+  if (!fc?.stale && fc?.verdict === 'warn') items.push({ key: 'warn', text: 'The fact check found minor issues. They are listed below.' })
+  if (!fc || fc.verdict === 'unknown') items.push({ key: 'unknown', text: "The fact check hasn't run on this draft." })
+  if (fc?.background?.length) items.push({ key: 'background', text: `${fc.background.length === 1 ? 'One sentence is' : `${fc.background.length} sentences are`} general background from the AI, not from a source. Check ${fc.background.length === 1 ? 'it' : 'them'} below.` })
+  const main = chosenImage(article)
+  for (const it of items) {
+    if (it.key === 'image_rights_unconfirmed') {
+      it.text = `${main && needsRights(main) ? `The main picture belongs to ${ownerOf(main)}` : 'A picture inside the story belongs to someone else'}. Confirm the rights under the picture, or choose another.`
+      it.action = <Button size="sm" variant="outline" tip={{ title: 'Choose another picture', description: 'Opens the Pictures tab.' }} onClick={() => openDeskTab('pictures')}>See other pictures</Button>
+    }
+    if (it.key === 'fact_check_stale' || it.key === 'unknown')
+      it.action = <Button size="sm" variant="outline" loading={rechecking} tip={{ title: 'Run the checks', description: 'Checks the wording and the facts of the saved text.', effect: 'ai' }} onClick={onRecheck}>Run the checks</Button>
+    if (it.key === 'too_close_to_source')
+      it.action = <Button size="sm" variant="outline" tip={{ title: 'Rewrite', description: 'Opens the Rewrite tab.' }} onClick={() => openDeskTab('rewrite')}>Go to Rewrite</Button>
+  }
+  if (!items.length)
+    return (
+      <div className="flex items-start gap-2.5 rounded-2xl border border-success/30 bg-success/10 p-4 text-sm">
+        <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
+        <p><span className="font-medium text-ink">Nothing is open.</span> <span className="text-muted">The automatic checks passed. Read the story, then approve it.</span></p>
+      </div>
+    )
+  return (
+    <section aria-label="Before you approve" className="rounded-2xl border border-accent/30 bg-accent/[0.06] p-4">
+      <h2 className="text-sm font-semibold">Before you approve</h2>
+      <ul className="mt-2 divide-y divide-accent/15">
+        {items.map((it) => (
+          <li key={it.key} className="py-2.5 text-sm leading-relaxed text-muted last:pb-0">
+            {it.text}
+            {it.action && <div className="mt-2 flex flex-wrap gap-2">{it.action}</div>}
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -577,7 +756,7 @@ function DatesAndLinks({ article, onUpdated }: { article: ArticleDetail; onUpdat
   const canBox = actions.length > 0 || unread || article.sources.some((s) => s.links == null && platformOf(s.url))
   if (!article.key_dates.length && !pages.length && !actions.length && !official.length) return null
   return (
-    <section className="mb-6 rounded-xl border border-line-soft bg-panel p-4" aria-label="Dates and links">
+    <section className="rounded-2xl border border-line-soft bg-panel p-4" aria-label="Dates and links">
       <div className="mb-3 flex items-center justify-between gap-2">
         <Eyebrow>Dates & links</Eyebrow>
         <StoryTypeBadge type={article.story_type} />
@@ -856,119 +1035,127 @@ function SourceCard({
   )
 }
 
-function Decision({
+/** Stays in view while reading: back to the list, previous and next draft, what is open, and the decision. */
+function ReviewBar({
   article,
+  queue,
+  backTo,
   pending,
-  deleting,
   lockedReason,
+  onLeave,
   onReview,
-  onDelete,
 }: {
   article: ArticleDetail
+  queue: ReturnType<typeof useReviewQueue>
+  backTo: string
   pending: boolean
-  deleting: boolean
   /** Set while something (e.g. unsaved text edits) must be finished before deciding. */
   lockedReason?: string
+  onLeave: (to: string) => void
   onReview: (a: ReviewAction) => void
-  onDelete: () => void
 }) {
-  const risks = reviewRisks(article)
   const locked = Boolean(lockedReason)
+  const needs = NEEDS[needsOf(article)]
+  const step = (to: number | null, label: string, icon: ReactNode, none: string) => (
+    <Tip disabled={!to} tip={{ title: label, description: 'In the order of the list you came from.', disabledReason: to ? undefined : none }}>
+      <button
+        type="button"
+        aria-label={label}
+        disabled={!to}
+        onClick={() => to && onLeave(`/review/${to}`)}
+        className="grid size-9 place-items-center rounded-lg text-muted hover:bg-panel-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        {icon}
+      </button>
+    </Tip>
+  )
   return (
-    <Card className="p-5">
-      <Eyebrow>Decision</Eyebrow>
-      {article.status === 'draft' && (
-        <div className="mt-3 grid grid-cols-2 gap-2">
+    <div className="sticky top-14 z-20 -mx-4 -mt-8 mb-4 flex items-center gap-1 border-b border-line-soft bg-canvas/95 px-4 py-2.5 backdrop-blur sm:-mx-8 sm:gap-2 sm:px-8">
+      <Tip tip={{ title: `Back to ${backTo}`, description: 'The list as you left it: same tab, dates and filters.' }}>
+        <a
+          href={queue.url}
+          onClick={(e) => {
+            if (e.ctrlKey || e.metaKey || e.shiftKey) return
+            e.preventDefault()
+            onLeave(queue.url)
+          }}
+          aria-label={`Back to ${backTo}`}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:bg-panel-2 hover:text-ink"
+        >
+          <ArrowLeft className="size-4" /> <span className="hidden md:inline">{backTo}</span>
+        </a>
+      </Tip>
+      <div className="flex items-center">
+        {step(queue.prev, 'Previous draft', <ChevronLeft className="size-5" />, 'This is the first one on the list.')}
+        {queue.position > 0 && <span className="hidden text-xs tabular-nums text-muted sm:inline">{queue.position} of {queue.total}</span>}
+        {step(queue.next, 'Next draft', <ChevronRight className="size-5" />, 'This is the last one on the list.')}
+      </div>
+      <div className="ml-auto flex items-center gap-2">
+        {article.status === 'draft' ? (
+          <Tip tip={{ title: needs.label, description: `${needs.desc} Press to see the checks.` }}>
+            <button type="button" onClick={() => openDeskTab('check')} aria-label={`${needs.label}: see the checks`} className={clsx('inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[0.8125rem] font-medium', needs.tone)}>
+              <needs.icon className="size-4" /> <span className="hidden sm:inline">{needs.label}</span>
+            </button>
+          </Tip>
+        ) : (
+          <StatusPill status={article.status} />
+        )}
+        {article.status === 'draft' && (
+          <>
+            <Button
+              variant="danger"
+              className="h-9 px-3"
+              disabled={pending || locked}
+              tip={{ title: 'Reject draft', description: 'Moves it to Rejected and opens the next draft. You can undo it.' }}
+              disabledReason={lockedReason}
+              onClick={() => onReview('reject')}
+            >
+              Reject
+            </Button>
+            <Button
+              variant="success"
+              className="h-9 px-3 sm:px-4"
+              loading={pending}
+              disabled={locked}
+              tip={{ title: 'Approve draft', description: 'Ready to publish. Opens the next draft; you can undo it. Asks first when something is still open.' }}
+              disabledReason={lockedReason}
+              icon={<Check className="size-4 max-sm:hidden" />}
+              onClick={() => onReview('approve')}
+            >
+              Approve
+            </Button>
+          </>
+        )}
+        {article.status !== 'draft' && (
           <Button
-            variant="success"
-            loading={pending}
-            disabled={locked}
-            tip={{ title: 'Approve draft', description: 'Mark this story as editor-approved and ready to publish.' }}
-            disabledReason={lockedReason}
-            icon={<Check className="size-4" />}
-            onClick={() => onReview('approve')}
-          >
-            Approve
-          </Button>
-          <Button
-            variant="danger"
+            variant="outline"
+            className="h-9 px-3"
             disabled={pending || locked}
-            tip={{ title: 'Reject draft', description: 'Move this story to Rejected so it stays out of the publish queue.' }}
+            tip={{ title: 'Move back to review', description: 'Return to Draft status so you can edit or rewrite with AI.' }}
             disabledReason={lockedReason}
-            icon={<X className="size-4" />}
-            onClick={() => onReview('reject')}
+            onClick={() => onReview('reopen')}
           >
-            Reject
+            <span className="sm:hidden">Reopen</span><span className="hidden sm:inline">Move back to review</span>
           </Button>
-        </div>
-      )}
-      {article.status === 'approved' && (
-        <div className="mt-3 space-y-2">
+        )}
+        {article.status === 'approved' && (
           <Button
             variant="primary"
-            className="w-full"
+            className="h-9 px-3"
             loading={pending}
             disabled={locked}
             tip={{ title: 'Mark as published', description: 'Record that this story has gone live.' }}
             disabledReason={lockedReason}
             onClick={() => onReview('publish')}
           >
-            Mark as published
+            <span className="sm:hidden">Published</span><span className="hidden sm:inline">Mark as published</span>
           </Button>
-          <Button
-            variant="ghost"
-            className="w-full"
-            size="sm"
-            disabled={pending || locked}
-            tip={{ title: 'Move back to review', description: 'Return to Draft status so you can edit or rewrite with AI.' }}
-            disabledReason={lockedReason}
-            onClick={() => onReview('reopen')}
-          >
-            Move back to review
-          </Button>
-        </div>
-      )}
-      {(article.status === 'rejected' || article.status === 'published') && (
-        <div className="mt-3">
-          <Button
-            variant="outline"
-            className="w-full"
-            loading={pending}
-            disabled={locked}
-            tip={{ title: 'Move back to review', description: 'Reopen this story in the Potomac24 News Review.' }}
-            disabledReason={lockedReason}
-            onClick={() => onReview('reopen')}
-          >
-            Move back to review
-          </Button>
-        </div>
-      )}
-      {lockedReason ? (
-        <p className="mt-2 text-xs text-faint">{lockedReason}</p>
-      ) : (
-        risks.length > 0 && (article.status === 'draft' || article.status === 'approved') && (
-          <p className="mt-2 flex items-start gap-1.5 text-xs text-accent">
-            <ShieldAlert className="mt-px size-3.5 shrink-0" />
-            {risks.length === 1 ? '1 open warning' : `${risks.length} open warnings`}
-            {risks.includes('image_rights_unconfirmed') ? ' (see the pictures and Checks)' : ' in Checks'}. You will be asked to confirm.
-          </p>
-        )
-      )}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line-soft pt-3">
-        <div className="flex flex-wrap gap-1">
-          <ExportButton id={article.id} format="md" />
-          <ExportButton id={article.id} format="json" />
-          <PdfButton article={article} />
-        </div>
-        <Tip disabled={deleting} tip={{ title: 'Delete draft', description: 'Delete this draft permanently. The underlying story cluster stays in Stories.', disabledReason: 'Deleting draft…' }}>
-          <button onClick={onDelete} disabled={deleting} className="whitespace-nowrap text-xs text-faint hover:text-danger disabled:opacity-50">{deleting ? 'Deleting…' : 'Delete'}</button>
-        </Tip>
+        )}
       </div>
-    </Card>
+    </div>
   )
 }
 
-/** The draft as a printable PDF (headline, photo, text, sources; the footer says whether it was approved). */
 function PdfButton({ article }: { article: ArticleDetail }) {
   const [busy, setBusy] = useState(false)
   return (
@@ -1094,7 +1281,6 @@ function Regenerate({
   const num = (v: string) => (v.trim() === '' ? null : Math.round(Number(v)) || null)
   return (
     <Card className="scroll-mt-24 p-5">
-      <div id="rewrite-panel" />
       <Eyebrow>Rewrite with AI</Eyebrow>
       {signedOff ? (
         <div className="mt-3 space-y-3">
@@ -1600,7 +1786,7 @@ function HeroPicture({ full, thumb }: { full: string; thumb?: string }) {
   const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading')
   const preview = thumb && thumb !== full ? thumb : null
   return (
-    <div className="relative aspect-[16/8] w-full overflow-hidden bg-panel-2">
+    <div className="relative aspect-[16/8] max-h-[36vh] w-full overflow-hidden bg-panel-2">
       {preview && state !== 'loaded' && <img src={mediaUrl(preview)} alt="" className="absolute inset-0 size-full object-cover" />}
       {state === 'failed' ? (
         !preview && (
@@ -1670,7 +1856,7 @@ function HeroImage({ article, onConfirmRights, confirming }: { article: ArticleD
               <p className="text-sm font-medium">Do we have the right to publish this {c.ai_edited ? 'image' : 'photo'}?</p>
               <p className="mt-0.5 text-xs text-muted">
                 {c.ai_edited ? `It's an AI remake of a photo by ${ownerOf(c)}, so it is still based on their work.` : `It belongs to ${ownerOf(c)}.`} Use it only
-                with their permission or a licence. Otherwise pick a free image in the Image panel.
+                with their permission or a licence. Otherwise pick a free one under Pictures.
               </p>
             </div>
           </div>
@@ -1678,8 +1864,8 @@ function HeroImage({ article, onConfirmRights, confirming }: { article: ArticleD
             <Button
               size="sm"
               variant="ghost"
-              tip={{ title: 'Choose another image', description: 'Jump to the Image panel to pick a free photo or remake this one.' }}
-              onClick={() => document.getElementById('image-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+              tip={{ title: 'Choose another image', description: 'Opens the Pictures tab: pick a free photo or remake this one.' }}
+              onClick={() => openDeskTab('pictures')}
             >
               Choose another
             </Button>
@@ -1756,7 +1942,6 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
   const q = query.trim()
   return (
     <Card className="scroll-mt-24 p-5">
-      <div id="image-panel" />
       <div className="flex items-baseline justify-between gap-2">
         <Eyebrow>Images{all.length > 0 && ` · ${all.length}`}</Eyebrow>
               </div>
@@ -1926,14 +2111,14 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
           {coverage.isPending ? 'Searching other coverage…' : 'Find photos in other coverage'}
         </Button>
       </div>
+      <Fold icon={<Link2 className="size-4 text-accent" />} title="Add a picture from a link">
       <form
-        className="mt-3 space-y-1.5 border-t border-line-soft pt-3"
+        className="space-y-1.5"
         onSubmit={(e) => {
           e.preventDefault()
           if (linkOk) fromLink.mutate()
         }}
       >
-        <p className="text-sm font-medium">Add a picture from a link</p>
         <p className="text-xs text-muted">Paste a picture’s address, or a news page’s address (its main photo is taken).</p>
         <Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…" aria-label="Picture or page address" maxLength={1500} className="h-9" />
         <div className="flex gap-2">
@@ -1951,6 +2136,7 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
           </Button>
         </div>
       </form>
+      </Fold>
       <AddImageText article={article} onUpdated={onUpdated} />
       <UploadImage article={article} onUpdated={onUpdated} />
       <GenerateImage article={article} onUpdated={onUpdated} />
@@ -1963,6 +2149,20 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
 /** Mirrors backend images.no_derivatives / share_alike: CC BY-ND pictures can't be changed; CC BY-SA changes keep the licence. */
 const noDerivatives = (lic?: string) => /(^|[^a-z])nd([^a-z]|$)|no ?deriv/i.test(lic ?? '')
 const shareAlike = (lic?: string) => /(^|[^a-z])sa([^a-z]|$)|share/i.test(lic ?? '')
+
+/** One picture tool: its name, opened when needed. It stays mounted, so typed words and running work are kept. */
+function Fold({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="border-t border-line-soft first-of-type:mt-3">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 py-3 text-left text-sm font-medium hover:text-accent">
+        {icon} {title}
+        <ChevronDown className={clsx('ml-auto size-4 text-faint transition-transform', open && 'rotate-180')} />
+      </button>
+      <div hidden={!open} className="pb-4">{children}</div>
+    </div>
+  )
+}
 
 /** Put the editor's exact words on the selected picture: drawn by the server, instant, no AI. */
 function AddImageText({ article, onUpdated }: { article: ArticleDetail; onUpdated: (d: ArticleDetail) => void }) {
@@ -1988,10 +2188,7 @@ function AddImageText({ article, onUpdated }: { article: ArticleDetail; onUpdate
         ? 'Type the words to put on the picture first.'
         : undefined
   return (
-    <div className="mt-4 border-t border-line-soft pt-4">
-      <p className="flex items-center gap-1.5 text-sm font-medium">
-        <Type className="size-4 text-accent" /> Add text to the picture
-      </p>
+    <Fold icon={<Type className="size-4 text-accent" />} title="Add text to the picture">
       <p className="mt-1 text-xs text-muted">Your exact words in a dark band on the selected picture. Instant, no AI.</p>
       <Input
         value={text}
@@ -2043,7 +2240,7 @@ function AddImageText({ article, onUpdated }: { article: ArticleDetail; onUpdate
       >
         {add.isPending ? 'Adding text…' : 'Add text'}
       </Button>
-    </div>
+    </Fold>
   )
 }
 
@@ -2066,10 +2263,7 @@ function UploadImage({ article, onUpdated }: { article: ArticleDetail; onUpdated
     onError: (e: Error) => toast.error("The photo wasn't uploaded", { description: e.message }),
   })
   return (
-    <div className="mt-4 border-t border-line-soft pt-4">
-      <p className="flex items-center gap-1.5 text-sm font-medium">
-        <Upload className="size-4 text-accent" /> Upload a photo
-      </p>
+    <Fold icon={<Upload className="size-4 text-accent" />} title="Upload a photo">
       <p className="mt-1 text-xs text-muted">Your own picture, or one the organization sent you. Add who took it.</p>
       <div className="mt-2 flex gap-2">
         <Input
@@ -2102,7 +2296,7 @@ function UploadImage({ article, onUpdated }: { article: ArticleDetail; onUpdated
           {upload.isPending ? 'Uploading…' : 'Choose'}
         </Button>
       </div>
-    </div>
+    </Fold>
   )
 }
 
@@ -2211,10 +2405,7 @@ function GenerateImage({ article, onUpdated }: { article: ArticleDetail; onUpdat
       ? 'Describe the picture first, for example "a startup lab bench in Baltimore at dusk".'
       : imageTextMissing(imageText)
   return (
-    <div className="mt-4 border-t border-line-soft pt-4">
-      <p className="flex items-center gap-1.5 text-sm font-medium">
-        <Sparkles className="size-4 text-accent" /> New AI picture
-      </p>
+    <Fold icon={<Sparkles className="size-4 text-accent" />} title="New AI picture">
       <p className="mt-1 text-xs text-muted">
         Describe a scene: a place, setting or objects. It is drawn as an illustration in Potomac24's house style (never a fake photo).
         Takes up to a minute; about 3 pictures a day per free Cloudflare account.
@@ -2296,7 +2487,7 @@ function GenerateImage({ article, onUpdated }: { article: ArticleDetail; onUpdat
       >
         {generate.isPending ? (willCheck ? 'Making and checking the picture…' : 'Making the picture…') : 'Make picture'}
       </Button>
-    </div>
+    </Fold>
   )
 }
 
@@ -2327,10 +2518,7 @@ function RemakeImage({ article, onUpdated }: { article: ArticleDetail; onUpdated
         ? 'Describe the change first, for example "make it a dusk scene".'
         : imageTextMissing(imageText)
   return (
-    <div className="mt-4 border-t border-line-soft pt-4">
-      <p className="flex items-center gap-1.5 text-sm font-medium">
-        <Sparkles className="size-4 text-accent" /> Remake with AI
-      </p>
+    <Fold icon={<Sparkles className="size-4 text-accent" />} title="Remake with AI">
       <p className="mt-1 text-xs text-muted">Starts from the selected image. Say what to change. It can take up to a minute.</p>
       <Textarea
         value={instruction}
@@ -2376,7 +2564,7 @@ function RemakeImage({ article, onUpdated }: { article: ArticleDetail; onUpdated
           A remake of {ownerOf(current)}'s photo is still based on their photo: it keeps their credit and the rights check.
         </p>
       )}
-    </div>
+    </Fold>
   )
 }
 
@@ -2427,10 +2615,9 @@ function Feedback({ article, onSave }: { article: ArticleDetail; onSave: (b: Par
 
 function ReviewSkeleton() {
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <div className="space-y-3"><Skeleton className="h-36" /><Skeleton className="h-36" /></div>
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_400px]">
       <Skeleton className="h-[70vh]" />
-      <div className="space-y-3"><Skeleton className="h-28" /><Skeleton className="h-48" /></div>
+      <div className="space-y-3"><Skeleton className="h-11" /><Skeleton className="h-36" /><Skeleton className="h-48" /></div>
     </div>
   )
 }

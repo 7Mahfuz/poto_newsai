@@ -225,6 +225,7 @@ class ArticleCard(ORM):
     status: str
     originality_score: float | None
     fact_verdict: str | None = None
+    needs: str = "text"  # ready | photo | text: what is still open before approving (services/review_state.py)
     source_names: list[str] = []
     source_count: int = 0
     # The source pages' own headlines, newest first: [{"source": outlet, "title", "url"}]

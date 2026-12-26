@@ -181,7 +181,7 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
               <Menu className="size-5" />
             </button>
           </Tip>
-          <div className="lg:hidden"><Brand compact /></div>
+          <div className="shrink-0 lg:hidden"><Brand compact /></div>
           <Tip
             tip={{
               title: 'Command menu',

@@ -118,6 +118,9 @@ export type NewsStream = 'p24' | 'medtech' | 'general'
 /** General News states. */
 export type Region = 'DC' | 'MD' | 'VA' | 'PA'
 
+/** What a draft still needs before approving. */
+export type DraftNeeds = 'ready' | 'photo' | 'text'
+
 export interface ArticleCard {
   id: number
   headline: string
@@ -129,6 +132,7 @@ export interface ArticleCard {
   status: ArticleStatus
   originality_score: number | null
   fact_verdict: string | null
+  needs: DraftNeeds
   source_names: string[]
   source_count: number
   /** The source pages' own headlines, newest first (one per wording): "Original headline" on the card. */
@@ -500,6 +504,8 @@ export interface ArticleList {
   type_counts: Partial<Record<StoryType, number>>
   /** General news drafts by state (respects the other filters, not the state filter itself). */
   region_counts: Partial<Record<Region, number>>
+  /** Drafts in review by what they still need; empty on the other tabs. */
+  needs_counts: Partial<Record<DraftNeeds, number>>
   /** For each hidden outlet word, how many drafts in these days it keeps out of view */
   hidden_counts: Record<string, number>
   /** Outlets (source names) with drafts in these days, before hiding: for the "Hide an outlet" menu */
@@ -546,6 +552,8 @@ export interface DashboardNews {
   approved: number
   published: number
   today: number
+  /** Drafts in review by what they still need. */
+  needs: Record<DraftNeeds, number>
   latest: { id: number; headline: string; created_at: string; image_url: string | null; org_name: string | null }[]
 }
 

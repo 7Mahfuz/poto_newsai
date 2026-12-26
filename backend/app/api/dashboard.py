@@ -10,7 +10,7 @@ from app.auth import require_admin
 from app.config import get_settings
 from app.db import get_db
 from app.models import DeskItem, GeneratedArticle, PipelineRun, as_utc
-from app.services import daily_desk, medtech_news
+from app.services import daily_desk, medtech_news, review_state
 from app.services.llm.router import get_router
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"], dependencies=[Depends(require_admin)])
@@ -29,6 +29,7 @@ def _news(db: Session, stream: str, since: datetime) -> dict:
     names = dict(db.execute(select(DeskItem.article_id, DeskItem.org_name).where(DeskItem.article_id.in_(ids)).order_by(DeskItem.id.desc())).all()) if ids else {}
     return {
         **{k: counts.get(k, 0) for k in ("draft", "approved", "published")},
+        "needs": review_state.counts(db, stream),
         "today": db.scalar(select(func.count(GeneratedArticle.id)).where(mine, GeneratedArticle.created_at >= since)) or 0,
         "latest": [{"id": a.id, "headline": a.headline, "created_at": as_utc(a.created_at), "image_url": a.image_url, "org_name": names.get(a.id)}
                    for a in latest],

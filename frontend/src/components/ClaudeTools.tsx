@@ -3,6 +3,7 @@ import { Globe, ScanText } from 'lucide-react'
 import { Fragment } from 'react'
 import { toast } from 'sonner'
 import { Button, Card, Eyebrow, SafeImg } from './ui'
+import { openDeskTab } from '../lib/deskTabs'
 import { api } from '../lib/api'
 import { claudeReason, money, storyPictures, useClaudeStatus } from '../lib/claude'
 import { ago, host } from '../lib/format'
@@ -29,7 +30,7 @@ function Linked({ text }: { text: string }) {
   )
 }
 
-const goToRewrite = { label: 'Go to Rewrite', onClick: () => document.getElementById('rewrite-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
+const goToRewrite = { label: 'Go to Rewrite', onClick: () => openDeskTab('rewrite') }
 
 /** Review page: the paid Claude tools for this draft: research the story on the web, and read its photos and
  *  flyers. What Claude finds joins the draft's sources; the text changes only when the editor rewrites. */
