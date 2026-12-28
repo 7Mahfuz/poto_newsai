@@ -73,7 +73,7 @@ def test_compose_from_articles_in_different_stories(api, db, fake_llm, two_stori
     r = api.post("/api/stories/compose", json={"raw_article_ids": [a.id, b.id, a.id], "tone": "brief", "note": "Lead with rural schools"})
     assert r.status_code == 201, r.text
     body = r.json()
-    assert body["headline"] == "State budget lifts school funding"
+    assert body["headline"] == "State Budget Lifts School Funding"
     assert body["cluster_id"] is None
     assert sorted(s["id"] for s in body["sources"]) == sorted([a.id, b.id])  # duplicates dropped
 

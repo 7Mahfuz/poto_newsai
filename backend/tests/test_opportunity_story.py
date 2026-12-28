@@ -101,7 +101,7 @@ def test_one_card_becomes_a_draft_in_the_review_queue(api, db, fake_llm, jobs_in
     db.refresh(job)
     assert job.status == "done", job.error
     gen = db.get(GeneratedArticle, job.article_id)
-    assert gen.status == "draft" and gen.headline == "TEDCO opens Builder Fund applications"
+    assert gen.status == "draft" and gen.headline == "TEDCO Opens Builder Fund Applications"
     assert [s.url.startswith(story.card_url_prefix(o.id)) for s in gen.sources] == [True]
     assert gen.sources[0].status == "manual"
 

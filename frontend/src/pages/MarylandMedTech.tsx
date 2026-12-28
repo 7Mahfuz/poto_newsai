@@ -275,7 +275,7 @@ export function OrgDialog({ org, people, busy, onClose, onPerson, onEdit }: { or
         {org.site_error && !org.site_read_at && <p className="rounded-lg bg-panel-2 p-3 text-sm text-muted">The website couldn't be read: {org.site_error} Press Read now to try again.</p>}
         {org.description && <Block title="What its website says"><p className="text-sm text-muted">{org.description}</p></Block>}
         <Block title="Links"><LinkEditor links={org.links} owner={{ org_id: org.id }} name={org.name} /></Block>
-        {people.length > 0 && <Block title="People">
+        {people.length > 0 && <Block title="Medtech Leaders">
           <ul className="space-y-2">
             {people.map((p) => (
               <li key={p.id}>
@@ -340,11 +340,11 @@ export function MarylandMedTech() {
     const w = st?.waiting
     const first = !data.data?.people.length
     const ok = await confirm({
-      title: first ? "Get the Who's Who people?" : "Check the Who's Who for changes?",
+      title: first ? "Get the Who's Who leaders?" : "Check the Who's Who for changes?",
       body: first
         ? "This reads the whole Who's Who, every LinkedIn profile, every organization's website and a web search for each person. It takes about 15 minutes and uses about $0.35 of the Apify credit."
         : `This adds new people and organizations and fills in what is missing${w ? ` (${plural(w.profiles, 'profile')}, ${plural(w.sites, 'website')}, ${plural(w.accounts, 'web search', 'web searches')} waiting)` : ''}. Each LinkedIn profile not read yet costs $0.004 of the Apify credit; the ones already read are not paid for again.`,
-      confirmLabel: first ? 'Get people' : 'Update',
+      confirmLabel: first ? 'Get leaders' : 'Update',
     })
     if (ok) collect.mutate()
   }
@@ -379,14 +379,14 @@ export function MarylandMedTech() {
         title="Maryland MedTech"
         actions={
           <>
-          <Button icon={<Plus className="size-4" />} disabled={!d} onClick={() => setForm({ kind: tab === 'people' ? 'person' : 'org' })}>{tab === 'people' ? 'Add person' : 'Add organization'}</Button>
+          <Button icon={<Plus className="size-4" />} disabled={!d} onClick={() => setForm({ kind: tab === 'people' ? 'person' : 'org' })}>{tab === 'people' ? 'Add leader' : 'Add organization'}</Button>
           <Button variant="primary" icon={<RefreshCw className="size-4" />} loading={st?.running || collect.isPending} disabled={!d} onClick={update} tip={{ title: 'Update the list', description: "Read the Who's Who again, add new people and fill in missing profiles and links. What you added or changed stays." }}>
-            {st?.running ? 'Updating' : d?.people.length ? 'Update' : 'Get people'}
+            {st?.running ? 'Updating' : d?.people.length ? 'Update' : 'Get leaders'}
           </Button>
           </>
         }
       >
-        The people building and funding Maryland medtech, their organizations and all their public pages, from{' '}
+        The leaders building and funding Maryland medtech, their organizations and all their public pages, from{' '}
         <a href={d?.source_url ?? 'https://ecphoracapital.com/whos-who/'} target="_blank" rel="noreferrer" className="text-accent hover:underline">Ecphora Capital's Who's Who</a>. Their news is on{' '}
         <Link to="/medtech-news" className="text-accent hover:underline">MedTech News Review</Link>.
       </PageHeader>
@@ -398,14 +398,14 @@ export function MarylandMedTech() {
       ) : data.isError ? (
         <Empty icon={<HeartPulse className="size-6" />} title="The list couldn't load" action={<Button onClick={() => data.refetch()}>Try again</Button>}>{(data.error as Error).message}</Empty>
       ) : !d?.people.length && !d?.orgs.length ? (
-        <Empty icon={<HeartPulse className="size-6" />} title="No people yet" action={!st?.running && <Button variant="primary" onClick={update}>Get people</Button>}>
-          {st?.running ? 'People appear here as soon as the first step is done.' : "Get the Who's Who people with their LinkedIn profiles, organizations and social pages."}
+        <Empty icon={<HeartPulse className="size-6" />} title="No leaders yet" action={!st?.running && <Button variant="primary" onClick={update}>Get leaders</Button>}>
+          {st?.running ? 'Leaders appear here as soon as the first step is done.' : "Get the Who's Who leaders with their LinkedIn profiles, organizations and social pages."}
         </Empty>
       ) : (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <div className="flex rounded-xl border border-line bg-panel p-1" role="tablist">
-              {([['people', 'People', d.people.length], ['orgs', 'Organizations', d.orgs.length]] as const).map(([key, label, n]) => (
+              {([['people', 'Medtech Leaders', d.people.length], ['orgs', 'Organizations', d.orgs.length]] as const).map(([key, label, n]) => (
                 <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={clsx('rounded-lg px-3 py-1.5 text-sm transition-colors', tab === key ? 'bg-accent text-on-accent' : 'text-muted hover:text-ink')}>
                   {label} <span className="font-mono text-xs opacity-75">{n}</span>
                 </button>
@@ -432,7 +432,7 @@ export function MarylandMedTech() {
             <Card className="overflow-x-auto">
               {tab === 'people' ? (
                 <table className="w-full min-w-[60rem] text-sm">
-                  <thead className="border-b border-line-soft"><tr><th className={TH}>Person</th><th className={TH}>Role</th><th className={TH}>Organization</th><th className={TH}>Works at now (LinkedIn)</th><th className={TH}>Links</th></tr></thead>
+                  <thead className="border-b border-line-soft"><tr><th className={TH}>Leader</th><th className={TH}>Role</th><th className={TH}>Organization</th><th className={TH}>Works at now (LinkedIn)</th><th className={TH}>Links</th></tr></thead>
                   <tbody className="divide-y divide-line-soft">
                     {people.map((p) => {
                       const o = orgById.get(p.org_id ?? -1)
@@ -464,7 +464,7 @@ export function MarylandMedTech() {
                 </table>
               ) : (
                 <table className="w-full min-w-[52rem] text-sm">
-                  <thead className="border-b border-line-soft"><tr><th className={TH}>Organization</th><th className={TH}>Website</th><th className={TH}>People</th><th className={TH}>Links</th></tr></thead>
+                  <thead className="border-b border-line-soft"><tr><th className={TH}>Organization</th><th className={TH}>Website</th><th className={TH}>Leaders</th><th className={TH}>Links</th></tr></thead>
                   <tbody className="divide-y divide-line-soft">
                     {orgs.map((o) => (
                       <tr key={o.id} onClick={() => setOpen({ kind: 'org', id: o.id })} className="cursor-pointer align-top hover:bg-panel-2/50">
@@ -483,7 +483,7 @@ export function MarylandMedTech() {
             </Card>
           )}
           <p className="mt-3 text-xs text-faint">
-            {plural(shown, tab === 'people' ? 'person' : 'organization', tab === 'people' ? 'people' : 'organizations')} shown{st?.finished_at ? ` · updated ${ago(st.finished_at)}` : ''}. An orange dot marks a link found by name that an editor should check.
+            {plural(shown, tab === 'people' ? 'leader' : 'organization', tab === 'people' ? 'leaders' : 'organizations')} shown{st?.finished_at ? ` · updated ${ago(st.finished_at)}` : ''}. An orange dot marks a link found by name that an editor should check.
           </p>
         </>
       )}

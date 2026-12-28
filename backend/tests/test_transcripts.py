@@ -179,7 +179,7 @@ def test_draft_from_transcript_end_to_end(api, db, fake_llm):
     })
     assert r.status_code == 201, r.text
     body = r.json()
-    assert body["headline"].startswith("TEDCO opens $40M fund")
+    assert body["headline"].startswith("TEDCO Opens $40M Fund")
     # The editor's photo leads, ahead of stock results, with their credit.
     assert body["image_url"] == up["url"] and body["image_credit"] == "TEDCO"
     assert [c["provider"] for c in body["image_candidates"]][0] == "upload"

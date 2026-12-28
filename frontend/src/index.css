@@ -207,3 +207,107 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
 }
+
+/*
+ * The story as it looks on potomac24.com (components/SitePage.tsx). Sizes and colours are the live site's, in px on
+ * purpose: they must not follow the app's text size or theme. The layout follows the page's own width.
+ */
+.site-page {
+  --c-canvas: #f4f3ee;
+  --c-panel: #ffffff;
+  --c-panel-2: #f1f1f1;
+  --c-line: #d5d5d5;
+  --c-line-soft: #e6e6e6;
+  --c-ink: #000000;
+  --c-muted: #555555;
+  --c-faint: #6b6b6b;
+  --c-accent: #b0522f;
+  --c-accent-hover: #96431f;
+  --c-on-accent: #ffffff;
+  --c-success: #2f7d55;
+  --c-danger: #b3412e;
+  --site-head: 'Merriweather', Georgia, serif;
+  --site-text: 'Merriweather Sans', ui-sans-serif, system-ui, sans-serif;
+  --site-meta: 'Crimson Text', Georgia, serif;
+  --site-label: 'Roboto Condensed', 'Arial Narrow', sans-serif;
+  color-scheme: light;
+  container-type: inline-size;
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid var(--c-line);
+}
+.site-wrap { max-width: 1280px; margin: 0 auto; padding: 0 20px 40px; }
+
+.site-masthead { display: flex; align-items: center; justify-content: center; padding: 12px 0; border-bottom: 1px solid #000000; }
+.site-masthead img { height: 44px; width: auto; user-select: none; }
+.site-today { display: none; font: 300 13px/1.4 var(--site-text); color: #666666; }
+.site-nav { display: none; }
+
+.site-crumb { margin: 18px 0 14px; font: 400 14px/1.4 var(--site-label); }
+.site-missing { color: #8a3a1c; }
+.site-page h1 { margin: 0 0 20px; font: 700 28px/36.4px var(--site-head); overflow-wrap: anywhere; text-wrap: wrap; }
+.site-byline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; margin-bottom: 22px; padding-top: 15px; border-top: 4px solid rgb(0 0 0 / 0.25); font: 400 17px/1.5 var(--site-meta); }
+.site-byline strong { font-weight: 700; }
+.site-date { display: inline-flex; align-items: center; gap: 6px; color: #666666; }
+.site-date svg { width: 1.1em; height: 1.1em; stroke-width: 1.5; }
+
+.site-picture { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #f1f1f1; }
+.site-nopicture { display: grid; place-content: center; justify-items: center; gap: 10px; width: 100%; border: 1px dashed #b5b5b5; color: #555555; font: 400 14px/1.5 var(--site-text); text-align: center; }
+.site-nopicture:hover { background: #e9e9e9; }
+.site-caption { margin-top: 7px; font: 400 17px/1.5 var(--site-meta); overflow-wrap: anywhere; }
+
+.site-body { margin-top: 32px; font: 300 15px/25.5px var(--site-text); overflow-wrap: break-word; }
+.site-body [data-block] > * { margin: 0 0 24px; }
+.site-body [data-block] > p, .site-body [data-block] > ul, .site-body [data-block] > ol, .site-body [data-block] > blockquote { text-align: justify; }
+.site-body [data-block] > :is(h1, h2, h3, h4) { margin-bottom: 14.4px; font: 700 22px/1.25 var(--site-head); }
+.site-body [data-block] > :is(h3, h4) { font-size: 19px; }
+.site-body [data-block] > ul { list-style: disc; padding-left: 24px; }
+.site-body [data-block] > ol { list-style: decimal; padding-left: 24px; }
+.site-body [data-block] li { margin-bottom: 8px; }
+.site-body [data-block] > blockquote { border-left: 4px solid #5280a0; padding: 4px 0 4px 20px; text-align: left; }
+.site-body [data-block] > blockquote > * + * { margin-top: 12px; }
+.site-body [data-block] > hr { border: 0; border-top: 1px solid #d5d5d5; }
+.site-body [data-block] > :not(figure) strong { font-weight: 700; }
+.site-body [data-block] > :not(figure) a { font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.site-figcaption { padding-top: 5px; font: 400 13px/1.5 var(--site-meta); overflow-wrap: anywhere; }
+
+.site-columns-full { display: grid; gap: 40px; }
+.site-latest h2 { display: flex; align-items: center; gap: 7px; margin-bottom: 18px; font: 700 17px/1.2 var(--site-label); text-transform: uppercase; }
+.site-latest h2::before { content: ''; width: 11px; height: 11px; border-radius: 50%; background: #5280a0; }
+.site-note { font: 300 13px/1.5 var(--site-text); color: #666666; }
+.site-story { display: block; }
+.site-story img, .site-noimage { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #f1f1f1; color: #777777; }
+.site-story h3 { margin-top: 10px; font: 700 15px/22px var(--site-head); }
+.site-story:hover h3 { text-decoration: underline; }
+.site-story-lead h3 { font-size: 19px; line-height: 25px; }
+.site-story p { margin-top: 10px; font: 300 13px/19px var(--site-text); color: #666666; text-align: justify; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.site-latest-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 20px; padding-top: 20px; border-top: 1px solid #d5d5d5; }
+
+@container (min-width: 600px) {
+  .site-wrap { padding: 0 28px 48px; }
+  .site-masthead { position: relative; padding: 22px 0; }
+  .site-masthead img { height: 64px; }
+  .site-crumb { margin: 20px 0; font-size: 16px; }
+  .site-page h1 { font-size: 34px; line-height: 42px; }
+  .site-byline { margin-bottom: 30px; font-size: 19.55px; }
+  .site-body { margin-top: 40px; padding: 0 23px; font-size: 16px; line-height: 27.2px; }
+  .site-body [data-block] > :is(h1, h2) { font-size: 26px; }
+}
+@container (min-width: 780px) {
+  .site-page h1 { font-size: 40px; line-height: 48px; }
+  .site-body [data-block] > :is(h1, h2) { font-size: 28px; line-height: 35px; }
+  .site-today { display: block; position: absolute; left: 0; }
+  .site-masthead img { height: 74px; }
+}
+@container (min-width: 1020px) {
+  .site-masthead { padding: 28px 0; border-bottom: 2px solid #000000; }
+  .site-masthead img { height: 95px; }
+  .site-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; padding: 14px 0; border-bottom: 1px solid #000000; font: 400 16px/1.25 var(--site-label); letter-spacing: -0.32px; }
+  .site-nav span + span::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 6px; background: #5280a0; vertical-align: middle; }
+  .site-columns-full { grid-template-columns: minmax(0, 807fr) minmax(0, 342fr); gap: 60px; align-items: start; }
+  .site-latest { position: relative; }
+  .site-latest::before { content: ''; position: absolute; left: -30px; top: 0; bottom: 0; border-left: 1px solid #e0e0e0; }
+}
+
+/* Headlines in lists of stories, as the site sets them. */
+.site-headline { font-family: 'Merriweather', Georgia, serif; font-weight: 700; }

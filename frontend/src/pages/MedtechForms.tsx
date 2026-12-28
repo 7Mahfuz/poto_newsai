@@ -145,7 +145,7 @@ export function PersonForm({ person, data, onClose, onSaved }: { person?: Medtec
     if (!missing) save.mutate()
   }
   return (
-    <Modal open title={person ? `Edit ${person.name}` : 'Add a person'} onClose={() => !save.isPending && onClose()}>
+    <Modal open title={person ? `Edit ${person.name}` : 'Add a leader'} onClose={() => !save.isPending && onClose()}>
       <form onSubmit={submit} className="space-y-4 p-5">
         <Field label="Name" hint="Add titles after a comma: Jane Doe, PhD"><Input value={name} onChange={(e) => setName(e.target.value)} maxLength={300} autoFocus /></Field>
         {!person && <Field label="LinkedIn profile" hint="Work history, education and biography come from here."><Input value={linkedin} onChange={(e) => setLinkedin(e.target.value)} placeholder="https://www.linkedin.com/in/name" /></Field>}
@@ -198,7 +198,7 @@ export function PersonForm({ person, data, onClose, onSaved }: { person?: Medtec
         )}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose} disabled={save.isPending}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={save.isPending} disabled={Boolean(missing)} disabledReason={missing} tip={missing ? { title: person ? 'Save changes' : 'Add person' } : undefined}>{person ? 'Save changes' : 'Add person'}</Button>
+          <Button type="submit" variant="primary" loading={save.isPending} disabled={Boolean(missing)} disabledReason={missing} tip={missing ? { title: person ? 'Save changes' : 'Add leader' } : undefined}>{person ? 'Save changes' : 'Add leader'}</Button>
         </div>
       </form>
     </Modal>

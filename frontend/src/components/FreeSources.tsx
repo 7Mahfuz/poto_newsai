@@ -57,7 +57,7 @@ export function FreeSourcesCard() {
       <Eyebrow>Automatic news</Eyebrow>
       <p className="mt-2 text-sm text-muted">
         {auto ? (
-          <>Every hour NewsAI reads the Potomac24 list and writes drafts on the <Link to="/desk" className="text-accent hover:underline">Potomac24 Daily Desk</Link> by itself. The Maryland MedTech pages are read every 6 hours, and their drafts go to <Link to="/medtech-news" className="text-accent hover:underline">MedTech News Review</Link>.</>
+          <>Every hour NewsAI reads the Potomac24 list and writes drafts by itself, on <Link to="/queue" className="text-accent hover:underline">Potomac24 News Review</Link>. The Maryland MedTech pages are read every 6 hours, and their drafts go to <Link to="/medtech-news" className="text-accent hover:underline">MedTech News Review</Link>.</>
         ) : (
           <>
             Off: nothing is read or written by itself. On the <Link to="/queue" className="text-accent hover:underline">review page</Link>, choose the
@@ -99,7 +99,7 @@ export function FreeSourcesPaused() {
         <span className="font-medium text-ink">Not read by itself.</span>{' '}
         {q.data.free_sources
           ? 'Automatic news is off, so these feeds are read only when you press Collect new articles now.'
-          : <>NewsAI works from the Potomac24 list: see the <Link to="/desk" className="text-accent hover:underline">Potomac24 Daily Desk</Link>.</>}{' '}
+          : <>NewsAI works from the Potomac24 list: see <Link to="/queue" className="text-accent hover:underline">Potomac24 News Review</Link>.</>}{' '}
         You can still scan and write by hand here. To change this, see <Link to="/settings" className="text-accent hover:underline">Settings</Link>.
       </span>
     </Card>

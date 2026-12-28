@@ -12,11 +12,11 @@ import { OrgPicker } from './OrgPicker'
 import { Button, Card } from './ui'
 
 /** What a refresh reads: the Potomac24 list, or the General News websites (DC, MD, VA, PA). */
-const SOURCE: Record<NewsStream, { what: string; desk: string; cap: number; label: string; busy: string }> = {
-  p24: { what: 'the Potomac24 list', desk: 'Potomac24 Daily Desk', cap: 30, label: 'Refresh news', busy: 'Refreshing…' },
-  medtech: { what: 'the Maryland MedTech list', desk: 'MedTech Daily Desk', cap: 30, label: 'Refresh news', busy: 'Refreshing…' },
+const SOURCE: Record<NewsStream, { what: string; cap: number; label: string; busy: string }> = {
+  p24: { what: 'the Potomac24 list', cap: 30, label: 'Refresh news', busy: 'Refreshing…' },
+  medtech: { what: 'the Maryland MedTech list', cap: 30, label: 'Refresh news', busy: 'Refreshing…' },
   // General News is not read automatically: this button is the only way new stories come in.
-  general: { what: 'the General News websites (DC, Maryland, Virginia, Pennsylvania)', desk: 'General Daily Desk', cap: 15, label: 'Get news', busy: 'Getting news…' },
+  general: { what: 'the General News websites (DC, Maryland, Virginia, Pennsylvania)', cap: 15, label: 'Get news', busy: 'Getting news…' },
 }
 
 const modes = (stream: NewsStream, from: string): { key: RefreshMode; title: string; body: string }[] => [
@@ -139,7 +139,7 @@ function RefreshDialog({ from, to, rangeText, stream, onStarted, onClose }: { fr
               {stream === 'general' ? 'Get news' : 'Refresh news'} for {rangeText}
             </h2>
             <p className="mt-1 text-sm text-muted">
-              News counts for a day by its publish date (Eastern time). Items with no date are left on the {SOURCE[stream].desk}.
+              News counts for a day by its publish date (Eastern time). Items with no date are not written.
             </p>
           </div>
           <Button size="sm" variant="ghost" aria-label="Close" onClick={close} icon={<X className="size-4" />} tip={{ title: 'Close', description: 'Nothing is refreshed.', shortcut: 'Esc' }} />

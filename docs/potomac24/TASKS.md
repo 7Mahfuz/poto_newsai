@@ -1052,6 +1052,27 @@ exception for background), `social_posts` notes, `api/articles.recheck_article`;
 Frontend: `lib/words.ts`, `Review.tsx` (background list, toast, hints), `types.ts`, tone labels in `NewsScan.tsx`,
 `LiveDesk.tsx`, `OpportunityStoryDialog.tsx`, `Radar.tsx`.
 
+## 61. Potomac24's own writing style; Review looks like the live site; no Daily Desk menus ✅ (2026-12-28, not deployed)
+
+- **Style:** measured on the 300 newest stories of potomac24.com. New drafts and rewrites use it instead of Reuters style:
+  Title Case headlines of 8–14 words, one-sentence lead, paragraphs of 1–2 sentences, "said", months in full, no comma
+  before "and" in lists, no subheads in short news, bold Date / Time / Venue lines at the end of event stories. Saved
+  prompts that say "Reuters style" or "AP style" are read as Potomac24 style. Length stays 700–800 words (the site's own
+  stories are mostly 135–400): the owner was asked.
+- **Review page:** the story shows as on potomac24.com (logo, category line, headline, byline, picture, caption, body, with
+  the site's fonts and sizes), always light. **Full page** hides the tools and adds the site's menu and Latest News.
+  Settings, the photo rights question, subheadline and fact sources sit outside the page. Draft cards and the dashboard
+  use the site's headline font.
+- **Daily Desk:** the three menu items, search entries, links and mentions are gone. The pages still open at `/desk`,
+  `/medtech-news/desk` and `/general/desk`; the hourly run and Refresh news don't depend on them.
+- **News card studio:** the saved card now matches the preview (Bold block's headline was cut off), and template previews
+  are no longer cut on the right.
+- Maryland MedTech: "People" is now **Medtech Leaders**.
+
+Code: `prompts_store.P24_STYLE`, `writer.site_headline`; `components/SitePage.tsx`, `.site-page` in `index.css`,
+`Review.tsx`, `StoryBody.tsx`, `cardstudio/render.ts` (`BASE_CSS`, `frozenCopy`), `NewsCardStudio.tsx` (`Scaled`);
+`tests/test_potomac24_style.py`.
+
 ## 60. Pictures anywhere in the story ✅ (2026-12-25, not deployed)
 
 On every Review page (Potomac24, MedTech, General), an editor can put any number of pictures between the paragraphs.

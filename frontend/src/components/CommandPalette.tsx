@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Command } from 'cmdk'
-import { BookOpenText, CalendarDays, FileText, HandCoins, HeartPulse, Layers, LayoutDashboard, Mic, Network, Newspaper, Play, Radar, Radio, Rss, ScrollText, Settings, Sunrise, Trophy } from 'lucide-react'
+import { BookOpenText, CalendarDays, FileText, HandCoins, HeartPulse, Layers, LayoutDashboard, Mic, Network, Newspaper, Play, Radar, Radio, Rss, ScrollText, Settings, Trophy } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -10,11 +10,8 @@ import { CATEGORIES } from '../lib/categories'
 const PAGES = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/queue', label: 'Potomac24 News Review', icon: Newspaper },
-  { to: '/desk', label: 'Potomac24 Daily Desk', icon: Sunrise },
   { to: '/medtech-news', label: 'MedTech News Review', icon: Newspaper },
-  { to: '/medtech-news/desk', label: 'MedTech Daily Desk', icon: Sunrise },
   { to: '/general', label: 'General News Review', icon: Newspaper },
-  { to: '/general/desk', label: 'General Daily Desk', icon: Sunrise },
   { to: '/stories', label: 'Stories', icon: Layers },
   { to: '/write', label: 'From transcript', icon: ScrollText },
   { to: '/record', label: 'Record & transcribe', icon: Mic },

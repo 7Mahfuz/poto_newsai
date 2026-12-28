@@ -66,6 +66,18 @@ function useWidth<T extends HTMLElement>() {
   return [ref, width] as const
 }
 
+/** A card shown smaller, in the whole width it is given: never cut off, whatever the screen. */
+function Scaled({ w, h, children }: { w: number; h: number; children: ReactNode }) {
+  const [box, width] = useWidth<HTMLSpanElement>()
+  return (
+    <span ref={box} className="pointer-events-none block w-full overflow-hidden" style={{ aspectRatio: `${w} / ${h}` }}>
+      <span className="block" style={{ transform: `scale(${width / w})`, transformOrigin: 'top left', width: w, height: h }}>
+        {children}
+      </span>
+    </span>
+  )
+}
+
 /**
  * The news card studio: a news card from a template (layout, fonts, border, colours), the story's headline and
  * one of its pictures, drawn in HTML and CSS and saved as a JPEG in the browser. No AI.
@@ -254,8 +266,6 @@ function Studio({ article, onClose, onUpdated }: { article: ArticleDetail; onClo
             <p className="mb-2 text-sm font-medium">Templates</p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
               {TEMPLATES.map((t) => {
-                const thumbW = 168
-                const s = thumbW / w
                 const active = t.id === template.id
                 return (
                   <Tip key={t.id} tip={{ title: t.name, description: `${t.hint}.${t.photo ? ' Best with a picture.' : ''}` }}>
@@ -265,10 +275,10 @@ function Studio({ article, onClose, onUpdated }: { article: ArticleDetail; onClo
                       aria-pressed={active}
                       className={clsx('group w-full rounded-lg border-2 p-1 text-left transition-colors', active ? 'border-accent' : 'border-transparent hover:border-line')}
                     >
-                      <span className="relative mx-auto block overflow-hidden rounded" style={{ width: thumbW, height: h * s, maxWidth: '100%' }}>
-                        <span className="pointer-events-none block" style={{ transform: `scale(${s})`, transformOrigin: 'top left', width: w, height: h }}>
+                      <span className="relative mx-auto block max-w-52 overflow-hidden rounded">
+                        <Scaled w={w} h={h}>
                           <CardCanvas template={t} data={galleryData} look={{ ...look, font: '', border: '', accent: '' }} fontsTick={fontsTick} />
-                        </span>
+                        </Scaled>
                         {active && (
                           <span className="absolute right-1 top-1 grid size-5 place-items-center rounded-full bg-accent text-on-accent">
                             <Check className="size-3" />

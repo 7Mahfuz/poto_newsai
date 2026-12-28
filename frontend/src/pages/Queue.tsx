@@ -18,7 +18,6 @@ import { Button, Empty, Input, SafeImg, Skeleton, StatusPill } from '../componen
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
 import { useAutoNews } from '../lib/deskSettings'
-import { streamOf } from '../lib/streams'
 import { useOrgChoice } from '../lib/grabOrgs'
 import { toast } from 'sonner'
 import { CATEGORIES, categoryMeta } from '../lib/categories'
@@ -867,8 +866,8 @@ function DeleteDraft({ a }: { a: ArticleCard }) {
       title: 'Delete this draft?',
       body: (
         <>
-          <span className="font-medium text-ink">{a.headline}</span> will be removed for good. The news it came from stays on the
-          {' '}{streamOf(a.stream).desk}, where you can have it written again.
+          <span className="font-medium text-ink">{a.headline}</span> will be removed for good. The news it came from is kept: to have
+          it written again, press {a.stream === 'general' ? 'Get news' : 'Refresh news'} for that day.
         </>
       ),
       confirmLabel: 'Delete draft',
@@ -999,11 +998,11 @@ function DraftRow({ a, showStatus }: { a: ArticleCard; showStatus: boolean }) {
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-panel-2/40">
       <Link to={`/review/${a.id}`} className="group flex min-w-0 flex-1 basis-72 items-center gap-3">
-        <span className="grid h-12 w-[4.5rem] shrink-0 place-items-center overflow-hidden rounded-lg bg-panel-2 text-faint">
+        <span className="grid h-12 w-[5.35rem] shrink-0 place-items-center overflow-hidden bg-panel-2 text-faint">
           {a.image_url ? <SafeImg src={a.image_url} alt="" loading="lazy" className="size-full object-cover" /> : <Newspaper className="size-4" />}
         </span>
         <span className="min-w-0">
-          <span className="line-clamp-2 text-sm font-medium leading-snug group-hover:text-accent">{a.headline}</span>
+          <span className="site-headline line-clamp-2 text-sm leading-snug group-hover:underline">{a.headline}</span>
           <SourceLine a={a} />
         </span>
       </Link>
@@ -1019,7 +1018,7 @@ function DraftCard({ a, i, showStatus }: { a: ArticleCard; i: number; showStatus
   const topic = categoryMeta(a.category)
   return (
     <motion.div
-      className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line-soft bg-panel transition-[border-color,box-shadow] duration-200 hover:border-line hover:shadow-[0_18px_40px_-22px_rgb(0_0_0/0.35)]"
+      className="flex min-w-0 flex-col overflow-hidden border border-line-soft bg-panel transition-[border-color,box-shadow] duration-200 hover:border-line hover:shadow-[0_18px_40px_-22px_rgb(0_0_0/0.35)]"
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: Math.min(i, 8) * 0.04, duration: 0.35 }}
@@ -1040,7 +1039,7 @@ function DraftCard({ a, i, showStatus }: { a: ArticleCard; i: number; showStatus
             <span>{a.category}</span>
             {a.region && <span className="inline-flex items-center gap-1"><MapPin className="size-3" /> {a.region}</span>}
           </div>
-          <h3 className="display mt-2 text-xl font-semibold leading-tight group-hover:text-accent">{a.headline}</h3>
+          <h3 className="site-headline mt-2 text-[1.1875rem] leading-snug group-hover:underline">{a.headline}</h3>
           {a.summary && <p className="mt-2 line-clamp-2 text-sm text-muted">{a.summary}</p>}
           {(a.key_dates.length > 0 || a.apply_links.length > 0) && (
             <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">

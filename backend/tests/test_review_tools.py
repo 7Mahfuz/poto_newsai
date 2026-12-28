@@ -88,7 +88,7 @@ def test_headline_ideas(api, fake, published):
     r = api.post(f"/api/articles/{published['article'].id}/headlines")
     assert r.status_code == 200, r.text
     opts = r.json()["options"]
-    assert [o["headline"] for o in opts] == ["Schools get 4% more", "Rural classrooms win in budget"]
+    assert [o["headline"] for o in opts] == ["Schools Get 4% More", "Rural Classrooms Win in Budget"]
     assert ORIGINAL_BODY in fake.calls[-1][1]
 
 

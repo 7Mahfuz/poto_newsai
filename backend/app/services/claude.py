@@ -73,7 +73,7 @@ SWITCHES: dict[str, dict] = {
     "listings": {"label": "Funding, pitch and event pages", "group": "ai", "default": False,
                  "hint": "Reads funding, pitch competition and event pages, and screens listed events. Runs in scans: about 1 cent a page."},
     "desk": {"label": "Filing and same-story checks", "group": "ai", "default": False,
-             "hint": "Files Daily Desk drafts under categories, picture searches, and the same-story check of social posts, for news you fetch yourself."},
+             "hint": "Files drafts under categories, picture searches, and the same-story check of social posts, for news you fetch yourself."},
     "workspace": {"label": "Workspace assistant", "group": "ai", "default": False,
                   "hint": "Workspace chat, speakers and quotes, and reading pictures and scanned PDFs you attach. Long material costs more."},
     "ecosystem": {"label": "Ecosystem Map", "group": "ai", "default": False,

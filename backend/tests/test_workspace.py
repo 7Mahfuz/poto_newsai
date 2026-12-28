@@ -405,7 +405,7 @@ def test_article_is_written_from_the_workspace_and_revised_with_undo(api, db, ws
     assert job.status_code == 202, job.text
     full = api.get(f"/api/workspaces/{ws['id']}").json()
     draft = full["drafts"][0]
-    assert draft["status"] == "done" and draft["headline"].startswith("TEDCO opens") and draft["article_status"] == "draft"
+    assert draft["status"] == "done" and draft["headline"].startswith("TEDCO Opens") and draft["article_status"] == "draft"
     assert full["message_list"][-1]["kind"] == "article" and full["message_list"][-1]["article_id"] == draft["article_id"]
     fact_prompts = ai.users("ONE PART of a transcript")
     assert len(fact_prompts) == 2 and "Event material (not spoken): agenda.pdf" not in fact_prompts[0]

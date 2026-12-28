@@ -91,14 +91,61 @@ const loadImage = (src: string) =>
     img.src = src
   })
 
-/** The card element (at its real size) as a JPEG. */
+/**
+ * The app's own base styles (Tailwind's reset) that the live preview is laid out with. A picture drawn from an SVG
+ * doesn't inherit the page's, and without them photo frames grow by their border and the headline runs out of its box.
+ */
+const BASE_CSS =
+  '.card-root{line-height:1.5;-webkit-font-smoothing:antialiased}' +
+  '.card-root *{box-sizing:border-box;margin:0;padding:0;border:0 solid}' +
+  '.card-root img{display:block;vertical-align:middle;max-width:100%;height:auto}'
+
+/** Each headline's words as the lines the browser broke them into; null when a single word is broken in two. */
+function linesOf(text: HTMLElement): string[] | null {
+  const node = text.firstChild
+  if (text.childNodes.length !== 1 || node?.nodeType !== Node.TEXT_NODE) return null
+  const range = document.createRange()
+  const lines: string[] = []
+  let top: number | null = null
+  for (const m of (node.textContent ?? '').matchAll(/\S+/g)) {
+    range.setStart(node, m.index)
+    range.setEnd(node, m.index + m[0].length)
+    const rects = [...range.getClientRects()]
+    if (!rects.length || rects.some((r) => Math.abs(r.top - rects[0].top) > 1)) return null
+    if (top === null || Math.abs(rects[0].top - top) > 1) lines.push(m[0])
+    else lines[lines.length - 1] += ` ${m[0]}`
+    top = rects[0].top
+  }
+  return lines
+}
+
+/** A copy of the card whose headlines keep the line breaks seen in the preview. */
+function frozenCopy(card: HTMLElement): HTMLElement {
+  const copy = card.cloneNode(true) as HTMLElement
+  const targets = copy.querySelectorAll<HTMLElement>('[data-fit-text]')
+  card.querySelectorAll<HTMLElement>('[data-fit-text]').forEach((el, i) => {
+    const lines = linesOf(el)
+    if (!lines) return
+    targets[i].replaceChildren(
+      ...lines.map((line) => {
+        const row = document.createElement('span')
+        row.style.cssText = 'display:block;white-space:nowrap'
+        row.textContent = line
+        return row
+      }),
+    )
+  })
+  return copy
+}
+
+/** The card element (at its real size) as a JPEG that looks like its preview. */
 export async function cardToJpeg(card: HTMLElement, w: number, h: number, fontCss: string): Promise<Blob> {
-  const xhtml = new XMLSerializer().serializeToString(card)
-  const style = fontCss ? `<style>${fontCss.replace(/<\/?style/gi, '')}</style>` : ''
+  const xhtml = new XMLSerializer().serializeToString(frozenCopy(card))
+  const style = `<style>${BASE_CSS}${fontCss.replace(/<\/?style/gi, '')}</style>`
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
     `<foreignObject x="0" y="0" width="${w}" height="${h}">` +
-    `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;height:${h}px;margin:0">${style}${xhtml}</div>` +
+    `<div xmlns="http://www.w3.org/1999/xhtml" class="card-root" style="width:${w}px;height:${h}px;margin:0">${style}${xhtml}</div>` +
     `</foreignObject></svg>`
   const img = await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`)
   // Give the embedded fonts a moment: some browsers draw the first frame before the fonts are ready.

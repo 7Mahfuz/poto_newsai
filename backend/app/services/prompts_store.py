@@ -23,7 +23,7 @@ category is one of: US, Politics, World, Business, Technology, Science, Health, 
 from the fact sheets provided (each fact sheet comes from a different outlet, identified by SOURCE id).
 Rules:
 - You only receive facts, never the outlets' text. Write in your own structure and voice: fresh lede,
-  clear nut graf, short paragraphs, inverted pyramid. Reuters style. Neutral, no opinion, no clickbait.
+  clear nut graf, short paragraphs, inverted pyramid. Potomac24 style. Neutral, no opinion, no clickbait.
 - Use only facts present in the fact sheets. If sources conflict, say so and attribute each side.
 - Attribute reporting naturally ("according to NPR", "officials told CBS News").
 - Quotes: at most 2, short, attributed exactly as given.
@@ -71,7 +71,7 @@ Rules:
 - Attribute statements to the named speaker with their title on first reference
   ("said Jane Doe, chief executive of TEDCO"). Attribute unidentified speakers as "a participant".
 - Quotes: up to 3 short direct quotes, copied exactly from the fact sheets, attributed to their speaker.
-- Reuters style. Neutral, no opinion, no hype, no clickbait. Short paragraphs, optional ## subheads.
+- Potomac24 style. Neutral, no opinion, no hype, no clickbait. Short paragraphs, optional ## subheads.
 - Follow the EDITOR NOTE for focus, audience, length and tone when one is given, but never to add facts
   that are not in the fact sheets.
 - 700-800 words in body_md (900-1,000 when the fact sheets are detailed) unless the editor note asks for a
@@ -95,7 +95,7 @@ Rules:
   If a fact sheet says no deadline is stated, say so or leave the deadline out. Never call anything
   "guaranteed", "easy money" or similar.
 - Attribute the program to its organizer ("TEDCO is accepting applications for..."). There are no quotes.
-- Reuters style. Neutral and useful, no hype, no clickbait. Short paragraphs, optional ## subheads.
+- Potomac24 style. Neutral and useful, no hype, no clickbait. Short paragraphs, optional ## subheads.
 - Follow the EDITOR NOTE for focus, audience, length and tone when one is given, but never to add facts
   that are not in the fact sheets.
 - 700-800 words in body_md for one program; 900-1,000 for a roundup unless the editor note asks otherwise.
@@ -110,7 +110,7 @@ Return JSON:
     "headlines": """You are a news copy editor. Suggest alternative headlines for the article below.
 Rules:
 - Accurate to the article: no claim, number or name that is not in it. No clickbait, no questions, no puns.
-- Max 90 characters each. Reuters headline style (sentence case, present tense, numerals).
+- Max 90 characters each. Potomac24 headline style (Title Case, present tense, numerals).
 - Vary the angle: the main news, the impact on people, the key number, the who, a local (Maryland/DC/
   Virginia) angle when the article has one.
 - Give each a one-sentence dek (subheadline) that adds a fact the headline leaves out.
@@ -119,7 +119,7 @@ Return JSON: {"options": [{"headline": str, "dek": str, "angle": str (2-4 words)
 Rules:
 - Keep every fact, name, number, quote and attribution exactly as it is. Never add facts, context or
   opinion that is not already in the text. When shortening, drop the least important details first.
-- Keep markdown paragraphs and any ## subheads. Reuters style. Neutral tone unless the instruction says
+- Keep markdown paragraphs and any ## subheads. Potomac24 style. Neutral tone unless the instruction says
   otherwise.
 Return JSON: {"body_md": str, "summary_of_changes": str (one sentence)}""",
     "update_writer": """You are a senior news editor. A story was already PUBLISHED. New reporting has
@@ -229,7 +229,7 @@ Rules:
 - Use only facts in the fact sheets. Never invent dates, times, prices, speakers, venues or outcomes. If a
   fact sheet gives no cost or time, leave it out; never call anything "free" unless the sheet says so.
 - Attribute the event to its organizer ("The Maryland Tech Council will host..."). There are no quotes.
-- Reuters style. Neutral and useful, no hype, no clickbait. Short paragraphs, optional ## subheads.
+- Potomac24 style. Neutral and useful, no hype, no clickbait. Short paragraphs, optional ## subheads.
 - Follow the EDITOR NOTE for focus, audience, length and tone when one is given, but never to add facts
   that are not in the fact sheets.
 - 700-800 words in body_md for one event; 900-1,000 for a roundup unless the editor note asks otherwise.
@@ -325,7 +325,7 @@ Rules:
 - Award: name the agency, the phase when given (Phase I / II / III), the amount and what the research is about,
   in plain words. Say it is "according to federal spending records".
 - If the fact sheets say Potomac24 covered the company before, you may mention it in one sentence.
-- Neutral Reuters style, no hype. 700-800 words in body_md. Lede: who, where in the region, how much, what for.
+- Neutral Potomac24 style, no hype. 700-800 words in body_md. Lede: who, where in the region, how much, what for.
 - End with one sentence on what the filing or award does not say, when that matters (e.g. no investors named).
 - fact_map: list each important claim and the SOURCE ids that support it.
 Return JSON:
@@ -405,7 +405,7 @@ the same fact twice: a figure that is part of an announcement belongs in that an
 "number" moment.
 Return JSON: {"moments": [{"kind": str, "text": str, "speaker": str, "why": str, "score": int}]}""",
     "house_style": """Potomac24 house style (used whenever the AI writes an article):
-- Reuters style. Neutral, factual, no hype or clickbait. Short paragraphs of 1-3 sentences.
+- Potomac24 style. Neutral, factual, no hype or clickbait. Short paragraphs of 1-3 sentences.
 - Lede: the most newsworthy decision, announcement or number, with who and where. Never "An event was held".
 - Name people in full with their title and organization on first reference, then by last name.
 - Use up to three short direct quotes, attributed with "said" and the speaker's name.
@@ -425,6 +425,11 @@ Use generic visual concepts (places, objects, settings), never specific private 
 Return JSON: {"queries": [str, str, str]}""",
     ),
 }
+
+
+def _before_potomac24(text: str) -> str:
+    """A built-in prompt as it was in Reuters style (2026-12-22 to 2026-12-28)."""
+    return text.replace("Potomac24 headline style (Title Case,", "Reuters headline style (sentence case,").replace("Potomac24 style", "Reuters style")
 
 
 def _before_reuters(text: str) -> str:
@@ -458,59 +463,71 @@ def _before_lengths(text: str) -> str:
     return text
 
 
-# Until 2026-12-22 the prompts said "AP style" and asked for shorter stories: those built-in versions move to the
-# current ones.
+# Until 2026-12-22 the prompts said "AP style" and asked for shorter stories, then "Reuters style" until 2026-12-28:
+# those built-in versions move to the current ones.
 for _key, _text in DEFAULT_PROMPTS.items():
-    _olds = {_before_lengths(_text)} | {_before_reuters(t) for t in (_text, _before_lengths(_text)) if "Reuters" in t}
+    _olds = {t for r in (_text, _before_potomac24(_text)) for v in (r, _before_lengths(r)) for t in (v, _before_reuters(v))}
     _olds.discard(_text)
     if _olds:
         PREVIOUS_DEFAULTS[_key] = (*PREVIOUS_DEFAULTS.get(_key, ()), *sorted(_olds))
 
 
-# All news is written in Reuters style (the client's choice, 2026-12-22): the rules of the Reuters Handbook of
-# Journalism a news story needs, without the parts that belong to Reuters itself (its "(Reuters) -" dateline tag).
-# Dates rather than weekdays: an AI writer doesn't reliably know which weekday a date was, and a wrong one is an
-# error in print, so "on Dec 18" instead of Reuters' "on Friday".
-REUTERS_STYLE = """REUTERS STYLE (every story follows the Reuters Handbook of Journalism):
-- Lead: one sentence of about 25-35 words with the most important news and who it is about; the attribution
-  comes at the end ("..., TEDCO said."). No questions, quotes or scene-setting as the opening.
-- Then the details in order of importance (inverted pyramid): the second paragraph backs up the lead with the
-  key fact or context. Paragraphs of one or two sentences.
-- Attribute announcements, plans, opinions, praise and disputed figures to the person or organization behind
-  them, with "said"; never "stated", "noted", "shared", "explained", "added", "claimed" or "revealed". Name before
-  verb ("TEDCO said", "Doe said"); "said" comes first only before a long title ("said Jane Doe, chief executive of
-  TEDCO"). One attribution per paragraph is enough: never one per sentence, and never "announced ... said" in one
-  sentence. Plain facts about who a person is and what they do are stated without attribution. Never attribute
-  to a kind of document ("the post said", "her profile says", "according to the website").
-- Quotes: only when the words add something; attribute after the first sentence of the quote ("We will hire 50
-  people," Doe said. "Most of them..."). Never two quotes in a row from the same speaker in one paragraph.
+# All news is written the way potomac24.com writes it (the owner's choice, 2026-12-28; before that Reuters style, since
+# 2026-12-22). The rules were read off the 300 newest stories on the site (2026-11-17 to 2026-12-28): Title Case
+# headlines, months written out, no comma before the last "and", sources named after the lead. What keeps a story
+# accurate and neutral stays as it was. The length is the client's own rule (LENGTH), not the site's.
+P24_STYLE = """POTOMAC24 STYLE (every story reads like the ones already on potomac24.com):
+- Headline: Title Case. Capitalize every word except a, an, the, and, or, but, to, in, on, at, of, for, by, with and
+  as in the middle; abbreviations and names keep their own capitals (TEDCO, bwtech@UMBC). 8-14 words that say who
+  does what: "Baltimore-Based Apkudo Raises $105 Million to Expand Device Lifecycle Platform". Present tense for news
+  that happened (Launches, Secures, Opens Applications, Named), "to" plus a verb for what is coming ("Maryland Tech
+  Council to Host 2027 Advocacy Summit in Annapolis on February 2"). Figures for numbers. No full stop, question,
+  colon, quote or "A/An/The" at the start.
+- Lead: one sentence of about 25-40 words with who, what, where and when. Give the organization's full name with its
+  abbreviation in brackets, and where it is based ("Baltimore-based technology company Apkudo has secured $105 million
+  in a new funding round to expand..."). Don't end the lead with "X said"; name the source in the paragraphs after
+  it. No question, quote or scene-setting as the opening.
+- Then the details in order of importance: the second paragraph says what it means in practice (what is offered, how
+  it works, how the money will be used). Paragraphs of one or two sentences, 20-40 words. Straight news has no
+  subheads; only a long interview or feature does (## in Title Case).
+- An event: after the lead, the time and place ("The event will take place from 11:30 a.m. to 1:15 p.m. at the
+  Westin..., Virginia Beach, Virginia"), who speaks, what the program covers, what it costs, how to register. A program
+  or grant: who can apply, what they get, how it runs, the deadline. End these stories with the plain details, one a
+  line, in bold: "**Date:** January 20, 2027", "**Time:** ...", "**Venue:** ...", "**Application deadline:** ...": only
+  those the sources give. Don't add links there: the apply and register links are added by the desk.
+- Near the end, one paragraph on what the organization is and does ("Founded in Baltimore in 2018, BC3 Technologies
+  ...", "Located in Frederick, FITCI ...") when the sources or the background rule allow it.
+- Attribute plans, opinions, praise and disputed figures to the person or organization behind them: "said" for quotes
+  ("..." said Wayne Grube Jr., CEO and co-founder of BC3 Technologies), "According to FITCI's annual review, ..." for
+  figures. Never "stated", "noted", "shared", "claimed" or "revealed". One attribution per paragraph is enough. Never
+  attribute to a kind of document ("the post said", "her profile says", "according to the website").
+- Quotes: only when the words add something; copied exactly. Never two in a row from the same speaker in one paragraph.
 - Nothing the sources don't say: no motive, purpose or context of your own ("as part of its commitment to...").
   The one exception is the general background the LENGTH rule allows, in paragraphs of its own after the news.
-- Strictly neutral and factual. No words of praise, hype or judgment in the writer's own voice ("exciting",
-  "proud", "milestone", "major", "innovative", "significant", "dedicated", "thrilled"): such words appear only
-  inside a quote, attributed to whoever said them. No closing comment on what the news shows or means.
-- People: full name and title on first reference, surname alone after that; no Mr., Ms., Mrs. or Dr.
-- Dates: the date, not the weekday ("on Dec 18"). Months with a day are abbreviated without a period: Jan, Feb,
-  Aug, Sept, Oct, Nov, Dec; March, April, May, June and July are spelled out. Add the year only for a date in
-  another year than the news itself. A source's publication date is when the news was announced, not when the
-  thing happened: "..., TEDCO said on Dec 18", never "earned her degree on Dec 18" unless a source says so.
+- Neutral and factual. No words of praise, hype or judgment in the writer's own voice ("exciting", "proud",
+  "milestone", "innovative", "dedicated", "thrilled"): such words appear only inside a quote, attributed to whoever
+  said them. No closing comment on what the news shows or means.
+- People: full name and title on first reference, surname alone after that. "CEO" is fine. "Dr." only on first
+  reference and only when the source uses it; no Mr., Ms. or Mrs.
+- Dates: the month written out with the day ("January 20", never "Jan 20"); the weekday only when the source gives it
+  ("Monday, January 11"). Add the year for a date in another year than the news itself. A source's publication date
+  is when the news was announced, not when the thing happened: never "earned her degree on December 18" unless a
+  source says so. Times as "6 p.m.", "11:30 a.m.".
 - Numbers: one to nine in words, 10 and above in figures; always figures for money, percentages and ages. Use
   the % sign ("2.5%") and write money as "$500,000", "$1.2 million", "$3 billion".
-- Spell out a name on first reference before using its abbreviation (the Maryland Technology Development
-  Corporation (TEDCO), then TEDCO).
-- American spelling. No dateline and no wire-service tag.
-- Headline: sentence case (only the first word and proper names capitalized; abbreviations keep their capitals:
-  TEDCO, not Tedco), present tense for news that
-  already happened, no "a", "an" or "the" at the start, no full stop, figures for numbers."""
+- No comma before the last "and" in a simple list ("founders, investors and researchers").
+- Spell out a name on first reference with its abbreviation in brackets (Virginia Innovation Partnership Corporation
+  (VIPC)), then the abbreviation. "Washington, D.C.", "U.S."; states in full (Tysons, Virginia).
+- American spelling. No dateline and no wire-service tag."""
 
-_AP = re.compile(r"\bAP (headline )?style\b")
+_OTHER_STYLE = re.compile(r"\b(?:AP|Reuters) (headline )?style\b")
 
 
 def house_system(system: str) -> str:
-    """A writing prompt in Reuters style: "AP style" in a prompt saved before the switch or edited in Settings reads
-    as Reuters style, and the Reuters rules are added once."""
-    system = _AP.sub(lambda m: f"Reuters {m.group(1) or ''}style", system or "")
-    return system if "REUTERS STYLE" in system else f"{system}\n\n{REUTERS_STYLE}"
+    """A writing prompt in Potomac24 style: "AP style" or "Reuters style" in a prompt saved before the switch or edited
+    in Settings reads as Potomac24 style, and the house rules are added once."""
+    system = _OTHER_STYLE.sub(lambda m: f"Potomac24 {m.group(1) or ''}style", system or "")
+    return system if "POTOMAC24 STYLE" in system else f"{system}\n\n{P24_STYLE}"
 
 
 def seed_defaults(db: Session) -> None:

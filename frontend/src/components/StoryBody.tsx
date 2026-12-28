@@ -3,6 +3,7 @@ import { clsx } from 'clsx'
 import { ArrowDown, ArrowUp, Check, GripVertical, ImagePlus, LoaderCircle, Pencil, ShieldAlert, Trash2, Upload } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
+import { createPortal } from 'react-dom'
 import Markdown from 'react-markdown'
 import { toast } from 'sonner'
 import { api } from '../lib/api'
@@ -39,8 +40,10 @@ const dragKind = (e: { dataTransfer: DataTransfer | null }): 'move' | 'pick' | '
 
 /** The story as it reads, with places for pictures between its paragraphs: point between two and press +, or drop
  *  pictures there. Every change is saved at once and can be undone. */
-export function StoryBody({ article, onUpdated, onConfirmRights }: {
+export function StoryBody({ article, toolbar, onUpdated, onConfirmRights }: {
   article: ArticleDetail
+  /** Where the "Add pictures" button goes: outside the page readers see. */
+  toolbar: HTMLElement | null
   onUpdated: (d: ArticleDetail) => void
   onConfirmRights: (c: ImageCandidate) => void
 }) {
@@ -180,7 +183,7 @@ export function StoryBody({ article, onUpdated, onConfirmRights }: {
   }
 
   const gap = (i: number) => (
-    <div className="not-prose relative z-10 h-0 font-sans">
+    <div className="relative z-10 h-0 font-sans">
       <div className="group/gap absolute inset-x-0 -top-3 flex h-6 items-center justify-center">
         {dropAt === i && <span data-drop-line className="absolute inset-x-0 h-1 rounded-full bg-accent" />}
         {uploadingAt === i ? (
@@ -214,23 +217,21 @@ export function StoryBody({ article, onUpdated, onConfirmRights }: {
 
   return (
     <>
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Button
-          size="sm"
-          variant="outline"
-          icon={<ImagePlus className="size-4" />}
-          disabled={busy}
-          disabledReason="Wait for the upload to finish."
-          tip={{ title: 'Add pictures to the story', description: "Choose one or more of the article's pictures, or upload your own, and where they go." }}
-          onClick={() => setPickAt(Math.min(1, blocks.length))}
-        >
-          Add pictures to the story
-        </Button>
-        <span className="text-xs text-faint">
-          <span className="[@media(hover:none)]:hidden">Or drag one from the Images list, or from your computer, to its place in the text.</span>
-          <span className="hidden [@media(hover:none)]:inline">Or tap a “Picture” button in the text.</span>
-        </span>
-      </div>
+      {toolbar &&
+        createPortal(
+          <Button
+            size="sm"
+            variant="outline"
+            icon={<ImagePlus className="size-4" />}
+            disabled={busy}
+            disabledReason="Wait for the upload to finish."
+            tip={{ title: 'Add pictures to the story', description: "Choose from the article's pictures or upload your own, and say where they go. You can also drag one from the Pictures tab, or from your computer, to its place in the text." }}
+            onClick={() => setPickAt(Math.min(1, blocks.length))}
+          >
+            Add pictures
+          </Button>,
+          toolbar,
+        )}
       <div
         ref={box}
         data-story
@@ -239,7 +240,7 @@ export function StoryBody({ article, onUpdated, onConfirmRights }: {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropAt(null)
         }}
         onDrop={drop}
-        className="prose dark:prose-invert mt-4 max-w-none font-serif text-[1.125rem] leading-[1.75] prose-p:text-ink/90 prose-headings:font-display prose-headings:tracking-tight prose-a:text-accent prose-strong:text-ink prose-blockquote:border-accent/60"
+        className="site-body"
       >
         {blocks.map((b, i) => (
           <Fragment key={keyOf(b)}>
@@ -267,6 +268,9 @@ export function StoryBody({ article, onUpdated, onConfirmRights }: {
         {gap(blocks.length)}
       </div>
 
+      {/* Outside the page, so the windows keep the app's own colours. */}
+      {createPortal(
+        <>
       <Modal open={pickAt !== null} title="Add pictures to the story" onClose={() => setPickAt(null)} wide>
         {pickAt !== null && (
           <PicturePicker
@@ -294,6 +298,9 @@ export function StoryBody({ article, onUpdated, onConfirmRights }: {
           />
         )}
       </Modal>
+        </>,
+        document.body,
+      )}
     </>
   )
 }
@@ -312,7 +319,7 @@ function PlacedPicture({ picture, candidate: c, index, last, busy, onMove, onCap
 }) {
   const wait = busy ? 'Wait for the upload to finish.' : undefined
   return (
-    <figure data-picture={picture.url} className="not-prose my-8 overflow-hidden rounded-xl border border-line-soft bg-panel/50 font-sans">
+    <figure data-picture={picture.url}>
       <div
         draggable={!busy}
         onDragStart={(e) => {
@@ -320,21 +327,14 @@ function PlacedPicture({ picture, candidate: c, index, last, busy, onMove, onCap
           e.dataTransfer.effectAllowed = 'move'
         }}
         onDragEnd={onDragEnd}
-        className="relative cursor-grab active:cursor-grabbing"
+        className="group/pic relative cursor-grab active:cursor-grabbing"
       >
-        <SafeImg src={picture.url} alt={picture.alt} draggable={false} className="mx-auto block max-h-[32rem] min-h-24 w-full object-contain" />
-        <span className="absolute left-2 top-2 grid size-7 place-items-center rounded-md bg-canvas/90 text-muted shadow-sm [@media(hover:none)]:hidden" aria-hidden>
-          <GripVertical className="size-4" />
-        </span>
-        {c && needsRights(c) && (
-          <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-canvas/90 px-2.5 py-1 font-mono text-[0.625rem] uppercase tracking-wide text-accent shadow-sm">
-            <ShieldAlert className="size-3.5" /> Rights not confirmed
+        <SafeImg src={picture.url} alt={picture.alt} draggable={false} className="block min-h-24 w-full object-contain" />
+        {/* The buttons show when the picture is pointed at or reached by keyboard; always on touch screens. */}
+        <span className="absolute right-2 top-2 flex rounded-lg bg-panel/95 font-sans opacity-0 shadow-md transition-opacity focus-within:opacity-100 group-hover/pic:opacity-100 [@media(hover:none)]:opacity-100">
+          <span className="grid size-8 place-items-center text-muted [@media(hover:none)]:hidden" aria-hidden>
+            <GripVertical className="size-4" />
           </span>
-        )}
-      </div>
-      <figcaption className="flex items-start justify-between gap-3 border-t border-line-soft px-3 py-2">
-        <span className="min-w-0 break-words pt-1 text-xs leading-snug text-muted">{picture.caption || <em className="text-faint">No caption or credit</em>}</span>
-        <span className="flex shrink-0">
           <IconButton label="Move up" desc="One paragraph higher" onClick={() => onMove('up')} disabled={busy || index === 0} disabledReason={wait ?? 'It is already at the start.'}>
             <ArrowUp className="size-4" />
           </IconButton>
@@ -344,14 +344,16 @@ function PlacedPicture({ picture, candidate: c, index, last, busy, onMove, onCap
           <IconButton label="Edit caption" onClick={onCaption} disabled={busy} disabledReason={wait}>
             <Pencil className="size-4" />
           </IconButton>
-          <IconButton label="Take out of the story" desc="It stays in the Images list." onClick={onRemove} disabled={busy} disabledReason={wait} danger>
+          <IconButton label="Take out of the story" desc="It stays in the Pictures tab." onClick={onRemove} disabled={busy} disabledReason={wait} danger>
             <Trash2 className="size-4" />
           </IconButton>
         </span>
-      </figcaption>
+      </div>
+      {picture.caption && <figcaption className="site-figcaption">{picture.caption}</figcaption>}
       {c && needsRights(c) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft bg-accent/10 px-3 py-2">
-          <p className="min-w-0 text-xs text-muted">
+        <div className="flex flex-wrap items-center justify-between gap-2 mt-2 rounded-lg bg-accent/10 px-3 py-2 text-left font-sans">
+          <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+            <ShieldAlert className="size-4 shrink-0 text-accent" />
             {c.ai_edited ? `Based on a photo by ${ownerOf(c)}.` : `This photo belongs to ${ownerOf(c)}.`} May we publish it?
           </p>
           <Button size="sm" onClick={() => onConfirmRights(c)} tip={{ title: 'Confirm rights', description: 'Record that Potomac24 may publish this image. Your name is saved with it.' }}>
@@ -498,7 +500,7 @@ function PicturePicker({ candidates, blocks, at, onUpload, onAdd }: {
             </div>
           </div>
         ) : (
-          <p className="text-sm text-muted">This article has no pictures yet. Upload one here, or search for one in the Images panel.</p>
+          <p className="text-sm text-muted">This article has no pictures yet. Upload one here, or search for one in the Pictures tab.</p>
         )}
         {stock.length > 0 && (
           <button type="button" className="text-xs text-muted hover:text-ink" onClick={() => setShowStock((v) => !v)} aria-expanded={showStock}>

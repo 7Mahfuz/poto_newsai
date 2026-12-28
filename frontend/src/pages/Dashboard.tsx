@@ -70,7 +70,7 @@ const outline = 'inline-flex h-10 items-center gap-2 rounded-lg border border-li
 function MedtechIntro({ d }: { d: DashboardData }) {
   return (
     <>
-      {plural(d.medtech.people, 'person', 'people')}, {plural(d.medtech.orgs, 'organization')} and {plural(d.medtech.links, 'page')} on the list
+      {plural(d.medtech.people, 'Medtech Leader')}, {plural(d.medtech.orgs, 'organization')} and {plural(d.medtech.links, 'page')} on the list
       {d.medtech.to_check > 0 && <>, {d.medtech.to_check} more to check</>}.{' '}
       <Link to="/maryland-medtech" className="text-accent hover:underline">Open the list</Link>
     </>
@@ -183,11 +183,11 @@ function Latest({ news, stream }: { news: DashboardNews; stream: NewsStream }) {
           {news.latest.map((a) => (
             <li key={a.id} className="min-w-0 border-t border-line-soft">
               <Link to={`/review/${a.id}`} onClick={clearReviewQueue} className="group flex items-center gap-3 py-3">
-                <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-panel-2 text-faint">
+                <span className="grid h-12 w-[5.35rem] shrink-0 place-items-center overflow-hidden bg-panel-2 text-faint">
                   {a.image_url ? <SafeImg src={a.image_url} alt="" className="size-full object-cover" loading="lazy" /> : <Newspaper className="size-4" />}
                 </span>
                 <span className="min-w-0">
-                  <span className="line-clamp-2 text-sm leading-snug group-hover:text-accent">{a.headline}</span>
+                  <span className="site-headline line-clamp-2 text-sm leading-snug group-hover:text-accent">{a.headline}</span>
                   <span className="mt-0.5 block truncate text-xs text-muted">{[a.org_name, ago(a.created_at)].filter(Boolean).join(' · ')}</span>
                 </span>
               </Link>
@@ -250,7 +250,7 @@ function MedtechSections({ sections }: { sections: MedtechSection[] }) {
   if (!sections.length)
     return (
       <p className="rounded-xl border border-line-soft bg-panel px-4 py-6 text-sm text-muted">
-        The list is empty. <Link to="/maryland-medtech" className="text-accent hover:underline">Get the people and organizations</Link> first.
+        The list is empty. <Link to="/maryland-medtech" className="text-accent hover:underline">Get the leaders and organizations</Link> first.
       </p>
     )
   return (
@@ -259,10 +259,10 @@ function MedtechSections({ sections }: { sections: MedtechSection[] }) {
         <li key={s.key} className="flex flex-col justify-between gap-3 rounded-xl border border-line-soft bg-panel p-4">
           <div>
             <h3 className="text-sm font-semibold leading-snug">{s.title}</h3>
-            <p className="mt-1 text-xs text-muted">{plural(s.people, 'person', 'people')} · {plural(s.orgs, 'organization')}</p>
+            <p className="mt-1 text-xs text-muted">{plural(s.people, 'leader')} · {plural(s.orgs, 'organization')}</p>
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-            <Link to={`/maryland-medtech?section=${encodeURIComponent(s.key)}`} className="text-accent hover:underline">See people</Link>
+            <Link to={`/maryland-medtech?section=${encodeURIComponent(s.key)}`} className="text-accent hover:underline">See leaders</Link>
             {s.drafts > 0 ? (
               <button type="button" onClick={() => open(s.draft_org_ids)} className="text-accent hover:underline">Review {plural(s.drafts, 'draft')}</button>
             ) : (

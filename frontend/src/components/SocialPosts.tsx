@@ -133,9 +133,9 @@ function SocialDialog({ stream, pages: allPages, from, to, rangeText, onStarted,
         </div>
         <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-muted">
           <li>Reads posts published <b className="text-ink">{rangeText === 'today' ? 'today' : `on ${rangeText}`}</b> (Eastern time) from <b className="text-ink">{orgs.all ? STREAM[stream].list : orgs.label}</b>, through Apify. Change the dates on the queue to read other days.</li>
-          <li>A post about a story the desk already has is added to that story as a source, so you get one draft, not two.</li>
-          <li>New posts get a draft from the post and the article it links to. Short posts with no link wait on the {STREAM[stream].desk}.</li>
-          {stream === 'medtech' && <li>Greetings, team photos and other posts that aren't news are not written. They wait on the {STREAM[stream].desk} too.</li>}
+          <li>A post about a story already found is added to that story as a source, so you get one draft, not two.</li>
+          <li>New posts get a draft from the post and the article it links to. Short posts with no link are not written.</li>
+          {stream === 'medtech' && <li>Greetings, team photos and other posts that aren't news are not written either.</li>}
           <li>Posts already read are skipped, so pressing it again later only picks up new ones.</li>
           {days > 1 && <li>Reading {days} days costs about {days} times as much as one day.</li>}
         </ul>
@@ -181,19 +181,19 @@ function SocialDialog({ stream, pages: allPages, from, to, rangeText, onStarted,
   )
 }
 
-function summary(run: SocialRun, desk: string): string {
+function summary(run: SocialRun): string {
   const started = easternDay(new Date(run.started_at)) // runs from before dates could be chosen read their own day
   const range = socialRangeText(run.date_from ?? started, run.date_to ?? run.date_from ?? started)
   const fromRange = range === 'today' ? 'from today' : `from ${range}`
   if (run.status === 'running')
-    return run.step === 'read' ? `Reading LinkedIn and Facebook posts ${fromRange} through Apify (a few minutes)…` : 'Matching posts with the desk and starting the drafts…'
+    return run.step === 'read' ? `Reading LinkedIn and Facebook posts ${fromRange} through Apify (a few minutes)…` : 'Matching posts with the stories already found and starting the drafts…'
   if (run.status === 'failed') return `Social posts weren’t read: ${run.error ?? 'unknown error'}`
   const s = run.stats
   const parts = [
     s.posts ? `${plural(s.posts, 'post')} ${fromRange}` : `No new posts ${fromRange}`,
-    s.merged ? `${s.merged} added to stories the desk already had` : null,
+    s.merged ? `${s.merged} added to stories already found` : null,
     s.writing ? `${plural(s.writing, 'draft')} being written` : null,
-    s.short ? `${s.short} short ${s.short === 1 ? 'post waits' : 'posts wait'} on the ${desk}` : null,
+    s.short ? `${s.short} not written because ${s.short === 1 ? 'it is' : 'they are'} short and have no link` : null,
     s.not_news ? `${s.not_news} not written because ${s.not_news === 1 ? "it doesn't" : "they don't"} look like news` : null,
     s.seen ? `${s.seen} read before` : null,
     s.left ? `${s.left} more next time` : null,
@@ -236,7 +236,7 @@ export function SocialStatusCard({ stream }: { stream: NewsStream }) {
         <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" />
       )}
       <div className="flex-1" role="status">
-        <p>{summary(run, STREAM[stream].desk)}</p>
+        <p>{summary(run)}</p>
         {run.errors.length > 0 && run.status !== 'failed' && <p className="mt-1 text-xs text-danger">{run.errors.join(' ')}</p>}
         {u && u.used_usd !== null && (
           <p className="mt-1 text-xs text-faint">

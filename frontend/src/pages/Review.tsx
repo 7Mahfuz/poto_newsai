@@ -15,6 +15,8 @@ import {
   LayoutTemplate,
   Link2,
   LoaderCircle,
+  Maximize2,
+  PanelRight,
   Pencil,
   RefreshCw,
   Search,
@@ -28,12 +30,12 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import { useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { InStoryBadge, StoryBody } from '../components/StoryBody'
+import { SitePage } from '../components/SitePage'
 import { SocialPackCard } from '../components/SocialPack'
 import { SocialBadge, SocialMark, WebsiteBadge } from '../components/SocialBadge'
 import { ActionLinkButton, KeyDateChip, StoryTypeBadge } from '../components/StoryType'
@@ -120,6 +122,15 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
   const queue = useReviewQueue(article.stream ?? 'p24', article.id)
   const [tab, setTab] = useState<DeskTab>(loadTab)
   const panel = useRef<HTMLElement>(null)
+  /** The whole site page without the tools beside it; stays on from one story to the next in this browser tab. */
+  const [full, setFull] = useState(() => sessionStorage.getItem(FULL_KEY) === '1')
+  const showFull = (on: boolean) => {
+    setFull(on)
+    sessionStorage.setItem(FULL_KEY, on ? '1' : '')
+  }
+  const wide = full && !editing
+  /** Where StoryBody puts its "Add pictures" button: outside the page readers see. */
+  const [pictureSlot, setPictureSlot] = useState<HTMLElement | null>(null)
   // Each story opens at its top, also when it follows another one.
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -132,6 +143,8 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
   useEffect(
     () =>
       onDeskTab((t) => {
+        setFull(false) // the tools are hidden in the full page view
+        sessionStorage.removeItem(FULL_KEY)
         setTab(t)
         sessionStorage.setItem(TAB_KEY, t)
         // On a phone the panel is below the story: go to it.
@@ -346,37 +359,42 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
       <GooglePanel article={article} open={googleOpen} onClose={() => setGoogleOpen(false)} onUpdated={refresh} />
 
       {/* The story, with the tools in one side panel (below the story on phones and small tablets). */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_400px]">
-        {/* CENTER: the AI article as a proof */}
-        <motion.article
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4 }}
-          className="min-w-0 overflow-hidden rounded-2xl border border-line-soft bg-proof"
-        >
-          {article.image_url ? (
-            <HeroImage article={article} onConfirmRights={() => void confirmRights(chosenImage(article), article.image_credit)} confirming={save.isPending} />
-          ) : (
-            <div className="flex items-center gap-2 border-b border-dashed border-line px-6 py-3 text-sm text-faint sm:px-10">
-              <ImageOff className="size-4" /> No image chosen yet. Pick one under Pictures.
-            </div>
-          )}
-          <div className="px-6 py-8 sm:px-10">
-            <div className="flex items-center justify-between gap-3">
+      <div className={clsx('grid grid-cols-1 gap-6', !wide && 'lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_400px]')}>
+        <div className="min-w-0 space-y-4">
+          {/* What the editor sets for the story; readers don't see this part. */}
+          <section aria-label="Story settings" className="rounded-2xl border border-line-soft bg-panel px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
               <div className="flex flex-wrap items-center gap-1">
                 <StoryTypePicker value={article.story_type} onChange={(story_type) => save.mutate({ story_type })} />
                 <TopicPicker value={article.category} onChange={(category) => save.mutate({ category })} />
+                <Tip tip={{ title: 'Length', description: 'Words in the story body, not counting the headline, subheadline or the “How to get involved” box. Set a word range under Rewrite with AI.' }}>
+                  <span className="ml-1 whitespace-nowrap text-xs text-muted">{wordsLabel(article.word_count)}</span>
+                </Tip>
               </div>
               {!editing ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon={<Pencil className="size-3.5" />}
-                  tip={{ title: 'Edit draft text', description: 'Edit the headline, dek, Markdown body, summary, key points, and tags directly.' }}
-                  onClick={startEditing}
-                >
-                  Edit text
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span ref={setPictureSlot} className="contents" />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="max-lg:hidden"
+                    icon={full ? <PanelRight className="size-4" /> : <Maximize2 className="size-4" />}
+                    aria-pressed={full}
+                    tip={full ? { title: 'Show the tools', description: 'Brings back Check, Pictures, Rewrite and Share beside the story.' } : { title: 'See the full page', description: "Hides the tools and shows the story at the site's full width, with the site's menu and latest news." }}
+                    onClick={() => showFull(!full)}
+                  >
+                    {full ? 'Show tools' : 'Full page'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={<Pencil className="size-3.5" />}
+                    tip={{ title: 'Edit draft text', description: 'Change the headline, subheadline, story, summary, key points and tags yourself.' }}
+                    onClick={startEditing}
+                  >
+                    Edit text
+                  </Button>
+                </div>
               ) : (
                 <div className="flex items-center gap-2">
                   {dirty && <span className="hidden text-xs text-accent sm:inline">Unsaved changes</span>}
@@ -405,11 +423,12 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
                 </div>
               )}
             </div>
-
             <P24CategoryPicker value={article.p24_categories ?? []} saving={save.isPending} onChange={(p24_categories) => save.mutate({ p24_categories })} />
+          </section>
 
-            {editing ? (
-              <div className="mt-4 space-y-4">
+          {editing ? (
+            <section aria-label="Edit the story" className="rounded-2xl border border-line-soft bg-panel p-5 sm:p-8">
+              <div className="space-y-4">
                 <Field label="Headline">
                   <Input value={draft.headline} onChange={(e) => setDraft({ ...draft, headline: e.target.value })} className="display h-auto py-2 text-2xl font-bold" maxLength={480} />
                 </Field>
@@ -431,69 +450,74 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
                   </Field>
                 </div>
               </div>
-            ) : (
-              <>
-                <h1 className="display mt-3 text-3xl font-bold leading-[1.05] sm:text-[2.6rem]">{article.headline}</h1>
-                {article.dek && <p className="mt-4 font-serif text-xl italic leading-snug text-muted">{article.dek}</p>}
-                <Tip tip={{ title: 'Length', description: 'Words in the story body, not counting the headline, subheadline or the “How to get involved” box. Set a word range under Rewrite with AI.' }}>
-                  <p className="mt-4 inline-block text-xs uppercase tracking-wider text-faint">{wordsLabel(article.word_count)}</p>
-                </Tip>
-                <StoryBody article={article} onUpdated={refresh} onConfirmRights={(c) => void confirmRights(c)} />
-                <p className="mt-8 border-t border-line-soft pt-4 text-sm text-faint">
-                  {article.sources.length > 0 && article.sources.every(isCard)
-                    ? 'Based on Funding and Pitch competition cards checked by the newsroom.'
-                    : article.sources.length > 0 && article.sources.every(isSubmitted)
-                    ? 'Based on a transcript submitted to the newsroom.'
-                    : `Based on reporting from ${[...new Set(article.sources.map((s) => s.source.name))].join(', ')}.`}
-                </p>
-              </>
-            )}
-          </div>
-
-          {article.fact_map && article.fact_map.length > 0 && (
-            <section className="border-t border-line-soft bg-panel/40 px-6 py-6 sm:px-10">
-              <div className="flex items-baseline justify-between">
-                <Eyebrow>Provenance · where each claim came from</Eyebrow>
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-faint">
-                The facts this draft states, each with coloured dots for the sources that back it (the colours match the source cards).
-                Hover a claim to light up its sources. A hollow red dot means no source backs that claim: check it before you approve.
-              </p>
-              <ul className="mt-4 space-y-1">
-                {article.fact_map.map((c, i) => {
-                  const lit = hoverClaim === i || (hoverSource !== null && c.source_ids.includes(hoverSource))
-                  const dim = (hoverSource !== null && !c.source_ids.includes(hoverSource)) || (hoverClaim !== null && hoverClaim !== i)
-                  return (
-                    <li
-                      key={i}
-                      onMouseEnter={() => setHoverClaim(i)}
-                      onMouseLeave={() => setHoverClaim(null)}
-                      className={clsx('flex gap-3 rounded-lg px-3 py-2 text-sm transition-all duration-200', lit && 'bg-panel-2', dim && 'opacity-35')}
-                    >
-                      <span className="mt-1 flex shrink-0 gap-1">
-                        {c.source_ids.length === 0 && (
-                          <Tip tip={{ title: 'No source cited', description: 'This claim is not linked to any extracted source.' }}>
-                            <span className="size-2.5 rounded-full border border-danger" />
-                          </Tip>
-                        )}
-                        {c.source_ids.map((sid) => (
-                          <span key={sid} className="size-2.5 rounded-full" style={{ background: inks.get(sid) ?? 'var(--c-faint)' }} />
-                        ))}
-                      </span>
-                      <span className={clsx('leading-relaxed', lit ? 'text-ink' : 'text-muted')}>{c.claim}</span>
-                    </li>
-                  )
-                })}
-              </ul>
             </section>
+          ) : (
+            <>
+              {article.image_url && <PictureRights article={article} onConfirmRights={() => void confirmRights(chosenImage(article), article.image_credit)} confirming={save.isPending} />}
+              <SitePage article={article} full={full} picture={<SitePicture article={article} />}>
+                <StoryBody article={article} toolbar={pictureSlot} onUpdated={refresh} onConfirmRights={(c) => void confirmRights(c)} />
+              </SitePage>
+            </>
           )}
-        </motion.article>
+
+          {/* For the editor: where the story and its facts come from. */}
+          <section aria-label="Where the story comes from" className="rounded-2xl border border-line-soft bg-panel px-5 py-4">
+            {!editing && article.dek && (
+              <p className="mb-3 text-sm leading-snug">
+                <span className="text-muted">Subheadline (not shown on the story page): </span>
+                {article.dek}
+              </p>
+            )}
+            <p className="text-sm text-muted">
+              {article.sources.length > 0 && article.sources.every(isCard)
+                ? 'Based on Funding and Pitch competition cards checked by the newsroom.'
+                : article.sources.length > 0 && article.sources.every(isSubmitted)
+                ? 'Based on a transcript submitted to the newsroom.'
+                : `Based on reporting from ${[...new Set(article.sources.map((s) => s.source.name))].join(', ')}.`}
+            </p>
+            {article.fact_map && article.fact_map.length > 0 && (
+              <div className="mt-4 border-t border-line-soft pt-4">
+                <h2 className="text-sm font-semibold">Where each fact came from</h2>
+                <p className="mt-2 text-xs leading-relaxed text-faint">
+                  The facts this draft states, each with coloured dots for the sources that back it (the colours match the source cards).
+                  Hover a claim to light up its sources. A hollow red dot means no source backs that claim: check it before you approve.
+                </p>
+                <ul className="mt-4 space-y-1">
+                  {article.fact_map.map((c, i) => {
+                    const lit = hoverClaim === i || (hoverSource !== null && c.source_ids.includes(hoverSource))
+                    const dim = (hoverSource !== null && !c.source_ids.includes(hoverSource)) || (hoverClaim !== null && hoverClaim !== i)
+                    return (
+                      <li
+                        key={i}
+                        onMouseEnter={() => setHoverClaim(i)}
+                        onMouseLeave={() => setHoverClaim(null)}
+                        className={clsx('flex gap-3 rounded-lg px-3 py-2 text-sm transition-all duration-200', lit && 'bg-panel-2', dim && 'opacity-35')}
+                      >
+                        <span className="mt-1 flex shrink-0 gap-1">
+                          {c.source_ids.length === 0 && (
+                            <Tip tip={{ title: 'No source cited', description: 'This claim is not linked to any extracted source.' }}>
+                              <span className="size-2.5 rounded-full border border-danger" />
+                            </Tip>
+                          )}
+                          {c.source_ids.map((sid) => (
+                            <span key={sid} className="size-2.5 rounded-full" style={{ background: inks.get(sid) ?? 'var(--c-faint)' }} />
+                          ))}
+                        </span>
+                        <span className={clsx('leading-relaxed', lit ? 'text-ink' : 'text-muted')}>{c.claim}</span>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            )}
+          </section>
+        </div>
 
         {/* The panel's tabs stay mounted, so a typed note or a running search survives switching. */}
         <aside
           ref={panel}
           aria-label="Tools for this story"
-          className="min-w-0 scroll-mt-32 lg:sticky lg:top-[7.75rem] lg:max-h-[calc(100dvh-8.5rem)] lg:self-start lg:overflow-y-auto lg:overscroll-contain"
+          className={clsx('min-w-0 scroll-mt-32 lg:sticky lg:top-[7.75rem] lg:max-h-[calc(100dvh-8.5rem)] lg:self-start lg:overflow-y-auto lg:overscroll-contain', wide && 'lg:hidden')}
         >
           <DeskTabs tab={tab} onChange={chooseTab} pictures={pictureCount} open={article.status === 'draft' && needsOf(article) !== 'ready'} />
           <TabPanel id="check" tab={tab}>
@@ -576,6 +600,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
 }
 
 const TAB_KEY = 'newsai.deskTab'
+const FULL_KEY = 'newsai.review.fullPage'
 const TABS: { key: DeskTab; label: string; desc: string }[] = [
   { key: 'check', label: 'Check', desc: 'What is open before you approve, the fact check, the sources, dates and links, and your notes.' },
   { key: 'pictures', label: 'Pictures', desc: 'Choose the main picture, drag one into the story, upload, or make a news card.' },
@@ -641,7 +666,7 @@ function BeforeApproving({ article, rechecking, onRecheck }: { article: ArticleD
   const main = chosenImage(article)
   for (const it of items) {
     if (it.key === 'image_rights_unconfirmed') {
-      it.text = `${main && needsRights(main) ? `The main picture belongs to ${ownerOf(main)}` : 'A picture inside the story belongs to someone else'}. Confirm the rights under the picture, or choose another.`
+      it.text = `${main && needsRights(main) ? `The main picture belongs to ${ownerOf(main)}` : 'A picture inside the story belongs to someone else'}. Confirm the rights above the story, or choose another.`
       it.action = <Button size="sm" variant="outline" tip={{ title: 'Choose another picture', description: 'Opens the Pictures tab.' }} onClick={() => openDeskTab('pictures')}>See other pictures</Button>
     }
     if (it.key === 'fact_check_stale' || it.key === 'unknown')
@@ -1769,7 +1794,7 @@ function SourceCheck({ check }: { check: NonNullable<FactCheck['source_check']> 
                   {l.title || l.url}
                 </a>
                 <p className="mt-1 text-faint">{l.why}</p>
-                {l.own_story && <p className="mt-1 text-muted">Kept on the Potomac24 Daily Desk as its own story; the next hourly run writes it.</p>}
+                {l.own_story && <p className="mt-1 text-muted">Kept as its own story: it gets its own draft the next time the news is refreshed.</p>}
               </li>
             ))}
           </ul>
@@ -1779,14 +1804,13 @@ function SourceCheck({ check }: { check: NonNullable<FactCheck['source_check']> 
   )
 }
 
-/** The article's main image with its credit, and a rights question while it is someone else's unconfirmed photo. */
 /** The big picture: the small preview (already loaded in the picker) shows at once, and the full-size
  *  image fades in over it when it has downloaded. Free-photo originals can be several MB. */
 function HeroPicture({ full, thumb }: { full: string; thumb?: string }) {
   const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading')
   const preview = thumb && thumb !== full ? thumb : null
   return (
-    <div className="relative aspect-[16/8] max-h-[36vh] w-full overflow-hidden bg-panel-2">
+    <div className="site-picture">
       {preview && state !== 'loaded' && <img src={mediaUrl(preview)} alt="" className="absolute inset-0 size-full object-cover" />}
       {state === 'failed' ? (
         !preview && (
@@ -1816,73 +1840,81 @@ function HeroPicture({ full, thumb }: { full: string; thumb?: string }) {
   )
 }
 
-function HeroImage({ article, onConfirmRights, confirming }: { article: ArticleDetail; onConfirmRights: () => void; confirming: boolean }) {
+/** The main picture as the site shows it, with its caption. */
+function SitePicture({ article }: { article: ArticleDetail }) {
   const c = chosenImage(article)
-  const unconfirmed = Boolean(c && needsRights(c))
+  if (!article.image_url)
+    return (
+      <button type="button" className="site-picture site-nopicture" onClick={() => openDeskTab('pictures')}>
+        <ImageOff className="size-6" />
+        No picture yet. Choose one.
+      </button>
+    )
   const credit = article.image_credit || (c ? creditOf(c) : '')
   return (
     <figure>
-      <div className="relative">
-        <HeroPicture key={article.image_url ?? ''} full={article.image_url ?? ''} thumb={c?.thumb} />
-        {unconfirmed && (
-          <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-canvas/90 px-2.5 py-1 font-mono text-[0.625rem] uppercase tracking-wide text-accent shadow-sm">
-            <ShieldAlert className="size-3.5" /> Rights not confirmed
-          </span>
-        )}
-        {c?.ai_edited && (
-          <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-canvas/90 px-2.5 py-1 font-mono text-[0.625rem] uppercase tracking-wide text-ink shadow-sm">
-            <Sparkles className="size-3.5 text-accent" /> AI-edited
-          </span>
-        )}
-      </div>
-      <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line-soft px-6 py-2 font-mono text-[0.6875rem] text-faint sm:px-10">
-        <span>{credit || 'No credit line'}</span>
-        {c?.link && (
-          <a href={c.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 hover:text-ink">
-            source <ExternalLink className="size-3" />
-          </a>
-        )}
-        {c && !c.safe && c.rights_confirmed && (
-          <span className="inline-flex items-center gap-1 text-success">
-            <ShieldCheck className="size-3.5" /> rights confirmed{c.rights_confirmed_by ? ` by ${c.rights_confirmed_by}` : ''}
-          </span>
-        )}
-      </figcaption>
-      {unconfirmed && c && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft bg-accent/10 px-6 py-3 sm:px-10">
-          <div className="flex min-w-0 flex-1 gap-2">
-            <ShieldAlert className="mt-0.5 size-4 shrink-0 text-accent" />
-            <div className="min-w-[14rem]">
-              <p className="text-sm font-medium">Do we have the right to publish this {c.ai_edited ? 'image' : 'photo'}?</p>
-              <p className="mt-0.5 text-xs text-muted">
-                {c.ai_edited ? `It's an AI remake of a photo by ${ownerOf(c)}, so it is still based on their work.` : `It belongs to ${ownerOf(c)}.`} Use it only
-                with their permission or a licence. Otherwise pick a free one under Pictures.
-              </p>
-            </div>
-          </div>
-          <div className="flex shrink-0 gap-2">
-            <Button
-              size="sm"
-              variant="ghost"
-              tip={{ title: 'Choose another image', description: 'Opens the Pictures tab: pick a free photo or remake this one.' }}
-              onClick={() => openDeskTab('pictures')}
-            >
-              Choose another
-            </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              loading={confirming}
-              tip={{ title: 'Confirm rights', description: 'Record that Potomac24 may publish this image. Your name is saved with it.' }}
-              icon={<ShieldCheck className="size-4" />}
-              onClick={onConfirmRights}
-            >
-              We have rights
-            </Button>
+      <HeroPicture key={article.image_url} full={article.image_url} thumb={c?.thumb} />
+      {credit && <figcaption className="site-caption">{credit}</figcaption>}
+    </figure>
+  )
+}
+
+/** About the main picture, for the editor: where it is from, and a question while it is someone else's unconfirmed photo. */
+function PictureRights({ article, onConfirmRights, confirming }: { article: ArticleDetail; onConfirmRights: () => void; confirming: boolean }) {
+  const c = chosenImage(article)
+  if (!c) return null
+  if (needsRights(c))
+    return (
+      <section aria-label="Picture rights" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/30 bg-accent/10 px-4 py-3">
+        <div className="flex min-w-0 flex-1 basis-72 gap-2">
+          <ShieldAlert className="mt-0.5 size-4 shrink-0 text-accent" />
+          <div className="min-w-0">
+            <p className="text-sm font-medium">Do we have the right to publish this {c.ai_edited ? 'image' : 'photo'}?</p>
+            <p className="mt-0.5 text-xs text-muted">
+              {c.ai_edited ? `It's an AI remake of a photo by ${ownerOf(c)}, so it is still based on their work.` : `It belongs to ${ownerOf(c)}.`} Use it only
+              with their permission or a licence. Otherwise pick a free one under Pictures.{' '}
+                {c.link && <a href={c.link} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-ink">See where it is from</a>}
+            </p>
           </div>
         </div>
+        <div className="flex shrink-0 gap-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            tip={{ title: 'Choose another image', description: 'Opens the Pictures tab: pick a free photo or remake this one.' }}
+            onClick={() => openDeskTab('pictures')}
+          >
+            Choose another
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            loading={confirming}
+            tip={{ title: 'Confirm rights', description: 'Record that Potomac24 may publish this image. Your name is saved with it.' }}
+            icon={<ShieldCheck className="size-4" />}
+            onClick={onConfirmRights}
+          >
+            We have rights
+          </Button>
+        </div>
+      </section>
+    )
+  if (!c.link && !c.ai_edited && (c.safe || !c.rights_confirmed)) return null
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-muted">
+      <span>Main picture</span>
+      {c.ai_edited && <span className="inline-flex items-center gap-1"><Sparkles className="size-3.5 text-accent" /> edited with AI</span>}
+      {!c.safe && c.rights_confirmed && (
+        <span className="inline-flex items-center gap-1 text-success">
+          <ShieldCheck className="size-3.5" /> rights confirmed{c.rights_confirmed_by ? ` by ${c.rights_confirmed_by}` : ''}
+        </span>
       )}
-    </figure>
+      {c.link && (
+        <a href={c.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline underline-offset-2 hover:text-ink">
+          Where it is from <ExternalLink className="size-3" />
+        </a>
+      )}
+    </p>
   )
 }
 

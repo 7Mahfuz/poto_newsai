@@ -205,6 +205,42 @@ def repair_links(body_md: str) -> str:
     return _NESTED_LINK_TARGET.sub(r"](\1)", body_md)
 
 
+# Small words the site leaves in lower case inside a headline (read off its 300 newest titles, 2026-12-28).
+_SMALL_WORDS = frozenset("a an the and or but nor to in on at of for by with as".split())
+_HEADLINE_WORD = re.compile(r"[^\W\d_]+(?:['\u2019][^\W\d_]+)*")
+
+
+def site_headline(text: str) -> str:
+    """A headline with potomac24.com's capitals (Title Case), whatever the AI wrote. Only ever adds a capital: names
+    and abbreviations with their own (TEDCO, bwtech@UMBC, iPhone), web addresses and units like 13th stay as written."""
+    tokens = " ".join((text or "").split()).split(" ")
+
+    def cap(token: str, first: bool) -> str:
+        if any(c.isupper() for c in token[1:]) and "-" not in token:
+            return token
+        if "@" in token or "://" in token or re.search(r"\w\.\w{2,}", token):
+            return token
+
+        def word(m: re.Match) -> str:
+            w, at = m.group(0), m.start()
+            opening = not any(c.isalnum() for c in token[:at])
+            if not w.islower() or (at and token[at - 1].isdigit()):
+                return w
+            if w in _SMALL_WORDS and not (first and opening):
+                return w
+            # "e-Fest", "mRNA-based": a part followed by its own capitals keeps its small letter.
+            if len(w) == 1 and token[at + 1 : at + 2] == "-" and token[at + 2 : at + 3].isupper():
+                return w
+            return w[0].upper() + w[1:]
+
+        return _HEADLINE_WORD.sub(word, token)
+
+    out = []
+    for i, t in enumerate(tokens):
+        out.append(cap(t, i == 0 or tokens[i - 1].endswith((":", "?", "!"))))
+    return " ".join(out)
+
+
 def _clean_article(data: dict, valid_ids: set[int]) -> dict:
     fact_map = []
     for item in data.get("fact_map") or []:
@@ -212,7 +248,7 @@ def _clean_article(data: dict, valid_ids: set[int]) -> dict:
             ids = [int(i) for i in item.get("source_ids") or [] if str(i).isdigit() and int(i) in valid_ids]
             fact_map.append({"claim": str(item["claim"]), "source_ids": ids})
     return {
-        "headline": str(data.get("headline") or "Untitled").strip()[:480],
+        "headline": site_headline(str(data.get("headline") or "Untitled"))[:480],
         "dek": data.get("dek"),
         "body_md": repair_links(str(data.get("body_md") or "").strip()),
         "summary": data.get("summary"),
@@ -327,8 +363,8 @@ POLISH_INSTRUCTIONS = {
     "shorter": "Cut it to about two thirds of its length.",
     "longer": "Make it about a third longer by explaining context and consequences already implied by the facts. Do not add new facts.",
     "simpler": "Rewrite in plain words for a general reader: short sentences, no jargon, explain acronyms on first use.",
-    "formal": "Make the tone more formal and measured, like a wire-service report.",
-    "tighten": "Tighten the prose: remove repetition and filler, fix grammar and Reuters style, keep the length roughly the same.",
+    "formal": "Make the tone more formal and measured, like a news report.",
+    "tighten": "Tighten the prose: remove repetition and filler, fix grammar and Potomac24 style, keep the length roughly the same.",
 }
 
 
@@ -340,7 +376,7 @@ def headline_options(db: Session, article: GeneratedArticle) -> list[dict]:
     for o in data.get("options") or []:
         if isinstance(o, dict) and str(o.get("headline") or "").strip():
             out.append({
-                "headline": str(o["headline"]).strip()[:120],
+                "headline": site_headline(str(o["headline"]))[:120],
                 "dek": str(o.get("dek") or "").strip() or None,
                 "angle": str(o.get("angle") or "").strip() or None,
             })

@@ -135,7 +135,7 @@ TIERS: dict[str, dict] = {
     "smart": {"title": "Writing, rewriting & review", "default_task": "writer",
               "description": "Writes the story, rewrites it, checks facts, suggests headlines, quick edits, transcripts, the social pack."},
     "fast": {"title": "Reading articles", "default_task": "facts",
-             "description": "Pulls the facts out of each source article, screens events, files the Daily Desk drafts, checks same-story."},
+             "description": "Pulls the facts out of each source article, screens events, files the drafts under categories, checks same-story."},
 }
 
 
