@@ -367,6 +367,7 @@ class ArticleDetail(ORM):
     created_at: datetime
     updated_at: datetime
     reviewed_at: datetime | None
+    wordpress: dict | None = None  # {"post_id", "edit_url", "sent_at"}: sent to potomac24.com as a draft
     sources: list[RawArticleDetail]
 
     @field_validator("image_candidates")

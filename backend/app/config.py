@@ -182,6 +182,11 @@ class Settings(BaseSettings):
     # Point it at a mirror of the API if the site's firewall ever blocks this server.
     magazine_wp_base: str = "https://potomac24.com/wp-json/wp/v2"
 
+    # "Send to WordPress" on approved stories: the Potomac24 AI Posts plugin saves them as drafts (never published).
+    # The key is made in WordPress under Settings > NewsAI connection. No key = the button is off.
+    wordpress_ai_url: str = "https://potomac24.com/wp-json/potomac24-ai/v1"
+    wordpress_ai_key: str = ""
+
     # "Run now" via GitHub Actions (optional; otherwise runs inside the API process)
     github_token: str = ""
     github_repo: str = ""  # owner/repo

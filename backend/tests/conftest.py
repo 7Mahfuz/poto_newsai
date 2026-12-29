@@ -94,6 +94,14 @@ def _no_emails(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_wordpress(monkeypatch):
+    """Tests never send a story to the real website (a key may be in the local .env)."""
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "wordpress_ai_key", "")
+
+
+@pytest.fixture(autouse=True)
 def _no_saved_provider_choices(monkeypatch):
     """The AI order and web searches saved in Settings are read from the database; tests start with none saved
     (and never reach the real database through the cache)."""

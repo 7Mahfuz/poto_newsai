@@ -358,6 +358,9 @@ export const api = {
   writeStoryUpdate: (clusterId: number) => request<ArticleDetail>(`/api/stories/${clusterId}/update`, { method: 'POST' }),
   deleteArticle: (id: number) => request<void>(`/api/articles/${id}`, { method: 'DELETE' }),
   exportArticle: (id: number, format: 'md' | 'json') => request<string>(`/api/articles/${id}/export?format=${format}`),
+  /** Save an approved story as a draft on potomac24.com. created: false = it was already there, nothing changed. */
+  sendToWordPress: (id: number, override = false) =>
+    request<{ article: ArticleDetail; created: boolean; warnings: string[] }>(`/api/articles/${id}/wordpress`, { method: 'POST', body: JSON.stringify({ override }) }),
   exportArticlePdf: (id: number) => request<Blob>(`/api/articles/${id}/export?format=pdf`),
 
   stories: (params: { hours?: number; status?: string; min_outlets?: number }) =>

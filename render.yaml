@@ -60,6 +60,8 @@ services:
         sync: false
       - key: MAGAZINE_WP_BASE # optional: defaults to https://potomac24.com/wp-json/wp/v2
         sync: false
+      - key: WORDPRESS_AI_KEY # optional: "Send to WordPress" (made in WordPress: Settings > NewsAI connection)
+        sync: false
       - key: DRIVE_INBOX_FOLDER_ID # optional: Google Drive folder the recordings inbox reads
         sync: false
       - key: DRIVE_SERVICE_ACCOUNT_JSON # the service account key (JSON); share the folder with its email

@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Copy,
   ExternalLink,
+  Send,
   FileDown,
   FileText,
   HandHeart,
@@ -284,6 +285,33 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
     })
     if (ok) save.mutate({ image_rights_confirmed: true, image_rights_url: c.url })
   }
+  const send = useMutation({
+    mutationFn: (override: boolean) => api.sendToWordPress(article.id, override),
+    onSuccess: ({ article: d, created, warnings }) => {
+      refresh(d)
+      const open = d.wordpress ? { label: 'Open in WordPress', onClick: () => void window.open(d.wordpress!.edit_url, '_blank', 'noopener') } : undefined
+      if (!created) toast.info('Already in WordPress', { description: 'Nothing was changed there. To send a new version, move the WordPress post to the Trash first.', duration: 10000, action: open })
+      else if (warnings.length) toast.warning('Sent to WordPress as a draft, but check it', { description: warnings.join(' '), duration: 15000, action: open })
+      else toast.success('Sent to WordPress as a draft', { description: 'It is under Posts > AI Posts. Publish it there.', duration: 10000, action: open })
+    },
+    onError: (e: Error) => toast.error("The story wasn't sent", { description: e.message, duration: 10000 }),
+  })
+  const sendToWordPress = async () => {
+    const risks = reviewRisks(article)
+    if (!risks.length) return send.mutate(false)
+    const ok = await confirm({
+      tone: 'danger',
+      title: 'Send with open warnings?',
+      body: (
+        <>
+          <ul className="list-disc space-y-1 pl-5">{risks.map((r) => <li key={r}>{RISK_TEXT[r]}</li>)}</ul>
+          <p>It arrives in WordPress as a draft, not published. If you continue, the override is recorded on this article.</p>
+        </>
+      ),
+      confirmLabel: 'Send anyway',
+    })
+    if (ok) send.mutate(true)
+  }
   const decide = async (action: ReviewAction) => {
     const risks = action === 'approve' || action === 'publish' ? reviewRisks(article) : []
     if (!risks.length) return review.mutate({ action })
@@ -337,6 +365,8 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
         lockedReason={editing ? 'Save or cancel your text edits first.' : undefined}
         onLeave={(to) => void leave(to)}
         onReview={(action) => void decide(action)}
+        sending={send.isPending}
+        onSend={() => void sendToWordPress()}
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-faint">
@@ -346,6 +376,18 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
           <span className="whitespace-nowrap">Written {ago(article.created_at)}</span>
         </Tip>
         <OpenedByButton id={article.id} draft={article.status === 'draft'} />
+        {article.wordpress && (
+          <span className="whitespace-nowrap">
+            Sent to WordPress {ago(article.wordpress.sent_at)}
+            {article.status === 'approved' && (
+              <Tip disabled={send.isPending || editing} tip={{ title: 'Send again', description: 'For a new version: move the WordPress post to the Trash first. A post that is still there is never changed.', disabledReason: editing ? 'Save or cancel your text edits first.' : undefined }}>
+                <button type="button" disabled={send.isPending || editing} onClick={() => void sendToWordPress()} className="ml-1.5 rounded px-1 py-1 font-medium text-muted underline underline-offset-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-50">
+                  {send.isPending ? 'Sending…' : 'Send again'}
+                </button>
+              </Tip>
+            )}
+          </span>
+        )}
         <Button
           size="sm"
           variant={googleOpen ? 'primary' : 'outline'}
@@ -1071,6 +1113,8 @@ function ReviewBar({
   lockedReason,
   onLeave,
   onReview,
+  sending,
+  onSend,
 }: {
   article: ArticleDetail
   queue: ReturnType<typeof useReviewQueue>
@@ -1080,6 +1124,8 @@ function ReviewBar({
   lockedReason?: string
   onLeave: (to: string) => void
   onReview: (a: ReviewAction) => void
+  sending: boolean
+  onSend: () => void
 }) {
   const locked = Boolean(lockedReason)
   const needs = NEEDS[needsOf(article)]
@@ -1097,7 +1143,7 @@ function ReviewBar({
     </Tip>
   )
   return (
-    <div className="sticky top-14 z-20 -mx-4 -mt-8 mb-4 flex items-center gap-1 border-b border-line-soft bg-canvas/95 px-4 py-2.5 backdrop-blur sm:-mx-8 sm:gap-2 sm:px-8">
+    <div className="sticky top-14 z-20 -mx-4 -mt-8 mb-4 flex flex-wrap items-center gap-1 border-b border-line-soft bg-canvas/95 px-4 py-2.5 backdrop-blur sm:-mx-8 sm:gap-2 sm:px-8">
       <Tip tip={{ title: `Back to ${backTo}`, description: 'The list as you left it: same tab, dates and filters.' }}>
         <a
           href={queue.url}
@@ -1107,7 +1153,7 @@ function ReviewBar({
             onLeave(queue.url)
           }}
           aria-label={`Back to ${backTo}`}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:bg-panel-2 hover:text-ink"
+          className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-sm text-muted hover:bg-panel-2 hover:text-ink"
         >
           <ArrowLeft className="size-4" /> <span className="hidden md:inline">{backTo}</span>
         </a>
@@ -1117,15 +1163,14 @@ function ReviewBar({
         {queue.position > 0 && <span className="hidden text-xs tabular-nums text-muted sm:inline">{queue.position} of {queue.total}</span>}
         {step(queue.next, 'Next draft', <ChevronRight className="size-5" />, 'This is the last one on the list.')}
       </div>
-      <div className="ml-auto flex items-center gap-2">
-        {article.status === 'draft' ? (
+      {article.status !== 'draft' && <StatusPill status={article.status} />}
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        {article.status === 'draft' && (
           <Tip tip={{ title: needs.label, description: `${needs.desc} Press to see the checks.` }}>
             <button type="button" onClick={() => openDeskTab('check')} aria-label={`${needs.label}: see the checks`} className={clsx('inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[0.8125rem] font-medium', needs.tone)}>
               <needs.icon className="size-4" /> <span className="hidden sm:inline">{needs.label}</span>
             </button>
           </Tip>
-        ) : (
-          <StatusPill status={article.status} />
         )}
         {article.status === 'draft' && (
           <>
@@ -1157,7 +1202,7 @@ function ReviewBar({
           <Button
             variant="outline"
             className="h-9 px-3"
-            disabled={pending || locked}
+            disabled={pending || locked || sending}
             tip={{ title: 'Move back to review', description: 'Return to Draft status so you can edit or rewrite with AI.' }}
             disabledReason={lockedReason}
             onClick={() => onReview('reopen')}
@@ -1165,12 +1210,13 @@ function ReviewBar({
             <span className="sm:hidden">Reopen</span><span className="hidden sm:inline">Move back to review</span>
           </Button>
         )}
+        {article.status !== 'draft' && <WordPressButton article={article} sending={sending} blockedReason={lockedReason ?? (pending ? 'Wait for the status to change.' : undefined)} onSend={onSend} />}
         {article.status === 'approved' && (
           <Button
-            variant="primary"
+            variant="outline"
             className="h-9 px-3"
             loading={pending}
-            disabled={locked}
+            disabled={locked || sending}
             tip={{ title: 'Mark as published', description: 'Record that this story has gone live.' }}
             disabledReason={lockedReason}
             onClick={() => onReview('publish')}
@@ -1180,6 +1226,40 @@ function ReviewBar({
         )}
       </div>
     </div>
+  )
+}
+
+/** Not sent yet: send the story to potomac24.com as a draft. Sent: open that draft. */
+function WordPressButton({ article, sending, blockedReason, onSend }: { article: ArticleDetail; sending: boolean; blockedReason?: string; onSend: () => void }) {
+  const config = useQuery({ queryKey: ['config'], queryFn: api.config, staleTime: 5 * 60_000 })
+  if (article.wordpress)
+    return (
+      <Tip tip={{ title: 'Open in WordPress', description: 'Check the draft there and press Publish. You need to be signed in to WordPress.' }}>
+        <a
+          href={article.wordpress.edit_url}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-success/30 bg-success/10 px-3 text-sm font-medium text-success hover:bg-success/15"
+        >
+          <ExternalLink className="size-4" /> <span className="sm:hidden">WordPress</span><span className="hidden sm:inline">Open in WordPress</span>
+        </a>
+      </Tip>
+    )
+  if (article.status !== 'approved') return null
+  const why = blockedReason ?? (config.data && !config.data.keys.wordpress ? 'WordPress isn’t connected yet. An admin has to add the key on the server.' : undefined)
+  return (
+    <Button
+      variant="primary"
+      className="h-9 px-3"
+      loading={sending}
+      disabled={Boolean(why)}
+      disabledReason={why}
+      icon={<Send className="size-4 max-sm:hidden" />}
+      tip={{ title: 'Send to WordPress', description: 'Saves the story and its pictures as a draft on potomac24.com, under Posts > AI Posts. It is not published.' }}
+      onClick={onSend}
+    >
+      <span className="sm:hidden">WordPress</span><span className="hidden sm:inline">Send to WordPress</span>
+    </Button>
   )
 }
 

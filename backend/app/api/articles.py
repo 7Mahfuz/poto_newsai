@@ -29,7 +29,7 @@ from app.schemas import (
 from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
 from app.services import claude, daily_desk, draft_info, news_card, editorial, image_edit, images, p24_categories, pdf_export, photo_text, radar, review_state, social, social_posts
-from app.services import article_views, body_images, opportunity_story, web_check
+from app.services import article_views, body_images, opportunity_story, web_check, wordpress_send
 from app.services import links as link_tools
 from app.services.opportunity_story import is_card_source, regenerate_note, regenerate_prompt
 from app.services.writer import (
@@ -1087,6 +1087,39 @@ def _stored_picture(db: Session, url: str) -> bytes | None:
     m = daily_desk._UPLOAD_URL.search(url)
     up = db.get(Upload, m.group(1)) if m else None
     return up.data if up else None
+
+
+class WordPressIn(BaseModel):
+    override: bool = False  # the editor saw the open warnings and sends it anyway
+
+
+class WordPressOut(BaseModel):
+    article: ArticleDetail
+    created: bool  # False: it was already in WordPress, and nothing was changed there
+    warnings: list[str]
+
+
+@router.post("/{article_id}/wordpress", response_model=WordPressOut)
+def send_to_wordpress(
+    article_id: int, body: WordPressIn, db: Session = Depends(get_db), editor: str = Depends(require_user)
+):
+    """Save an approved story as a draft on potomac24.com (Posts > AI Posts). Publishing it is done there."""
+    a = _get(db, article_id)
+    if a.status != "approved":
+        raise HTTPException(409, "Approve this story before sending it to WordPress.")
+    risks = editorial.review_risks(a)
+    if risks and not body.override:
+        raise HTTPException(
+            409, "This story has unresolved check warnings (" + ", ".join(risks) + "). Confirm to send it anyway."
+        )
+    try:
+        res = wordpress_send.send(a, lambda url: _stored_picture(db, url) or image_edit.download(url))
+    except wordpress_send.SendError as e:
+        raise HTTPException(502 if wordpress_send.configured() else 409, str(e)) from e
+    if risks:
+        editorial.record_override(a, "send", risks, editor)
+    db.commit()
+    return {"article": _get(db, article_id), **res}
 
 
 @router.get("/{article_id}/export", response_class=PlainTextResponse)

@@ -143,6 +143,8 @@ class GeneratedArticle(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Sent to potomac24.com as a draft: {"post_id", "edit_url", "sent_at"} (services/wordpress_send.py)
+    wordpress: Mapped[dict | None] = mapped_column(JSON)
 
     cluster: Mapped[StoryCluster | None] = relationship(back_populates="generated")
     sources: Mapped[list[RawArticle]] = relationship(secondary="generated_article_sources")

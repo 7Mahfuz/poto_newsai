@@ -1267,3 +1267,19 @@ Code: `services/article_views.py`, `models.ArticleView`, `api/articles` (`/views
 
 Code: `services/medtech_news.news_by_owner`, `GET /api/medtech/news`, `tests/test_medtech_news.py`; frontend
 `components/NewsCount.tsx`.
+
+## 65. Send to WordPress: approved stories become drafts on potomac24.com (2026-12-29) 👀
+- **Posts > AI Posts** on potomac24.com lists the stories that came from NewsAI (plugin **Potomac24 AI Posts**).
+- **Send to WordPress** on an approved story saves it there as a draft: headline, text (as blocks), pictures with
+  captions, categories, tags and the short description. Nothing goes automatically and nothing is published from NewsAI.
+- A story goes once. If its post is still in WordPress, nothing is changed there; move the post to the Trash to send a
+  new version (**Send again**). **Open in WordPress** opens the draft.
+- Open check warnings are asked about first and recorded, as for Mark as published. A picture that can't be loaded or a
+  category the site doesn't have is reported, and the rest still goes.
+- The placement categories (Highlights, Lead-2nd, Lead-3rd ...) are chosen in WordPress.
+- 🔑 Setup: install the plugin (0.2.0 or newer) in WordPress, make a key under **Settings > NewsAI connection**, save it on
+  Render as `WORDPRESS_AI_KEY`. The key can only add drafts. Until then the button is off and says why.
+- The deploy runs migration `0018_wordpress_draft` (one new column).
+
+Code: `services/wordpress_send.py`, `POST /api/articles/{id}/wordpress`, `tests/test_wordpress_send.py`; frontend
+`Review.tsx` (`WordPressButton`); plugin `wordpress/potomac24-ai-posts` (zip the folder to upload it).

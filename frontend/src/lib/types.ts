@@ -510,6 +510,8 @@ export interface ArticleDetail {
   created_at: string
   updated_at: string
   reviewed_at: string | null
+  /** Sent to potomac24.com as a draft (Posts > AI Posts). */
+  wordpress: { post_id: number; edit_url: string; sent_at: string } | null
   sources: RawArticleDetail[]
 }
 

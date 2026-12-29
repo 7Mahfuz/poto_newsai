@@ -17,3 +17,6 @@ Assets/private/
 
 # Worktrees
 .worktrees/
+
+# Built from wordpress/potomac24-ai-posts for uploading to WordPress
+wordpress/*.zip
