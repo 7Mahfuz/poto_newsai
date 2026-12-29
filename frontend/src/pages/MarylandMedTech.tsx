@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
+import { NewsCount } from '../components/NewsCount'
 import { Tip } from '../components/Tooltip'
 import { Button, Card, Empty, Input, PageHeader, SafeImg, Select, Skeleton } from '../components/ui'
 import { useConfirm } from '../lib/confirm'
@@ -431,8 +432,8 @@ export function MarylandMedTech() {
           ) : (
             <Card className="overflow-x-auto">
               {tab === 'people' ? (
-                <table className="w-full min-w-[60rem] text-sm">
-                  <thead className="border-b border-line-soft"><tr><th className={TH}>Leader</th><th className={TH}>Role</th><th className={TH}>Organization</th><th className={TH}>Works at now (LinkedIn)</th><th className={TH}>Links</th></tr></thead>
+                <table className="w-full min-w-[66rem] text-sm">
+                  <thead className="border-b border-line-soft"><tr><th className={TH}>Leader</th><th className={TH}>Role</th><th className={TH}>Organization</th><th className={TH}>Works at now (LinkedIn)</th><th className={TH}>News so far</th><th className={TH}>Links</th></tr></thead>
                   <tbody className="divide-y divide-line-soft">
                     {people.map((p) => {
                       const o = orgById.get(p.org_id ?? -1)
@@ -456,15 +457,16 @@ export function MarylandMedTech() {
                             {p.current.length > 2 && <p className="text-xs text-faint">+{p.current.length - 2} more</p>}
                             {!p.current.length && <span className="text-faint">{p.profile_read_at ? 'Not given' : 'Not read'}</span>}
                           </td>
-                          <td className="px-4 py-3"><LinkIcons links={p.links} /></td>
+                          <td className="px-4 py-3"><NewsCount kind="person" id={p.id} name={p.name} /></td>
+                          <td className="min-w-40 px-4 py-3"><LinkIcons links={p.links} /></td>
                         </tr>
                       )
                     })}
                   </tbody>
                 </table>
               ) : (
-                <table className="w-full min-w-[52rem] text-sm">
-                  <thead className="border-b border-line-soft"><tr><th className={TH}>Organization</th><th className={TH}>Website</th><th className={TH}>Leaders</th><th className={TH}>Links</th></tr></thead>
+                <table className="w-full min-w-[58rem] text-sm">
+                  <thead className="border-b border-line-soft"><tr><th className={TH}>Organization</th><th className={TH}>Website</th><th className={TH}>Leaders</th><th className={TH}>News so far</th><th className={TH}>Links</th></tr></thead>
                   <tbody className="divide-y divide-line-soft">
                     {orgs.map((o) => (
                       <tr key={o.id} onClick={() => setOpen({ kind: 'org', id: o.id })} className="cursor-pointer align-top hover:bg-panel-2/50">
@@ -474,7 +476,8 @@ export function MarylandMedTech() {
                           {o.site_is_other && <Tip tip={{ title: "Another organization's website", description: `It calls itself “${o.site_name}”. Its pages may not be ${o.name}'s own.` }}><p className="w-fit cursor-help text-xs text-muted underline decoration-dotted">Another name on this site</p></Tip>}
                         </td>
                         <td className="px-4 py-3 text-muted">{d.people.filter((p) => p.org_id === o.id).map((p) => p.name).join(', ')}</td>
-                        <td className="px-4 py-3"><LinkIcons links={o.links} /></td>
+                        <td className="px-4 py-3"><NewsCount kind="org" id={o.id} name={o.name} /></td>
+                        <td className="min-w-40 px-4 py-3"><LinkIcons links={o.links} /></td>
                       </tr>
                     ))}
                   </tbody>

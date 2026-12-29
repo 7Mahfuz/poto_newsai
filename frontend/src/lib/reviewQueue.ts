@@ -42,7 +42,7 @@ function load(): ReviewQueue | null {
 }
 
 /** Every draft waiting, newest first: used when the story wasn't opened from a review page. */
-export const allDraftsUrl = (stream: NewsStream) => `${streamOf(stream).path}?status=draft&days=all&sort=written`
+export const allDraftsUrl = (stream: NewsStream) => `${streamOf(stream).path}?status=draft&checked=all&days=all&sort=written`
 
 export function useReviewQueue(stream: NewsStream, id: number) {
   const [version, reload] = useReducer((n: number) => n + 1, 0)

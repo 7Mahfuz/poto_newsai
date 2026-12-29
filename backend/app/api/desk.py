@@ -13,14 +13,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.transcripts import _public_base
-from app.auth import require_admin
+from app.auth import require_user
 from app.config import get_settings
 from app.db import get_db
 from app.models import DeskItem, GeneratedArticle, PipelineRun, as_utc
 from app.schemas import DraftJobOut
 from app.services import daily_desk, draft_jobs, general_news, image_edit, p24_categories, social_posts, story_type
 
-router = APIRouter(prefix="/api/desk", tags=["desk"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/desk", tags=["desk"], dependencies=[Depends(require_user)])
 
 HISTORY_DAYS = 14
 

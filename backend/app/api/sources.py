@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth import require_admin
+from app.auth import require_user
 from app.db import get_db
 from app.models import Source
 from app.schemas import (
@@ -33,7 +33,7 @@ from app.services.fetch import newsletter, youtube
 from app.services.fetch.http import client
 from app.services.sources import fetch_source
 
-router = APIRouter(prefix="/api/sources", tags=["sources"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/sources", tags=["sources"], dependencies=[Depends(require_user)])
 
 
 @router.get("", response_model=list[SourceOut])

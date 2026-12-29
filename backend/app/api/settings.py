@@ -6,18 +6,18 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import require_admin
+from app.auth import require_user
 from app.config import get_settings
 from app.db import get_db
 from app.models import Prompt
 from app.schemas import PromptIn, PromptOut
-from app.services import claude, image_edit, provider_prefs, social_posts, websearch
+from app.services import claude, image_edit, provider_prefs, social_posts, websearch, mail
 from app.services.llm.openai_compat import GATEWAYS, model_choice
 from app.services.llm.router import LABEL as LLM_LABEL
 from app.services.llm.router import TIERS, default_order, get_router, key_status, tier_choice
 from app.services.prompts_store import DEFAULT_PROMPTS, get_active, save_new_version
 
-router = APIRouter(prefix="/api/settings", tags=["settings"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/settings", tags=["settings"], dependencies=[Depends(require_user)])
 
 
 @router.get("/prompts", response_model=list[PromptOut])
@@ -328,6 +328,7 @@ def config_view():
             "youtube": bool(s.youtube_api_key),
             "newsletter": bool(s.newsletter_imap_host and s.newsletter_imap_user and s.newsletter_imap_password),
             "wikimedia": bool(s.bot_contact),
+            "email": mail.configured(),
             "openverse": True,  # no key: Openverse pictures and official Congress portraits
             "github_actions": bool(s.github_token and s.github_repo),
         },

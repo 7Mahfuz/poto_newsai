@@ -101,8 +101,12 @@ function useHiddenOutlets() {
   }
 }
 
-const TABS: { key: ArticleStatus | ''; label: string; desc: string }[] = [
-  { key: 'draft', label: 'In review', desc: 'AI-written drafts waiting for your editorial decision.' },
+/** "checked" is a draft somebody opened, not a status of its own. */
+type Tab = ArticleStatus | 'checked' | ''
+
+const TABS: { key: Tab; label: string; desc: string }[] = [
+  { key: 'draft', label: 'In review', desc: 'New AI-written drafts nobody has opened yet.' },
+  { key: 'checked', label: 'Checked', desc: 'Drafts someone has opened. Still waiting to be approved or rejected.' },
   { key: 'approved', label: 'Approved', desc: 'Signed-off stories ready for publication.' },
   { key: 'published', label: 'Published', desc: 'Stories already marked as published.' },
   { key: 'rejected', label: 'Rejected', desc: 'Declined drafts kept for reference.' },
@@ -116,10 +120,13 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
   const region = (general ? (params.get('region') ?? '').toUpperCase() : '') as Region | ''
   // Newest source story first (when the outlet published it); "written" = newest draft first.
   const sort: 'source' | 'written' = params.get('sort') === 'written' ? 'written' : 'source'
-  const status = (params.get('status') ?? 'draft') as ArticleStatus | ''
+  const status = (params.get('status') ?? 'draft') as Tab
+  const inDrafts = status === 'draft' || status === 'checked'
+  // checked=all: In review with the checked ones too (links that count every draft waiting: dashboard, organizations).
+  const withChecked = status === 'draft' && params.get('checked') === 'all'
   const category = params.get('category') ?? ''
   const storyType = (params.get('type') ?? '') as StoryType | ''
-  const needs = (status === 'draft' ? params.get('needs') ?? '' : '') as DraftNeeds | ''
+  const needs = (inDrafts ? params.get('needs') ?? '' : '') as DraftNeeds | ''
   const page = Math.max(1, Number(params.get('page') ?? 1) || 1)
   // Days: yesterday and today by default. Other days load only when the editor presses Fetch news (load=1 in
   // the URL, so coming back from a draft keeps them).
@@ -172,7 +179,8 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
     if (r) p.region = r
     if ((next.sort ?? sort) === 'written') p.sort = 'written'
     const nd = next.needs ?? needs
-    if (nd && p.status === 'draft') p.needs = nd
+    if (nd && (p.status === 'draft' || p.status === 'checked')) p.needs = nd
+    if (withChecked && next.status === undefined) p.checked = 'all'
     if (q) p.q = q
     if (allDays) p.days = 'all'
     if (from !== yesterday) p.from = from
@@ -221,10 +229,10 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
   const [view, setView] = useView()
   const panelName = general ? 'Filters & get news' : 'Filters & refresh'
   const list = useQuery({
-    queryKey: ['articles', stream, status, category, storyType, region, sort, needs, q, page, allDays || from, allDays || to, hide, orgs.ids],
+    queryKey: ['articles', stream, status, withChecked, category, storyType, region, sort, needs, q, page, allDays || from, allDays || to, hide, orgs.ids],
     queryFn: () =>
       api.articles({
-        stream, status: status || undefined, category: category || undefined, story_type: storyType || undefined, region: region || undefined, needs: needs || undefined,
+        stream, status: status === 'checked' ? 'draft' : status || undefined, checked: status === 'checked' ? 'yes' : status === 'draft' && !withChecked ? 'no' : undefined, category: category || undefined, story_type: storyType || undefined, region: region || undefined, needs: needs || undefined,
         sort, q, page, size: 24, date_from: allDays ? undefined : from, date_to: allDays ? undefined : to, hide, org: orgs.ids,
       }),
     placeholderData: keepPreviousData,
@@ -262,7 +270,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
   const pickOrg = (id: string | null) => {
     orgs.set(id ? [id] : [])
     setSearch('')
-    setParams({ status: 'draft', days: 'all', ...(sort === 'written' ? { sort } : {}) })
+    setParams({ status: 'draft', checked: 'all', days: 'all', ...(sort === 'written' ? { sort } : {}) })
   }
   const filterCount = [!isDefault || allDays, !orgs.all, region, storyType, category, sort === 'written'].filter(Boolean).length
   const filtered = filterCount > 0
@@ -279,6 +287,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
   const inRegions = Object.values(regionCounts).reduce((a, b) => a + (b ?? 0), 0)
   const titleBits = [storyType ? storyTypeMeta(storyType).plural : '', category].filter(Boolean)
   const inTypes = Object.values(typeCounts).reduce((a, b) => a + (b ?? 0), 0)
+  const checkedCount = loaded ? list.data?.checked_count ?? 0 : 0
   const total = Object.values(counts).reduce((a, b) => a + (b ?? 0), 0)
   const inStatus = Object.values(catCounts).reduce((a, b) => a + b, 0)
   const pages = list.data ? Math.ceil(list.data.total / list.data.size) : 1
@@ -321,7 +330,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-line-soft bg-panel p-1">
           {TABS.map((t) => {
-            const n = !loaded ? '–' : t.key ? counts[t.key] ?? 0 : total
+            const n = !loaded ? '–' : t.key === 'checked' ? checkedCount : t.key === 'draft' ? (counts.draft ?? 0) - (withChecked ? 0 : checkedCount) : t.key ? counts[t.key] ?? 0 : total
             const active = status === t.key
             return (
               <Tip key={t.label} tip={{ title: `${t.label} drafts`, description: loaded ? `${t.desc} (${n} from ${rangeText})` : `${t.desc} Press Fetch news to load ${rangeText}.` }}>
@@ -366,7 +375,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
         </div>
       </div>
 
-      {status === 'draft' && loaded && (
+      {inDrafts && loaded && (
         <div className="mb-3 flex gap-2 overflow-x-auto [scrollbar-width:none]" role="group" aria-label="What the drafts still need">
           {NEEDS_ORDER.map((k) => {
             const m = NEEDS[k]
@@ -394,6 +403,9 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
           <Tip tip={{ title: 'Show all days', description: 'Every draft waiting in review, whatever day it was written.' }}>
             <button type="button" onClick={showAllDays} className="rounded-lg px-1.5 py-1 text-accent hover:underline">{counts.draft ?? 0} of {waiting} waiting · Show all days</button>
           </Tip>
+        )}
+        {withChecked && checkedCount > 0 && (
+          <ActiveFilter label={`Including ${checkedCount} checked`} onOpen={() => go({ status: 'checked' })} onRemove={() => go({ status: 'draft' })} removeLabel="Only drafts nobody has opened" />
         )}
         {!orgs.all && <ActiveFilter label={orgs.label} onOpen={() => setPanel(true)} onRemove={() => orgs.set([])} />}
         {region && <ActiveFilter label={REGIONS.find((r) => r.key === region)?.name ?? region} onOpen={() => setPanel(true)} onRemove={() => go({ region: '' })} />}
@@ -539,7 +551,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
       ) : list.data && list.data.items.length === 0 ? (
         <Empty
           icon={<Newspaper className="size-6" />}
-          title={q ? 'No drafts match that search' : needs ? `No “${NEEDS[needs].label}” drafts here` : !orgs.all && !storyType && !category && !region ? `No drafts from ${orgs.label}${allDays ? '' : ` from ${rangeText}`}` : storyType ? `No ${storyTypeMeta(storyType).plural.toLowerCase()} drafts here` : category ? `No ${category} drafts here` : region ? `No ${REGIONS.find((r) => r.key === region)?.name} drafts here` : status === 'draft' ? allDays ? 'No drafts waiting' : `No drafts waiting from ${rangeText}` : allDays ? 'Nothing here' : `Nothing here from ${rangeText}`}
+          title={q ? 'No drafts match that search' : needs ? `No “${NEEDS[needs].label}” drafts here` : !orgs.all && !storyType && !category && !region ? `No drafts from ${orgs.label}${allDays ? '' : ` from ${rangeText}`}` : storyType ? `No ${storyTypeMeta(storyType).plural.toLowerCase()} drafts here` : category ? `No ${category} drafts here` : region ? `No ${REGIONS.find((r) => r.key === region)?.name} drafts here` : status === 'checked' ? 'No checked drafts here' : status === 'draft' ? allDays ? 'No drafts waiting' : `No drafts waiting from ${rangeText}` : allDays ? 'Nothing here' : `Nothing here from ${rangeText}`}
           action={
             hiddenTotal > 0 && !storyType && !category && !q ? (
               <Button tip={{ title: 'Show hidden outlets', description: `Show the ${plural(hiddenTotal, 'draft')} from ${hide.join(', ')}.` }} onClick={() => changeHidden(hidden.showAll)}>
@@ -573,6 +585,8 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
             ? `${hiddenTotal} draft${hiddenTotal === 1 ? ' is' : 's are'} hidden because ${hiddenTotal === 1 ? 'it comes' : 'they come'} from ${hide.join(', ')}.`
             : q
               ? 'Try another tab, search term or dates.'
+              : status === 'checked' && !storyType && !category && !region
+                ? 'When someone opens a draft, it moves here from In review.'
               : storyType || category || region
                 ? `Try another ${general ? 'state, ' : ''}type, topic or status tab.`
                 : status !== 'draft'
@@ -994,6 +1008,18 @@ function SourceLine({ a }: { a: ArticleCard }) {
   )
 }
 
+/** Who opened the story, on its card. */
+function OpenedBy({ a }: { a: ArticleCard }) {
+  if (!a.opened_by.length) return null
+  const names = a.opened_by.map((o) => (o.you ? 'you' : o.name))
+  const shown = names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', ')
+  return (
+    <span className="mt-1 flex items-center gap-1 text-xs text-muted">
+      <Eye className="size-3.5 shrink-0" /> <span className="truncate">Opened by {shown}</span>
+    </span>
+  )
+}
+
 function DraftRow({ a, showStatus }: { a: ArticleCard; showStatus: boolean }) {
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-panel-2/40">
@@ -1004,10 +1030,12 @@ function DraftRow({ a, showStatus }: { a: ArticleCard; showStatus: boolean }) {
         <span className="min-w-0">
           <span className="site-headline line-clamp-2 text-sm leading-snug group-hover:underline">{a.headline}</span>
           <SourceLine a={a} />
+          <OpenedBy a={a} />
         </span>
       </Link>
       <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-between">
-        {a.status === 'draft' ? <NeedsLabel needs={a.needs} /> : showStatus && <StatusPill status={a.status} />}
+        {showStatus && (a.status !== 'draft' || a.checked) && <StatusPill status={a.status} checked={a.checked} />}
+            {a.status === 'draft' && <NeedsLabel needs={a.needs} />}
         <QuickActions a={a} />
       </div>
     </li>
@@ -1034,7 +1062,8 @@ function DraftCard({ a, i, showStatus }: { a: ArticleCard; i: number; showStatus
         </div>
         <div className="flex flex-1 flex-col px-5 pb-4 pt-4">
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-            {a.status === 'draft' ? <NeedsLabel needs={a.needs} /> : showStatus && <StatusPill status={a.status} />}
+            {showStatus && (a.status !== 'draft' || a.checked) && <StatusPill status={a.status} checked={a.checked} />}
+            {a.status === 'draft' && <NeedsLabel needs={a.needs} />}
             {a.story_type !== 'news' && <StoryTypeBadge type={a.story_type} />}
             <span>{a.category}</span>
             {a.region && <span className="inline-flex items-center gap-1"><MapPin className="size-3" /> {a.region}</span>}
@@ -1048,7 +1077,7 @@ function DraftCard({ a, i, showStatus }: { a: ArticleCard; i: number; showStatus
               {a.apply_links.slice(0, 1).map((l) => <ActionLinkButton key={l.url} link={l} />)}
             </div>
           )}
-          <div className="mt-auto pt-3"><SourceLine a={a} /></div>
+          <div className="mt-auto pt-3"><SourceLine a={a} /><OpenedBy a={a} /></div>
         </div>
       </Link>
       <div className="flex items-center justify-end border-t border-line-soft px-3 py-2.5">

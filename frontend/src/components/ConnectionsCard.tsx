@@ -57,6 +57,7 @@ function providers(c: AppConfig): Provider[] {
     { id: 'unsplash', name: 'Unsplash images', key: 'unsplash', env: <>Set {code('UNSPLASH_ACCESS_KEY')}.</> },
     { id: 'youtube', name: 'YouTube channels', key: 'youtube', env: <>Set {code('YOUTUBE_API_KEY')}.</> },
     { id: 'newsletter', name: 'Newsletter inbox', key: 'newsletter', env: <>Set the {code('NEWSLETTER_IMAP_*')} variables.</> },
+    { id: 'email', name: 'Emails to users (Resend)', key: 'email', env: <>Sends invites and “Forgot password” links. Set {code('RESEND_API_KEY')} and {code('EMAIL_FROM')}; the sender's domain must be verified in Resend.</> },
     { id: 'openverse', name: 'Openverse images & Congress portraits', key: 'openverse', env: null },
     { id: 'wikimedia', name: 'Wikimedia Commons & Wikidata portraits', key: 'wikimedia', env: <>Set {code('BOT_CONTACT')} to an email or web address: Wikimedia refuses apps that give no contact.</> },
     { id: 'github_actions', name: 'GitHub Actions "Run now"', key: 'github_actions', env: <>Set {code('GITHUB_TOKEN')} and {code('GITHUB_REPO')} (owner/repo).</> },

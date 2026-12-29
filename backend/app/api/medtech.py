@@ -6,11 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.auth import require_admin
+from app.auth import CurrentUser, current_user, require_user
 from app.db import get_db
 from app.services import medtech as svc
+from app.services import medtech_news
 
-router = APIRouter(prefix="/api/medtech", tags=["medtech"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/medtech", tags=["medtech"], dependencies=[Depends(require_user)])
 
 
 class LinkIn(BaseModel):
@@ -59,6 +60,12 @@ def overview(db: Session = Depends(get_db)):
 @router.get("/status")
 def get_status(db: Session = Depends(get_db)):
     return svc.status(db)
+
+
+@router.get("/news")
+def news(db: Session = Depends(get_db), me: CurrentUser = Depends(current_user)):
+    """The stories written so far from each leader's and organization's pages, for the counts on the list."""
+    return medtech_news.news_by_owner(db, me)
 
 
 @router.post("/collect", status_code=202)

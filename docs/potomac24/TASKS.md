@@ -1227,3 +1227,43 @@ Code: `services/claude.py` (`SWITCHES`, `TASK_SWITCH`, `task_wants_claude`, `com
 `anthropic==2.24.0`; `tests/test_claude.py` (8 new). Frontend: `components/ClaudeCard.tsx` (Settings),
 `components/ClaudeTools.tsx` (Review), `lib/claude.ts`, `lib/useSeconds.ts`, `Review.tsx` (picture dialog, picker
 tips, source labels), `types.ts`, `api.ts`. On Render: add `ANTHROPIC_API_KEY` to the environment (not done yet).
+
+## 62. User accounts: master admin, admin, user (2026-12-29) 👀
+- **Master admin:** sees and manages everyone. The `ADMIN_EMAIL` / `ADMIN_PASSWORD` account on the server is always one
+  (not in the database, can't be locked out or edited in the app); it can make more.
+- **Admin:** everything in the newsroom plus **Users** (admins and users). Never learns that a master admin exists: not
+  listed, "User not found" by number, a neutral message for a master's email, and their address is left out of drafts
+  (photo rights, overrides).
+- **User:** everything in the newsroom, no Users page.
+- **Users page** (Setup): add, edit, new password, switch off (signed out at once), delete. **My account** (bottom of the
+  menu): change your own password, which signs out your other devices.
+- **Emails (Resend):** add someone with an **invite** (they choose their own password; link works once, 7 days), or email
+  a password link from the list; **Forgot your password?** on the sign-in page (once, 1 hour; the answer never says
+  whether the account exists). 🔑 Needs `RESEND_API_KEY`, `EMAIL_FROM` (domain verified in Resend) and `APP_URL` on
+  Render. Without them everything works as before, with passwords set by hand. Not for the main account.
+  Code: `services/mail.py`, `pages/SetPassword.tsx`.
+- The deploy runs migrations `0016_users` and `0017_article_views` (one new table each). People signed in now stay signed in.
+
+Code: `app/auth.py` (`require_user` for the newsroom, `require_manager` for admins), `api/accounts.py`, `models.User`,
+`tests/test_users.py`. Frontend: `pages/Users.tsx`, `components/AccountMenu.tsx`, `components/Dialog.tsx`, `lib/users.ts`.
+
+## 63. Checked tab: drafts somebody opened, and who opened them (2026-12-29) 👀
+- Opening a story on its review page moves the draft from **In review** to **Checked** (every review page). It can still be
+  approved or rejected; **Mark as not checked** puts it back, and so does Move back to review.
+- Cards say who opened a story. On the story, **Opened by** lists everyone with the time; admins also see who has not.
+- A master admin's visits are invisible to admins and users: for them the draft stays In review.
+- Dashboard, menu numbers and organization cards still count every draft waiting (In review + Checked); their links show
+  both.
+
+Code: `services/article_views.py`, `models.ArticleView`, `api/articles` (`/views`, `/uncheck`, `checked=yes|no`),
+`tests/test_article_views.py`; frontend `components/OpenedBy.tsx`, `pages/Queue.tsx`.
+
+## 64. MedTech list: how much news so far (2026-12-29) 👀
+- Every leader and organization shows how many stories were written so far from its own pages, on the Maryland MedTech
+  page and in the Source list window. Hover (or press) the number: **In review**, **Checked** and **All**, each with its
+  stories; press one to open it. All includes approved, published and rejected.
+- A leader's number counts the leader's own posts, not the organization's. One story from a page and a post counts once.
+  Organizations read by the Potomac24 list (TEDCO ...) show their Potomac24 stories. Deleted stories don't count.
+
+Code: `services/medtech_news.news_by_owner`, `GET /api/medtech/news`, `tests/test_medtech_news.py`; frontend
+`components/NewsCount.tsx`.

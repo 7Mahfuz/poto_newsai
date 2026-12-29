@@ -1,4 +1,5 @@
 from datetime import date, datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, Response
@@ -6,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.auth import require_admin
+from app.auth import CurrentUser, current_user, require_user
 from app.db import get_db
 from app.api.transcripts import _public_base
 from app.models import DeskItem, GeneratedArticle, GeneratedArticleSource, RawArticle, Source, StoryCluster, Upload
@@ -28,7 +29,7 @@ from app.schemas import (
 from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
 from app.services import claude, daily_desk, draft_info, news_card, editorial, image_edit, images, p24_categories, pdf_export, photo_text, radar, review_state, social, social_posts
-from app.services import body_images, opportunity_story, web_check
+from app.services import article_views, body_images, opportunity_story, web_check
 from app.services import links as link_tools
 from app.services.opportunity_story import is_card_source, regenerate_note, regenerate_prompt
 from app.services.writer import (
@@ -42,7 +43,7 @@ from app.services.writer import (
     word_range_note,
 )
 
-router = APIRouter(prefix="/api/articles", tags=["articles"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/articles", tags=["articles"], dependencies=[Depends(require_user)])
 
 def _card(a: GeneratedArticle, dates: list[dict] | None = None) -> ArticleCard:
     card = ArticleCard.model_validate(a)
@@ -103,6 +104,7 @@ def _from_orgs(org_ids: list[str]):
 @router.get("", response_model=dict)
 def list_articles(
     status: str | None = None,
+    checked: Literal["yes", "no"] | None = Query(None, description="drafts somebody opened (Checked) | nobody opened (In review)"),
     q: str | None = None,
     category: str | None = None,
     story_type: str | None = Query(None, description="news | event | funding | pitch"),
@@ -117,6 +119,7 @@ def list_articles(
     page: int = Query(1, ge=1),
     size: int = Query(24, ge=1, le=100),
     db: Session = Depends(get_db),
+    me: CurrentUser = Depends(current_user),
 ):
     stmt = select(GeneratedArticle).options(
         selectinload(GeneratedArticle.sources).selectinload(RawArticle.source)
@@ -158,6 +161,9 @@ def list_articles(
     filters.extend(day_filters)
     if status:
         filters.append(GeneratedArticle.status == status)
+    seen = article_views.is_checked(me)
+    if checked:
+        filters.append(seen if checked == "yes" else ~seen)
     if q:
         like = f"%{q}%"
         filters.append(or_(GeneratedArticle.headline.ilike(like), GeneratedArticle.summary.ilike(like)))
@@ -208,14 +214,23 @@ def list_articles(
     count_by_status = select(GeneratedArticle.status, func.count()).group_by(GeneratedArticle.status)
     for f in day_filters:
         count_by_status = count_by_status.where(f)
-    counts = dict(db.execute(count_by_status).all())
+    counts = dict(db.execute(count_by_status).all())  # "draft" counts the checked ones too
+    count_checked = select(func.count(GeneratedArticle.id)).where(GeneratedArticle.status == "draft", seen)
+    for f in day_filters:
+        count_checked = count_checked.where(f)
     dates = draft_info.key_dates(db, list(rows))
+    opened = article_views.openers(db, [a.id for a in rows], me)
+    items = [_card(a, dates.get(a.id)) for a in rows]
+    for card in items:
+        card.opened_by = opened.get(card.id, [])
+        card.checked = card.status == "draft" and any(o["checked"] for o in card.opened_by)
     return {
-        "items": [_card(a, dates.get(a.id)) for a in rows],
+        "items": items,
         "total": total,
         "page": page,
         "size": size,
         "counts": counts,
+        "checked_count": db.scalar(count_checked) or 0,
         "category_counts": dict(db.execute(cat_stmt).all()),
         "type_counts": dict(db.execute(type_stmt).all()),
         "region_counts": dict(db.execute(region_stmt).all()),
@@ -245,6 +260,29 @@ def _get(db: Session, article_id: int) -> GeneratedArticle:
 @router.get("/{article_id}", response_model=ArticleDetail)
 def get_article(article_id: int, db: Session = Depends(get_db)):
     return _get(db, article_id)
+
+
+@router.get("/{article_id}/views")
+def get_views(article_id: int, db: Session = Depends(get_db), me: CurrentUser = Depends(current_user)):
+    """Who opened this story (and, for admins, who has not)."""
+    return article_views.report(db, article_id, me)
+
+
+@router.post("/{article_id}/views")
+def opened_story(article_id: int, db: Session = Depends(get_db), me: CurrentUser = Depends(current_user)):
+    """The story was opened on its review page. A draft moves to Checked."""
+    if db.scalar(select(GeneratedArticle.id).where(GeneratedArticle.id == article_id)) is None:
+        raise HTTPException(404, "Article not found")
+    article_views.record(db, article_id, me)
+    return article_views.report(db, article_id, me)
+
+
+@router.post("/{article_id}/uncheck")
+def uncheck(article_id: int, db: Session = Depends(get_db), me: CurrentUser = Depends(current_user)):
+    """Move a checked draft back to In review, until somebody opens it again."""
+    article_views.uncheck(db, article_id)
+    db.commit()
+    return article_views.report(db, article_id, me)
 
 
 @router.post("/{article_id}/links", response_model=ArticleDetail)
@@ -285,7 +323,7 @@ def put_action_box(article_id: int, db: Session = Depends(get_db)):
 
 @router.patch("/{article_id}", response_model=ArticleDetail)
 def update_article(
-    article_id: int, body: ArticlePatch, db: Session = Depends(get_db), editor: str = Depends(require_admin)
+    article_id: int, body: ArticlePatch, db: Session = Depends(get_db), editor: str = Depends(require_user)
 ):
     a = _get(db, article_id)
     data = body.model_dump(exclude_unset=True)
@@ -320,7 +358,7 @@ def update_article(
 
 @router.post("/{article_id}/review", response_model=ArticleDetail)
 def review_article(
-    article_id: int, body: ReviewIn, db: Session = Depends(get_db), editor: str = Depends(require_admin)
+    article_id: int, body: ReviewIn, db: Session = Depends(get_db), editor: str = Depends(require_user)
 ):
     a = _get(db, article_id)
     if body.action == "publish" and a.status != "approved":
@@ -334,6 +372,8 @@ def review_article(
         if risks:
             editorial.record_override(a, body.action, risks, editor)
     a.status = {"approve": "approved", "reject": "rejected", "publish": "published", "reopen": "draft"}[body.action]
+    if body.action == "reopen":
+        article_views.uncheck(db, a.id)  # really back to In review, not to Checked
     a.reviewed_at = None if body.action == "reopen" else datetime.now(timezone.utc)
     if body.notes is not None:
         a.reviewer_notes = body.notes

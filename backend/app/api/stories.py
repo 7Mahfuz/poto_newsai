@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.auth import require_admin
+from app.auth import require_user
 from app.db import get_db
 from app.models import DeskItem, DraftJob, GeneratedArticle, RawArticle, StoryCluster, as_utc
 from app.schemas import (
@@ -22,7 +22,7 @@ from app.services import draft_jobs, scan_store
 from app.services.llm.router import LLMError
 from app.services.writer import MAX_COMPOSE_SOURCES, generate_for_cluster, generate_from_sources, style_note_for
 
-router = APIRouter(prefix="/api", tags=["stories"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api", tags=["stories"], dependencies=[Depends(require_user)])
 
 
 def plural(n: int, word: str) -> str:

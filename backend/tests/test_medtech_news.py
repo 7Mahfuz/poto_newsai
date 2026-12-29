@@ -229,6 +229,33 @@ def test_dashboard_shows_only_the_two_news_lists(db, api, listed):
         "id": listed["acme"], "name": "Acme Medical", "region": None, "logo": "https://acme.example/logo.png", "drafts": 1, "latest_at": None}
 
 
+def test_news_so_far_per_leader_and_organization(db, api, listed):
+    def story(headline, org_id, status="draft", stream="medtech", again=False):
+        a = GeneratedArticle(headline=headline, slug=headline, category="Health", body_md="x", status=status, stream=stream)
+        db.add(a)
+        db.flush()
+        for n in range(1 + again):
+            item(db, f"{headline} {n}", status="drafted", article_id=a.id, org_id=org_id, stream=stream)
+        return a.id
+
+    new = story("New", listed["acme"], again=True)  # its page and its post: one story
+    opened = story("Opened", listed["acme"])
+    done = story("Approved", listed["acme"], status="approved")
+    post = story("Post", listed["jo"])
+    funds = story("TEDCO funds five", "tedco", stream="p24")  # read by the Potomac24 list
+    story("Other", "someone-else", stream="p24")
+    for i in (opened, done):
+        api.post(f"/api/articles/{i}/views")
+    news = api.get("/api/medtech/news").json()
+    assert {a["id"]: (a["status"], a["checked"]) for a in news[listed["acme"]]} == {
+        new: ("draft", False), opened: ("draft", True), done: ("approved", False)}
+    assert len(news[listed["acme"]]) == 3
+    assert [a["id"] for a in news[listed["jo"]]] == [post]
+    tedco = next(o for o in api.get("/api/medtech").json()["orgs"] if o["name"] == "TEDCO")["id"]
+    assert [(a["id"], a["stream"]) for a in news[f"medtech-org-{tedco}"]] == [(funds, "p24")]
+    assert set(news) == {listed["acme"], listed["jo"], f"medtech-org-{tedco}"}
+
+
 def test_refresh_reads_websites_and_posts(db, api, listed, monkeypatch):
     monkeypatch.setattr(get_settings(), "apify_token", "t")
     began = []

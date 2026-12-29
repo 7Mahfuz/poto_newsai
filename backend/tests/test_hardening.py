@@ -166,9 +166,9 @@ def test_login_throttle_locks_after_repeated_failures():
 
 
 def test_login_endpoint_returns_429_when_throttled(api, monkeypatch):
-    from app import main
+    from app.api import accounts
 
-    monkeypatch.setattr(main, "login_throttle", LoginThrottle(limit=2, window=60))
+    monkeypatch.setattr(accounts, "login_throttle", LoginThrottle(limit=2, window=60))
     bad = {"email": "nobody@example.com", "password": "wrong"}
     assert api.post("/api/auth/login", json=bad).status_code == 401
     assert api.post("/api/auth/login", json=bad).status_code == 401

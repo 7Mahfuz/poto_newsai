@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -136,6 +136,57 @@ def summary(db: Session) -> dict:
         sections.append({"key": sec["key"], "title": sec["title"], "note": sec.get("note"), "people": len(mine), "orgs": len(orgs),
                          "drafts": sum(drafts[i] for i in ids), "draft_org_ids": ids})
     return {"people": len(people), "orgs": len(shown), "links": links.count("ok"), "to_check": links.count("check"), "sections": sections}
+
+
+def _p24_twins(db: Session) -> dict[str, list[str]]:
+    """"medtech-org-5" -> ids on the Potomac24 list. Those rows are read by that list (see organizations), so their
+    news carries its ids."""
+    from app.services import potomac24_list as p24
+    from app.services.social_posts import _li_slug
+
+    slugs: dict[str, list[str]] = {}
+    sites: dict[tuple[str, str], list[str]] = {}
+    for o in p24.load(db).get("organizations") or []:
+        links = o.get("links") or {}
+        if (o.get("group") or "core") != "core" or not o.get("id"):
+            continue
+        if s := _li_slug(links.get("linkedin") or ""):
+            slugs.setdefault(s, []).append(o["id"])
+        if links.get("website"):
+            sites.setdefault(_place(links["website"]), []).append(o["id"])
+    out: dict[str, list[str]] = {}
+    for x in db.scalars(select(MedtechLink).where(MedtechLink.status == "ok", MedtechLink.platform == "linkedin")):
+        out.setdefault(f"medtech-person-{x.person_id}" if x.person_id else f"medtech-org-{x.org_id}", []).extend(slugs.get(_li_slug(x.url) or "", []))
+    for o in db.scalars(select(MedtechOrg).where(MedtechOrg.site_is_other.is_(False), MedtechOrg.website.is_not(None))):
+        out.setdefault(f"medtech-org-{o.id}", []).extend(sites.get(_place(o.website), []))
+    return {k: list(dict.fromkeys(v)) for k, v in out.items() if v}
+
+
+def news_by_owner(db: Session, me) -> dict[str, list[dict]]:
+    """Every story written so far from each person's and organization's own pages, newest first ("medtech-org-5" -> ...).
+    "checked": a draft somebody opened, as on the review page (services/article_views.py)."""
+    from app.models import GeneratedArticle, as_utc
+    from app.services import article_views
+
+    twins = _p24_twins(db)
+    owners: dict[str, list[str]] = {}
+    for mine, ids in twins.items():
+        for i in ids:
+            owners.setdefault(i, []).append(mine)
+    rows = db.execute(
+        select(DeskItem.org_id, GeneratedArticle.id, GeneratedArticle.headline, GeneratedArticle.status, GeneratedArticle.stream,
+               GeneratedArticle.created_at, article_views.is_checked(me))
+        .join(GeneratedArticle, GeneratedArticle.id == DeskItem.article_id)
+        .where(or_(DeskItem.org_id.like("medtech-%"), DeskItem.org_id.in_(list(owners))))
+        .order_by(GeneratedArticle.created_at.desc(), GeneratedArticle.id.desc())
+    ).all()
+    out: dict[str, dict[int, dict]] = {}  # by story: one written from a page and a post counts once
+    for org_id, aid, headline, status, stream, created, seen in rows:
+        story = {"id": aid, "headline": headline, "status": status, "checked": status == "draft" and bool(seen), "stream": stream,
+                 "created_at": as_utc(created).isoformat()}
+        for owner in owners.get(org_id, [org_id]):
+            out.setdefault(owner, {}).setdefault(aid, story)
+    return {k: list(v.values()) for k, v in out.items()}
 
 
 # ---- websites ----------------------------------------------------------------------------------------------

@@ -10,13 +10,13 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import require_admin
+from app.auth import require_user
 from app.config import get_settings
 from app.db import get_db
 from app.models import IngestToken, InboxRecording, Workspace
 from app.services import inbox as svc
 
-router = APIRouter(prefix="/api/inbox", tags=["inbox"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/inbox", tags=["inbox"], dependencies=[Depends(require_user)])
 public = APIRouter(prefix="/api/ingest", tags=["ingest"])
 
 MAX_INLINE_BYTES = 25 * 1024 * 1024

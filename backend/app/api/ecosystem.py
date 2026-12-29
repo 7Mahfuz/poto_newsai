@@ -5,12 +5,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.auth import require_admin
+from app.auth import require_user
 from app.db import get_db
 from app.services import ecosystem as svc
 from app.services.llm.router import LLMError
 
-router = APIRouter(prefix="/api/ecosystem", tags=["ecosystem"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/ecosystem", tags=["ecosystem"], dependencies=[Depends(require_user)])
 
 
 class BuildIn(BaseModel):

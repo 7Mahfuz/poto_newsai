@@ -6,14 +6,14 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.auth import require_admin
+from app.auth import require_user
 from app.config import get_settings
 from app.db import get_db
 from app.models import DeskItem, GeneratedArticle, PipelineRun, as_utc
 from app.services import daily_desk, medtech_news, review_state
 from app.services.llm.router import get_router
 
-router = APIRouter(prefix="/api/dashboard", tags=["dashboard"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/dashboard", tags=["dashboard"], dependencies=[Depends(require_user)])
 
 LATEST = 6
 

@@ -1,14 +1,13 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import articles, dashboard, desk, ecosystem, inbox, letschat, live, magazine, medtech, opportunities, pipeline, radar, recordings, settings, sources, stories, transcripts, workspaces
-from app.auth import check_credentials, client_key, create_token, insecure_settings, login_throttle
+from app.api import accounts, articles, dashboard, desk, ecosystem, inbox, letschat, live, magazine, medtech, opportunities, pipeline, radar, recordings, settings, sources, stories, transcripts, workspaces
+from app.auth import insecure_settings
 from app.config import get_settings
 from app.db import init_db
-from app.schemas import LoginIn, TokenOut
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -77,25 +76,7 @@ def health():
     return {"ok": True}
 
 
-@app.post("/api/auth/login", response_model=TokenOut)
-def login(body: LoginIn, request: Request):
-    key = client_key(request)
-    wait = login_throttle.retry_after(key)
-    if wait:
-        minutes = max(1, round(wait / 60))
-        raise HTTPException(
-            429,
-            f"Too many failed sign-in attempts. Try again in about {minutes} minute{'s' if minutes != 1 else ''}.",
-            headers={"Retry-After": str(wait)},
-        )
-    if not check_credentials(body.email, body.password):
-        login_throttle.failed(key)
-        raise HTTPException(401, "Wrong email or password")
-    login_throttle.succeeded(key)
-    return TokenOut(token=create_token(body.email), email=body.email)
-
-
-for module in (sources, articles, stories, pipeline, dashboard, settings, transcripts, recordings, opportunities, magazine, workspaces, inbox, radar, ecosystem, medtech, live, desk, letschat):
+for module in (accounts, sources, articles, stories, pipeline, dashboard, settings, transcripts, recordings, opportunities, magazine, workspaces, inbox, radar, ecosystem, medtech, live, desk, letschat):
     app.include_router(module.router)
 app.include_router(transcripts.public)
 app.include_router(inbox.public)

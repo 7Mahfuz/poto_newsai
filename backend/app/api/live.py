@@ -6,12 +6,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api import workspaces as ws_api
-from app.auth import require_admin
+from app.auth import require_user
 from app.db import get_db
 from app.services import live as svc
 from app.services.llm.router import LLMError
 
-router = APIRouter(prefix="/api/live", tags=["live"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/live", tags=["live"], dependencies=[Depends(require_user)])
 
 
 class StartIn(BaseModel):

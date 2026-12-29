@@ -1,5 +1,6 @@
 /** Maryland MedTech: the Who's Who people, their organizations and social pages. Types and API calls. */
 import { json, request } from './api'
+import type { ArticleStatus, NewsStream } from './types'
 
 export type LinkPlatform =
   | 'linkedin' | 'x' | 'facebook' | 'instagram' | 'youtube' | 'tiktok' | 'threads' | 'bluesky' | 'vimeo' | 'medium' | 'flickr' | 'github'
@@ -98,6 +99,17 @@ export interface MedtechOverview {
   status: MedtechStatus
 }
 
+/** A story written from a leader's or organization's own pages. */
+export interface MedtechStory {
+  id: number
+  headline: string
+  status: ArticleStatus
+  /** A draft somebody opened. */
+  checked: boolean
+  stream: NewsStream
+  created_at: string
+}
+
 export interface PersonInput {
   name: string
   role: string
@@ -134,6 +146,8 @@ export const FOUND_ON: Record<MedtechLink['found_on'], string> = {
 export const medtechApi = {
   overview: () => request<MedtechOverview>('/api/medtech'),
   status: () => request<MedtechStatus>('/api/medtech/status'),
+  /** "medtech-person-3" or "medtech-org-5" -> its stories, newest first. Missing: none. */
+  news: () => request<Record<string, MedtechStory[]>>('/api/medtech/news'),
   collect: () => request<MedtechStatus>('/api/medtech/collect', { method: 'POST' }),
   person: (id: number) => request<MedtechPersonDetail>(`/api/medtech/people/${id}`),
   addPerson: (body: PersonInput) => request<MedtechPersonDetail>('/api/medtech/people', { method: 'POST', body: json(body) }),

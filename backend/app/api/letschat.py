@@ -8,11 +8,11 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.auth import require_admin
+from app.auth import require_user
 from app.services import image_edit
 from app.services.llm import letschat
 
-router = APIRouter(prefix="/api/letschat", tags=["letschat"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/letschat", tags=["letschat"], dependencies=[Depends(require_user)])
 
 
 class ChatMessage(BaseModel):

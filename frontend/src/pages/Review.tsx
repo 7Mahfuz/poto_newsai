@@ -42,6 +42,7 @@ import { ActionLinkButton, KeyDateChip, StoryTypeBadge } from '../components/Sto
 import { ACTION_BOX_TITLE, ACTION_LINK_KINDS, STORY_TYPES, storyTypeMeta } from '../lib/storyTypes'
 import { platformOf, PLATFORM_LABEL } from '../lib/social'
 import { Tip } from '../components/Tooltip'
+import { OpenedByButton } from '../components/OpenedBy'
 import { GooglePanel } from '../components/GooglePanel'
 import { NewsCardStudio } from '../components/cardstudio/NewsCardStudio'
 import { ResearchCard } from '../components/ResearchCard'
@@ -176,7 +177,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
 
   const refresh = (data: ArticleDetail) => {
     qc.setQueryData(['article', data.id], data)
-    for (const key of ['articles', 'article-counts', 'dashboard', 'stories']) qc.invalidateQueries({ queryKey: [key] })
+    for (const key of ['articles', 'article-counts', 'dashboard', 'stories', 'story-views']) qc.invalidateQueries({ queryKey: [key] })
   }
   // Small field changes (topic, image, rating, notes): stay in edit mode if the editor is in it.
   const save = useMutation({
@@ -344,6 +345,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
         <Tip tip={{ title: 'Written', description: `${new Date(article.created_at).toLocaleString()}${article.model_used ? `, by ${article.model_used} (prompt v${article.prompt_version})` : ''}.` }}>
           <span className="whitespace-nowrap">Written {ago(article.created_at)}</span>
         </Tip>
+        <OpenedByButton id={article.id} draft={article.status === 'draft'} />
         <Button
           size="sm"
           variant={googleOpen ? 'primary' : 'outline'}

@@ -157,6 +157,25 @@ export interface ArticleCard {
   word_count: number
   /** When we drafted this article. */
   created_at: string
+  /** Who opened it, latest first. */
+  opened_by: StoryOpener[]
+  /** A draft somebody opened: it is on the Checked tab. */
+  checked: boolean
+}
+
+export interface StoryOpener {
+  name: string
+  you: boolean
+  first_at: string
+  last_at: string
+  checked: boolean
+}
+
+export interface StoryViews {
+  opened: StoryOpener[]
+  /** Who has not opened it yet; null for people who don't manage users. */
+  not_opened: { name: string; you: boolean }[] | null
+  checked: boolean
 }
 
 export interface SocialPostLink {
@@ -499,7 +518,10 @@ export interface ArticleList {
   total: number
   page: number
   size: number
+  /** By status; `draft` includes the checked ones. */
   counts: Partial<Record<ArticleStatus, number>>
+  /** Drafts somebody opened. */
+  checked_count: number
   category_counts: Record<string, number>
   type_counts: Partial<Record<StoryType, number>>
   /** General news drafts by state (respects the other filters, not the state filter itself). */
@@ -1291,6 +1313,11 @@ export interface ClaudeStatus {
   effort: string
   efforts: { id: string; name: string; note: string }[]
 }
+
+export type Role = 'master' | 'admin' | 'user'
+export type Me = { id: number; email: string; name: string; role: Role; built_in: boolean }
+export type User = Me & { active: boolean; created_at: string | null; last_login_at: string | null; email_error?: string | null }
+export type UserInput = { name: string; email: string; role: Role; password?: string }
 
 export type ClaudeFeature = 'research' | 'read_pictures' | 'picture_prompt' | 'picture_check'
 

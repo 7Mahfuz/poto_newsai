@@ -1,10 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { lazy, useEffect, useState } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { ServerWakeGate } from './components/ServerWakeGate'
 import { auth } from './lib/api'
 import { Login } from './pages/Login'
+import { SetPassword } from './pages/SetPassword'
 
 // Each page is its own chunk, so the first load only downloads the page being opened.
 const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })))
@@ -12,6 +13,7 @@ const DailyDesk = lazy(() => import('./pages/DailyDesk').then((m) => ({ default:
 const Queue = lazy(() => import('./pages/Queue').then((m) => ({ default: m.Queue })))
 const Review = lazy(() => import('./pages/Review').then((m) => ({ default: m.Review })))
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })))
+const Users = lazy(() => import('./pages/Users').then((m) => ({ default: m.Users })))
 const Sources = lazy(() => import('./pages/Sources').then((m) => ({ default: m.Sources })))
 const Stories = lazy(() => import('./pages/Stories').then((m) => ({ default: m.Stories })))
 const Transcript = lazy(() => import('./pages/Transcript').then((m) => ({ default: m.Transcript })))
@@ -28,13 +30,18 @@ const LetsChat = lazy(() => import('./pages/LetsChat').then((m) => ({ default: m
 
 export default function App() {
   const qc = useQueryClient()
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
   const [signedIn, setSignedIn] = useState(Boolean(auth.token))
 
   useEffect(() => {
-    const onLogout = () => setSignedIn(false)
+    const onLogout = () => {
+      qc.clear() // the next person to sign in here must not see what this one loaded
+      setSignedIn(false)
+    }
     window.addEventListener('newsai:logout', onLogout)
     return () => window.removeEventListener('newsai:logout', onLogout)
-  }, [])
+  }, [qc])
 
   const logout = () => {
     auth.set(null)
@@ -44,7 +51,18 @@ export default function App() {
 
   return (
     <ServerWakeGate>
-      {!signedIn ? (
+      {pathname === '/set-password' ? (
+        <SetPassword
+          onDone={(token) => {
+            qc.clear() // someone else may have been signed in here
+            if (token) {
+              auth.set(token)
+              setSignedIn(true)
+            }
+            navigate('/', { replace: true })
+          }}
+        />
+      ) : !signedIn ? (
         <Login onLogin={() => setSignedIn(true)} />
       ) : (
         <Routes>
@@ -73,6 +91,7 @@ export default function App() {
             <Route path="pitch-competitions" element={<Opportunities key="pitch" kind="pitch" />} />
             <Route path="events" element={<Opportunities key="event" kind="event" />} />
             <Route path="magazine" element={<Magazine />} />
+            <Route path="users" element={<Users />} />
             <Route path="settings" element={<Settings />} />
             {/* AI key test chat: reachable by URL only, not in the menu. */}
             <Route path="letschat" element={<LetsChat />} />

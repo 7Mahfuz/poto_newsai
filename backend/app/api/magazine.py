@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.transcripts import _public_base
-from app.auth import require_admin
+from app.auth import require_user
 from app.db import get_db
 from app.models import Upload
 from app.services import daily_desk, image_edit
@@ -19,7 +19,7 @@ from app.services import magazine as svc
 from app.services import magazine_covers as covers
 from app.services.llm.router import LLMError
 
-router = APIRouter(prefix="/api/magazine", tags=["magazine"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/magazine", tags=["magazine"], dependencies=[Depends(require_user)])
 
 MEDIA = {
     "html": "text/html; charset=utf-8",

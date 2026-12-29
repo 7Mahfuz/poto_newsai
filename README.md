@@ -36,7 +36,7 @@ npm install
 npm run dev                                         # http://localhost:5173 (proxies /api to Render; use `npm run dev:local` for :8000)
 ```
 
-Sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env`, add sources on **Sources** (use **Test source** first), then click **Run pipeline now**.
+Sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env` (the master admin; add other people on **Users**), add sources on **Sources** (use **Test source** first), then click **Run pipeline now**.
 
 Useful commands (from `backend/`):
 

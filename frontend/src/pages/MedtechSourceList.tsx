@@ -3,6 +3,7 @@ import { clsx } from 'clsx'
 import { ArrowUpRight, Building2, Pencil, Plus, Search } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { NewsCount } from '../components/NewsCount'
 import { Tip } from '../components/Tooltip'
 import { Button, Input, SafeImg, Skeleton } from '../components/ui'
 import { host } from '../lib/format'
@@ -105,7 +106,10 @@ export function MedtechSourceList({ onClose }: { onClose: () => void }) {
                       )}
                     </div>
                   </div>
-                  <div className={clsx('order-last w-full sm:order-none sm:w-auto sm:pl-0', tab === 'person' ? 'pl-20' : 'pl-14')}><LinkIcons links={r.links} /></div>
+                  <div className={clsx('order-last flex w-full flex-wrap items-center gap-x-4 gap-y-2 sm:order-none sm:w-auto sm:pl-0', tab === 'person' ? 'pl-20' : 'pl-14')}>
+                    <NewsCount key={`${tab}-${r.id}`} kind={tab} id={r.id} name={r.name} />
+                    <LinkIcons links={r.links} />
+                  </div>
                   <IconButton label={`Edit ${r.name}`} onClick={() => setForm({ kind: tab, id: r.id })}><Pencil className="size-3.5" /></IconButton>
                 </li>
               ))}

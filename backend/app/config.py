@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     jwt_secret: str = "dev-secret-change-me"
     jwt_expire_hours: int = 24 * 7
     cors_origins: str = "http://localhost:5173"
+    # Emails through Resend: invites and "Forgot password" links. The sender's domain must be verified in Resend.
+    resend_api_key: str = ""
+    email_from: str = ""  # e.g. NewsAI <newsai@potomac24.com>
+    app_url: str = ""  # the web app's address for links in emails; empty: the first of CORS_ORIGINS
     # Shared secret for an external cron (e.g. cron-job.org) calling /api/pipeline/trigger
     pipeline_trigger_token: str = ""
 

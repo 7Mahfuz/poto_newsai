@@ -62,7 +62,7 @@ def db(sqlite_session_factory):
 @pytest.fixture
 def api(sqlite_session_factory):
     """TestClient with auth bypassed and get_db pointed at SQLite. Lifespan (init_db) is not run."""
-    from app.auth import require_admin
+    from app.auth import MASTER, CurrentUser, current_user, require_user
     from app.db import get_db
     from app.main import app
 
@@ -71,7 +71,8 @@ def api(sqlite_session_factory):
             yield session
 
     app.dependency_overrides[get_db] = _db
-    app.dependency_overrides[require_admin] = lambda: "admin@test"
+    app.dependency_overrides[require_user] = lambda: "admin@test"
+    app.dependency_overrides[current_user] = lambda: CurrentUser("admin@test", MASTER, name="Admin")
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -82,6 +83,14 @@ def _no_claude_key(monkeypatch):
     from app.config import get_settings
 
     monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
+
+
+@pytest.fixture(autouse=True)
+def _no_emails(monkeypatch):
+    """Tests never send an email (a Resend key may be in the local .env)."""
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "resend_api_key", "")
 
 
 @pytest.fixture(autouse=True)

@@ -615,3 +615,31 @@ class MedtechLink(Base):
     # ok | check (found by name: an editor confirms it is the right one) | removed (kept so it isn't added again)
     status: Mapped[str] = mapped_column(String(10), default="ok", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class User(Base):
+    """Someone who can sign in. The master admin of the server settings (ADMIN_EMAIL) is not stored here."""
+
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True)  # always lower case
+    name: Mapped[str] = mapped_column(String(120))
+    role: Mapped[str] = mapped_column(String(10), default="user")  # master | admin | user
+    password_hash: Mapped[str] = mapped_column(String(200))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    token_version: Mapped[int] = mapped_column(Integer, default=0)  # goes up to sign every device out
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ArticleView(Base):
+    """Someone opened a story on its review page (services/article_views.py)."""
+
+    __tablename__ = "article_views"
+    article_id: Mapped[int] = mapped_column(ForeignKey("generated_articles.id", ondelete="CASCADE"), primary_key=True)
+    # users.id; 0 is the account in the server settings. Not a foreign key: a deleted account's visits stay.
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    name: Mapped[str] = mapped_column(String(120))  # for accounts deleted since
+    first_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    checked: Mapped[bool] = mapped_column(Boolean, default=True)  # False: moved back to In review since

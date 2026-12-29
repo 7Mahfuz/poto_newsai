@@ -9,14 +9,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import require_admin
+from app.auth import require_user
 from app.db import get_db
 from app.models import Recording
 from app.services import recordings as svc
 from app.services.llm import speech
 from app.services.llm.router import LLMError
 
-router = APIRouter(prefix="/api/recordings", tags=["recordings"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/recordings", tags=["recordings"], dependencies=[Depends(require_user)])
 
 MAX_BODY_CHARS = svc.MAX_TEXT_CHARS * 2  # saved transcripts may be longer than what the AI edits at once
 

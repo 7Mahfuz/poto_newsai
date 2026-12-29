@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.auth import require_admin
+from app.auth import require_user
 from app.config import get_settings
 from app.db import get_db
 from app.models import Upload
@@ -18,7 +18,7 @@ from app.services.llm.router import LLMError
 from app.services.transcript import MAX_TRANSCRIPT_CHARS, EventDetails, TranscriptError, docx_text, draft_from_transcript
 from app.services.writer import TONE_NOTES, style_note_for
 
-router = APIRouter(prefix="/api", tags=["transcripts"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api", tags=["transcripts"], dependencies=[Depends(require_user)])
 # Uploaded photos must load inside published posts and <img> tags, which send no admin token.
 public = APIRouter(prefix="/api", tags=["uploads"])
 

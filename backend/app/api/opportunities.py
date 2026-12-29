@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.stories import _job_out
-from app.auth import require_admin
+from app.auth import require_user
 from app.db import get_db
 from app.models import Opportunity
 from app.schemas import DraftJobOut
@@ -21,7 +21,7 @@ from app.services import opportunity_story
 from app.services.fetch.http import is_public_http_url
 from app.services.llm.router import LLMError
 
-router = APIRouter(prefix="/api/opportunities", tags=["opportunities"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/opportunities", tags=["opportunities"], dependencies=[Depends(require_user)])
 
 Kind = Literal["funding", "pitch", "event"]
 Status = Literal["review", "approved", "hidden"]

@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { BookOpenText, CalendarDays, Globe2, HandCoins, HeartPulse, Layers, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Menu, MessagesSquare, Mic, Network, Newspaper, Radar, Radio, Rss, ScrollText, Search, Settings, Trophy, X } from 'lucide-react'
+import { BookOpenText, CalendarDays, Globe2, HandCoins, HeartPulse, Layers, LayoutDashboard, ListChecks, LoaderCircle, Menu, MessagesSquare, Mic, Network, Newspaper, Radar, Radio, Rss, ScrollText, Search, Settings, Trophy, Users, X } from 'lucide-react'
 import { Fragment, Suspense, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
 import { isWriting, useDraftJobs } from '../lib/draftJobs'
 import type { NewsStream } from '../lib/types'
 import { useRecorder } from '../lib/recorder'
+import { canManageUsers, useMe } from '../lib/users'
+import { AccountMenu } from './AccountMenu'
 import { BrandLogo } from './BrandLogo'
 import { CommandPalette } from './CommandPalette'
 import { DraftJobsWatcher, WritingPill } from './DraftJobs'
@@ -34,6 +36,7 @@ const NAV: NavItem[] = [
   { to: '/pitch-competitions', label: 'Pitch competitions', icon: Trophy, section: 'community', desc: 'Pitch competitions, demo days and startup contests in the region, with prizes and how to enter.' },
   { to: '/events', label: 'Events', icon: CalendarDays, section: 'community', desc: 'Upcoming networking events, meetups, workshops and conferences in the region, from Potomac24 organizations, Meetup and Eventbrite.' },
   { to: '/magazine', label: 'Magazine setup', icon: BookOpenText, section: 'publish', desc: 'Pick published Potomac24 stories by date, section and topic, then export them as a magazine (HTML, PDF or Word).' },
+  { to: '/users', label: 'Users', icon: Users, section: 'setup', managers: true, desc: 'Add people, choose their role, reset passwords and switch accounts off.' },
   { to: '/settings', label: 'Settings', icon: Settings, section: 'setup', desc: 'Edit versioned AI prompts and check API connections.' },
 ]
 
@@ -48,6 +51,8 @@ type NavItem = {
   live?: boolean
   /** Menu group; items without one belong to the newsroom group at the top. */
   section?: 'intel' | 'community' | 'publish' | 'setup'
+  /** Only for those who may manage users. */
+  managers?: boolean
 }
 
 const SECTION_TITLE: Record<NonNullable<NavItem['section']>, string | null> = { intel: 'Intelligence', community: 'Community', publish: 'Publish', setup: null }
@@ -67,6 +72,8 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
       ? { drafts: (item.badge === 'general' ? generalCounts : medtechCounts).data?.counts.draft ?? 0, writing: writingFor(item.badge) }
       : { drafts: counts.data?.counts.draft ?? 0, writing: writingFor('p24') }
   const recorder = useRecorder()
+  const role = useMe().data?.role
+  const items = NAV.filter((i) => !i.managers || canManageUsers(role))
   const micLive = recorder.status === 'recording' || recorder.status === 'paused'
   const micBusy = recorder.parts.some((p) => p.status === 'waiting' || p.status === 'transcribing')
 
@@ -84,9 +91,9 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
 
   const nav = (
     <nav className="flex flex-1 flex-col gap-1">
-      {NAV.map((item, i) => (
+      {items.map((item, i) => (
         <Fragment key={item.to}>
-        {item.section && item.section !== NAV[i - 1]?.section && (
+        {item.section && item.section !== items[i - 1]?.section && (
           SECTION_TITLE[item.section] ? (
             <div className="mt-5 mb-1 px-3 font-mono text-[0.625rem] uppercase tracking-[0.18em] text-faint">{SECTION_TITLE[item.section]}</div>
           ) : (
@@ -146,11 +153,7 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line-soft bg-canvas/80 px-3 py-5 backdrop-blur lg:flex">
         <Brand />
         <div className="-mx-3 mt-8 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 pb-2">{nav}</div>
-        <Tip tip={{ title: 'Sign out', description: 'Close your session and return to the login screen.', side: 'right' }}>
-          <button onClick={onLogout} className="mt-2 flex w-full shrink-0 items-center gap-3 rounded-lg border-t border-line-soft px-3 py-2.5 text-sm text-faint hover:bg-panel-2/50 hover:text-ink">
-            <LogOut className="size-[18px]" /> Sign out
-          </button>
-        </Tip>
+        <AccountMenu onLogout={onLogout} />
       </aside>
 
       {mobileNav && (
@@ -164,9 +167,7 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
               </Tip>
             </div>
             <div className="-mx-3 mt-8 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 pb-2">{nav}</div>
-            <Tip tip={{ title: 'Sign out', description: 'Close your session and return to the login screen.' }}>
-              <button onClick={onLogout} className="mt-2 flex w-full shrink-0 items-center gap-3 rounded-lg border-t border-line-soft px-3 py-2.5 text-sm text-faint"><LogOut className="size-[18px]" /> Sign out</button>
-            </Tip>
+            <AccountMenu onLogout={onLogout} />
           </aside>
         </div>
       )}

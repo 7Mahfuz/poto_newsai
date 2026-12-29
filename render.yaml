@@ -20,6 +20,12 @@ services:
         value: production
       - key: CORS_ORIGINS
         sync: false # e.g. https://newsai-desk.vercel.app
+      - key: RESEND_API_KEY # optional: invites and "Forgot password" emails (resend.com)
+        sync: false
+      - key: EMAIL_FROM # e.g. NewsAI <newsai@your-domain.com>; the domain must be verified in Resend
+        sync: false
+      - key: APP_URL # the web app's address for links in emails (default: first of CORS_ORIGINS)
+        sync: false
       - key: GEMINI_WEB_URL # own Gemini web API, tried first (optional), e.g. https://host/v1
         sync: false
       - key: GEMINI_WEB_KEY

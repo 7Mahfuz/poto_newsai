@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import require_admin
+from app.auth import require_user
 from app.config import get_settings
 from app.db import SessionLocal, get_db
 from app.models import PipelineRun
@@ -50,7 +50,7 @@ def _start_local(trigger: str, force: bool) -> dict:
     return {"mode": "local", "run_id": run.id, "message": f"Run #{run.id} started"}
 
 
-@router.post("/run", dependencies=[Depends(require_admin)])
+@router.post("/run", dependencies=[Depends(require_user)])
 def run_now(force: bool = True):
     s = get_settings()
     if s.github_token and s.github_repo:
@@ -68,12 +68,12 @@ def external_trigger(x_trigger_token: str = Header("")):
     return _start_local("api", False)
 
 
-@router.get("/runs", response_model=list[RunOut], dependencies=[Depends(require_admin)])
+@router.get("/runs", response_model=list[RunOut], dependencies=[Depends(require_user)])
 def list_runs(limit: int = 30, db: Session = Depends(get_db)):
     return db.scalars(select(PipelineRun).order_by(PipelineRun.id.desc()).limit(min(limit, 200))).all()
 
 
-@router.get("/runs/{run_id}", response_model=RunOut, dependencies=[Depends(require_admin)])
+@router.get("/runs/{run_id}", response_model=RunOut, dependencies=[Depends(require_user)])
 def get_run(run_id: int, db: Session = Depends(get_db)):
     run = db.get(PipelineRun, run_id)
     if not run:

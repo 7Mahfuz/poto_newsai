@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.transcripts import MAX_IMAGE_BYTES, _image_type, _public_base
-from app.auth import require_admin
+from app.auth import require_user
 from app.db import get_db
 from app.models import DraftJob, GeneratedArticle, Recording, Upload, Workspace, WorkspaceItem, WorkspaceMessage, utcnow
 from app.services import documents
@@ -24,7 +24,7 @@ from app.services.llm.router import LLMError
 from app.services.writer import TONE_NOTES
 
 DEFAULT_TITLE_PREFIX = "New workspace, "
-router = APIRouter(prefix="/api/workspaces", tags=["workspaces"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/workspaces", tags=["workspaces"], dependencies=[Depends(require_user)])
 
 MAX_TEXT = documents.MAX_TEXT_CHARS
 

@@ -9,13 +9,13 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.stories import _job_out
-from app.auth import require_admin
+from app.auth import require_user
 from app.db import get_db
 from app.models import GeneratedArticle, Signal
 from app.schemas import DraftJobOut
 from app.services import draft_jobs, radar
 
-router = APIRouter(prefix="/api/radar", tags=["radar"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/radar", tags=["radar"], dependencies=[Depends(require_user)])
 
 Status = Literal["new", "drafted", "dismissed"]
 

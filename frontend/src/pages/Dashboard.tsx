@@ -115,7 +115,7 @@ function checkText(d: DashboardData): string {
 
 function NewsSection({ title, stream, news, intro, children }: { title: string; stream: NewsStream; news: DashboardNews; intro?: ReactNode; children: ReactNode }) {
   const page = STREAM[stream]
-  const all = `${page.path}?status=draft&days=all`
+  const all = `${page.path}?status=draft&checked=all&days=all`
   return (
     <section aria-label={title}>
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -205,7 +205,7 @@ function useOpenDrafts(stream: NewsStream) {
   const navigate = useNavigate()
   return (ids: string[]) => {
     orgs.set(ids)
-    navigate(`${STREAM[stream].path}?status=draft&days=all`)
+    navigate(`${STREAM[stream].path}?status=draft&checked=all&days=all`)
   }
 }
 

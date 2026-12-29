@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Command } from 'cmdk'
-import { BookOpenText, CalendarDays, FileText, HandCoins, HeartPulse, Layers, LayoutDashboard, Mic, Network, Newspaper, Play, Radar, Radio, Rss, ScrollText, Settings, Trophy } from 'lucide-react'
+import { BookOpenText, CalendarDays, FileText, HandCoins, HeartPulse, Layers, LayoutDashboard, Mic, Network, Newspaper, Play, Radar, Radio, Rss, ScrollText, Settings, Trophy, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api } from '../lib/api'
 import { CATEGORIES } from '../lib/categories'
+import { canManageUsers, useMe } from '../lib/users'
 
 const PAGES = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
@@ -24,12 +25,14 @@ const PAGES = [
   { to: '/pitch-competitions', label: 'Pitch competitions', icon: Trophy },
   { to: '/events', label: 'Events', icon: CalendarDays },
   { to: '/magazine', label: 'Magazine setup', icon: BookOpenText },
+  { to: '/users', label: 'Users', icon: Users, managers: true },
   { to: '/settings', label: 'Settings & prompts', icon: Settings },
 ]
 
 export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => void }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
+  const role = useMe().data?.role
   const [search, setSearch] = useState('')
   const articles = useQuery({
     queryKey: ['palette-articles', search],
@@ -82,7 +85,7 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (v: 
           </Command.Group>
         )}
         <Command.Group heading="Go to" className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[0.6875rem] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-widest [&_[cmdk-group-heading]]:text-faint">
-          {PAGES.map((p) => (
+          {PAGES.filter((p) => !p.managers || canManageUsers(role)).map((p) => (
             <Item key={p.to} value={p.label} onSelect={() => go(p.to)}>
               <p.icon className="size-4 text-faint" />
               {p.label}

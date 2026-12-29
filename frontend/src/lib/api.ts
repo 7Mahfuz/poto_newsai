@@ -67,6 +67,10 @@ import type {
   UploadedImage,
   SourceTest,
   Tone,
+  Me,
+  User,
+  UserInput,
+  StoryViews,
 } from './types'
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
@@ -154,6 +158,21 @@ export const api = {
 
   login: (email: string, password: string) =>
     request<{ token: string; email: string }>('/api/auth/login', { method: 'POST', body: json({ email, password }) }),
+  /** What the sign-in page can offer: `email` when the server can send password links. */
+  authOptions: () => request<{ email: boolean }>('/api/auth/options'),
+  forgotPassword: (email: string) => request<{ ok: boolean }>('/api/auth/forgot', { method: 'POST', body: json({ email }) }),
+  setPassword: (token: string, new_password: string) =>
+    request<{ token: string; email: string }>('/api/auth/set-password', { method: 'POST', body: json({ token, new_password }) }),
+  emailLink: (id: number) => request<void>(`/api/users/${id}/email-link`, { method: 'POST' }),
+  me: () => request<Me>('/api/auth/me'),
+  /** Change your own password: every device is signed out, and this one gets a new token. */
+  changePassword: (current_password: string, new_password: string) =>
+    request<{ token: string; email: string }>('/api/auth/password', { method: 'POST', body: json({ current_password, new_password }) }),
+  users: () => request<User[]>('/api/users'),
+  addUser: (body: UserInput) => request<User>('/api/users', { method: 'POST', body: json(body) }),
+  updateUser: (id: number, body: Partial<UserInput> & { active?: boolean }) =>
+    request<User>(`/api/users/${id}`, { method: 'PATCH', body: json(body) }),
+  deleteUser: (id: number) => request<void>(`/api/users/${id}`, { method: 'DELETE' }),
 
   dashboard: () => request<Dashboard>('/api/dashboard'),
 
@@ -236,9 +255,13 @@ export const api = {
     request<Recording>(`/api/recordings/${id}`, { method: 'PATCH', body: json(body) }),
   deleteRecording: (id: number) => request<void>(`/api/recordings/${id}`, { method: 'DELETE' }),
 
-  articles: (params: { status?: string; q?: string; category?: string; story_type?: string; date_from?: string; date_to?: string; hide?: string[]; org?: string[]; page?: number; size?: number; stream?: NewsStream; region?: string; needs?: string; sort?: 'source' | 'written' }) =>
+  articles: (params: { status?: string; checked?: 'yes' | 'no'; q?: string; category?: string; story_type?: string; date_from?: string; date_to?: string; hide?: string[]; org?: string[]; page?: number; size?: number; stream?: NewsStream; region?: string; needs?: string; sort?: 'source' | 'written' }) =>
     request<ArticleList>(`/api/articles${qs(params)}`),
   article: (id: number) => request<ArticleDetail>(`/api/articles/${id}`),
+  /** Record that this person opened the story; gives who opened it. */
+  openedStory: (id: number) => request<StoryViews>(`/api/articles/${id}/views`, { method: 'POST' }),
+  storyViews: (id: number) => request<StoryViews>(`/api/articles/${id}/views`),
+  uncheckStory: (id: number) => request<StoryViews>(`/api/articles/${id}/uncheck`, { method: 'POST' }),
   findLinks: (id: number) => request<ArticleDetail>(`/api/articles/${id}/links`, { method: 'POST' }),
   /** Add or refresh the "How to get involved" box (apply / register / donate / volunteer / take-part links) at the end of the story. */
   putActionBox: (id: number) => request<ArticleDetail>(`/api/articles/${id}/action-box`, { method: 'POST' }),

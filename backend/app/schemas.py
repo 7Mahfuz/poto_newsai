@@ -1,7 +1,9 @@
+import re
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 
 class ORM(BaseModel):
@@ -16,6 +18,89 @@ class LoginIn(BaseModel):
 class TokenOut(BaseModel):
     token: str
     email: str
+
+
+# ---- Accounts ------------------------------------------------------------
+Role = Literal["master", "admin", "user"]
+
+
+def _clean_email(v: str) -> str:
+    v = v.strip().lower()
+    if len(v) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s.]+", v):
+        raise PydanticCustomError("email", "Enter a full email address, like name@example.com")
+    return v
+
+
+def _clean_name(v: str) -> str:
+    v = " ".join(v.split())
+    if not 1 <= len(v) <= 120:
+        raise PydanticCustomError("name", "Enter a name (up to 120 characters)")
+    return v
+
+
+def _check_password(v: str) -> str:
+    if not 10 <= len(v) <= 200:
+        raise PydanticCustomError("password", "The password needs at least 10 characters (200 at most)")
+    return v
+
+
+Email = Annotated[str, AfterValidator(_clean_email)]
+PersonName = Annotated[str, AfterValidator(_clean_name)]
+NewPassword = Annotated[str, AfterValidator(_check_password)]
+
+
+class UserIn(BaseModel):
+    email: Email
+    name: PersonName
+    role: Role = "user"
+    password: NewPassword | None = None  # none: they get an email to choose their own
+
+
+class UserPatch(BaseModel):
+    email: Email | None = None
+    name: PersonName | None = None
+    role: Role | None = None
+    active: bool | None = None
+    password: NewPassword | None = None
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: NewPassword
+
+
+class ForgotIn(BaseModel):
+    email: str = Field(max_length=254)
+
+
+class SetPasswordIn(BaseModel):
+    token: str = Field(max_length=2000)
+    new_password: NewPassword
+
+
+class MeOut(BaseModel):
+    id: int
+    email: str
+    name: str
+    role: Role
+    built_in: bool
+
+
+class UserOut(ORM):
+    id: int
+    email: str
+    name: str
+    role: Role
+    active: bool
+    built_in: bool = False  # the account in the server settings: can't be changed in the app
+    created_at: datetime | None = None
+    last_login_at: datetime | None = None
+    email_error: str | None = None  # the account was saved but the invite email was not sent
+
+    @field_validator("created_at", "last_login_at")
+    @classmethod
+    def _utc(cls, v: datetime | None) -> datetime | None:
+        return v.replace(tzinfo=timezone.utc) if v and v.tzinfo is None else v  # SQLite drops the time zone
 
 
 # ---- Sources -------------------------------------------------------------
@@ -245,6 +330,9 @@ class ArticleCard(ORM):
     key_dates: list[dict] = []
     word_count: int = 0  # words in the story's body
     created_at: datetime
+    # Who opened it: [{"name", "you", "first_at", "last_at", "checked"}], latest first (services/article_views.py)
+    opened_by: list[dict] = []
+    checked: bool = False  # a draft somebody opened: the Checked tab
 
 
 class ArticleDetail(ORM):
@@ -280,6 +368,24 @@ class ArticleDetail(ORM):
     updated_at: datetime
     reviewed_at: datetime | None
     sources: list[RawArticleDetail]
+
+    @field_validator("image_candidates")
+    @classmethod
+    def _hide_who_confirmed(cls, v: list | None) -> list | None:
+        """Admins and users don't learn that a master admin exists, also not from what one did."""
+        from app.auth import is_hidden
+
+        return v and [{k: x for k, x in c.items() if k != "rights_confirmed_by"}
+                      if isinstance(c, dict) and is_hidden(c.get("rights_confirmed_by")) else c for c in v]
+
+    @field_validator("fact_check")
+    @classmethod
+    def _hide_who_overrode(cls, v: dict | None) -> dict | None:
+        from app.auth import is_hidden
+
+        if not v or not any(is_hidden(o.get("by")) for o in v.get("overrides") or []):
+            return v
+        return {**v, "overrides": [{**o, "by": "the newsroom"} if is_hidden(o.get("by")) else o for o in v["overrides"]]}
 
 
 class ArticlePatch(BaseModel):

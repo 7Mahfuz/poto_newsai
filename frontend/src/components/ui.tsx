@@ -135,11 +135,11 @@ const STATUS_STYLE: Record<ArticleStatus, string> = {
   rejected: 'text-danger bg-danger/10 border-danger/25',
 }
 
-export function StatusPill({ status }: { status: ArticleStatus }) {
+export function StatusPill({ status, checked }: { status: ArticleStatus; checked?: boolean }) {
   return (
     <span className={clsx('inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[0.6875rem] uppercase tracking-wider', STATUS_STYLE[status])}>
       <span className="size-1.5 rounded-full bg-current" />
-      {status === 'draft' ? 'in review' : status}
+      {status === 'draft' ? (checked ? 'checked' : 'in review') : status}
     </span>
   )
 }
