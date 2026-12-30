@@ -1103,7 +1103,7 @@ class WordPressOut(BaseModel):
 def send_to_wordpress(
     article_id: int, body: WordPressIn, db: Session = Depends(get_db), editor: str = Depends(require_user)
 ):
-    """Save an approved story as a draft on potomac24.com (Posts > AI Posts). Publishing it is done there."""
+    """Save an approved story as a draft on potomac24.com (Posts > News AI Post). Publishing it is done there."""
     a = _get(db, article_id)
     if a.status != "approved":
         raise HTTPException(409, "Approve this story before sending it to WordPress.")

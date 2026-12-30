@@ -235,7 +235,7 @@ function p24_ai_settings_page() {
 	?>
 	<div class="wrap">
 		<h1>NewsAI connection</h1>
-		<p>NewsAI sends approved stories here as drafts. Find them under <a href="<?php echo esc_url( admin_url( P24_AI_PAGE ) ); ?>">Posts &gt; AI Posts</a>. Nothing is published until somebody here presses Publish.</p>
+		<p>NewsAI sends approved stories here as drafts. Find them under <a href="<?php echo esc_url( admin_url( P24_AI_PAGE ) ); ?>">Posts &gt; News AI Post</a>. Nothing is published until somebody here presses Publish.</p>
 		<?php if ( $new_key ) : ?>
 			<div class="notice notice-warning inline">
 				<p><strong>Copy this key now. It is shown only once.</strong></p>

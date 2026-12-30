@@ -1,4 +1,4 @@
-"""Send an approved story to potomac24.com: the Potomac24 AI Posts plugin saves it as a draft under Posts > AI Posts.
+"""Send an approved story to potomac24.com: the Potomac24 AI Posts plugin saves it as a draft under Posts > News AI Post.
 
 The plugin's key can only add drafts, so nothing is published from here, and a story that is already there is never
 overwritten. The plugin is in wordpress/potomac24-ai-posts.

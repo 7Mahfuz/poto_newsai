@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: Potomac24 AI Posts
- * Description: Adds Posts > AI Posts: the stories that came from NewsAI, waiting to be checked and published.
- * Version: 0.2.0
+ * Description: Adds Posts > News AI Post: the stories that came from NewsAI, waiting to be checked and published.
+ * Version: 0.2.1
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: Potomac24
@@ -20,7 +20,7 @@ const P24_AI_PAGE = 'edit.php?p24_ai=1';
 
 require_once __DIR__ . '/receive.php';
 
-/** True on the AI Posts list. */
+/** True on the News AI Post list. */
 function p24_ai_is_list() {
 	global $pagenow;
 	return is_admin() && 'edit.php' === $pagenow && ! empty( $_GET['p24_ai'] )
@@ -29,7 +29,7 @@ function p24_ai_is_list() {
 
 /** The menu, right after All Posts. */
 add_action( 'admin_menu', function () {
-	add_submenu_page( 'edit.php', 'AI Posts', 'AI Posts', 'edit_posts', P24_AI_PAGE, '', 1 );
+	add_submenu_page( 'edit.php', 'News AI Post', 'News AI Post', 'edit_posts', P24_AI_PAGE, '', 1 );
 } );
 
 add_filter( 'submenu_file', function ( $file ) {
@@ -42,8 +42,8 @@ add_action( 'load-edit.php', function () {
 		return;
 	}
 	$labels            = get_post_type_object( 'post' )->labels;
-	$labels->name      = 'AI Posts';
-	$labels->not_found = 'No AI posts yet. Stories sent from NewsAI will appear here as drafts.';
+	$labels->name      = 'News AI Post';
+	$labels->not_found = 'No News AI posts yet. Stories sent from NewsAI will appear here as drafts.';
 } );
 
 /** Only posts that came from NewsAI. */
@@ -56,7 +56,7 @@ add_action( 'pre_get_posts', function ( $query ) {
 	$query->set( 'meta_query', $existing ? array( 'relation' => 'AND', $existing, $ours ) : array( $ours ) );
 } );
 
-/** Keep the list on AI Posts when somebody searches or filters. */
+/** Keep the list on News AI Post when somebody searches or filters. */
 add_action( 'restrict_manage_posts', function () {
 	if ( p24_ai_is_list() ) {
 		echo '<input type="hidden" name="p24_ai" value="1">';

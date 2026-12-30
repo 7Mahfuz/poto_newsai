@@ -1269,7 +1269,7 @@ Code: `services/medtech_news.news_by_owner`, `GET /api/medtech/news`, `tests/tes
 `components/NewsCount.tsx`.
 
 ## 65. Send to WordPress: approved stories become drafts on potomac24.com (2026-12-29) 👀
-- **Posts > AI Posts** on potomac24.com lists the stories that came from NewsAI (plugin **Potomac24 AI Posts**).
+- **Posts > News AI Post** on potomac24.com lists the stories that came from NewsAI (plugin **Potomac24 AI Posts**).
 - **Send to WordPress** on an approved story saves it there as a draft: headline, text (as blocks), pictures with
   captions, categories, tags and the short description. Nothing goes automatically and nothing is published from NewsAI.
 - A story goes once. If its post is still in WordPress, nothing is changed there; move the post to the Trash to send a

@@ -292,7 +292,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
       const open = d.wordpress ? { label: 'Open in WordPress', onClick: () => void window.open(d.wordpress!.edit_url, '_blank', 'noopener') } : undefined
       if (!created) toast.info('Already in WordPress', { description: 'Nothing was changed there. To send a new version, move the WordPress post to the Trash first.', duration: 10000, action: open })
       else if (warnings.length) toast.warning('Sent to WordPress as a draft, but check it', { description: warnings.join(' '), duration: 15000, action: open })
-      else toast.success('Sent to WordPress as a draft', { description: 'It is under Posts > AI Posts. Publish it there.', duration: 10000, action: open })
+      else toast.success('Sent to WordPress as a draft', { description: 'It is under Posts > News AI Post. Publish it there.', duration: 10000, action: open })
     },
     onError: (e: Error) => toast.error("The story wasn't sent", { description: e.message, duration: 10000 }),
   })
@@ -1255,7 +1255,7 @@ function WordPressButton({ article, sending, blockedReason, onSend }: { article:
       disabled={Boolean(why)}
       disabledReason={why}
       icon={<Send className="size-4 max-sm:hidden" />}
-      tip={{ title: 'Send to WordPress', description: 'Saves the story and its pictures as a draft on potomac24.com, under Posts > AI Posts. It is not published.' }}
+      tip={{ title: 'Send to WordPress', description: 'Saves the story and its pictures as a draft on potomac24.com, under Posts > News AI Post. It is not published.' }}
       onClick={onSend}
     >
       <span className="sm:hidden">WordPress</span><span className="hidden sm:inline">Send to WordPress</span>
