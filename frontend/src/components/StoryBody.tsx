@@ -200,7 +200,7 @@ export function StoryBody({ article, toolbar, onUpdated, onConfirmRights, onMake
       <div className="group/gap absolute inset-x-0 -top-3 flex h-6 items-center justify-center">
         {dropAt === i && <span data-drop-line className="absolute inset-x-0 h-1 rounded-full bg-accent" />}
         {uploadingAt === i ? (
-          <span role="status" className="relative inline-flex items-center gap-1.5 border border-line bg-panel px-2.5 py-0.5 text-xs text-muted shadow-sm">
+          <span role="status" className="relative inline-flex items-center gap-1.5 rounded-pill border border-line bg-panel px-2.5 py-0.5 text-xs text-muted shadow-sm">
             <LoaderCircle className="size-3.5 animate-spin" /> Uploading…
           </span>
         ) : (
@@ -209,7 +209,7 @@ export function StoryBody({ article, toolbar, onUpdated, onConfirmRights, onMake
               type="button"
               onClick={() => setPickAt(i)}
               aria-label={i === 0 ? 'Add pictures at the start' : i === blocks.length ? 'Add pictures at the end' : `Add pictures after part ${i}`}
-              className="inline-flex items-center gap-1 border border-line bg-panel px-2.5 py-0.5 text-xs text-muted opacity-0 shadow-sm transition-opacity hover:text-ink focus-visible:opacity-100 group-hover/gap:opacity-100 [@media(hover:none)]:opacity-90"
+              className="inline-flex items-center gap-1 rounded-pill border border-line bg-panel px-2.5 py-0.5 text-xs text-muted opacity-0 shadow-sm transition-opacity hover:text-ink focus-visible:opacity-100 group-hover/gap:opacity-100 [@media(hover:none)]:opacity-90"
             >
               <ImagePlus className="size-3.5" /> Picture
             </button>
@@ -665,7 +665,7 @@ function PicturePicker({ candidates, blocks, at, onUpload, onAdd }: {
 
 export function InStoryBadge({ className }: { className?: string }) {
   return (
-    <span className={clsx('inline-flex items-center gap-0.5 bg-canvas/90 px-1.5 py-px font-condensed text-[0.625rem] uppercase text-success', className)}>
+    <span className={clsx('inline-flex items-center gap-0.5 rounded-pill bg-canvas/90 px-1.5 py-px font-condensed text-[0.625rem] uppercase text-success', className)}>
       <Check className="size-2.5" /> In story
     </span>
   )

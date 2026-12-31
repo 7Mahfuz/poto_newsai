@@ -1325,7 +1325,8 @@ Code: `services/source_photos.py`, `POST /api/articles/{id}/images/source`, `tes
 ## 68. The app looks like potomac24.com and the partner portal (2026-12-31) 👀
 - **Type:** Merriweather headlines, Merriweather Sans body text, Roboto Condensed menus, buttons and labels.
 - **Colours:** white page, black text and rules, the site blue (#5280a0 buttons, a darker #3d6884 for links and icons).
-  Dark is the site's dark mode. Leaf stays, with the same type. The sidebar is always dark, as in the portal's admin.
+  Dark is the site's dark mode. Leaf stays, with the same type. The left menu is light (owner: black looked bad).
+- **Claude theme:** the older look as a choice (cup icon, or Settings > Appearance): ivory, clay, its fonts, rounded corners.
 - **Shapes:** square corners, blue-dot section titles, a black line under the top bar.
 - **Amber = needs a look.** The old orange was both the brand colour and the warning colour; warnings now have their own.
 - Not changed: the pictures the app makes (news cards, social pack) and the magazine's own styles.

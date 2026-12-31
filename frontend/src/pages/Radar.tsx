@@ -118,7 +118,7 @@ function SignalCard({
         )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 font-condensed text-xs uppercase tracking-wide">
-            <span className={clsx('inline-flex items-center gap-1 px-2 py-0.5', award ? 'bg-info/12 text-info' : 'bg-success/12 text-success')}>
+            <span className={clsx('inline-flex items-center gap-1 rounded-pill px-2 py-0.5', award ? 'bg-info/12 text-info' : 'bg-success/12 text-success')}>
               {award ? <Landmark className="size-3" /> : <Building2 className="size-3" />}
               {award ? `${d.program ?? 'SBIR'} award${d.phase ? ` · Phase ${d.phase}` : ''}` : s.is_amendment ? 'SEC filing · update' : 'SEC funding filing'}
             </span>
@@ -221,7 +221,7 @@ function SettingsDialog({ open, settings, onClose }: { open: boolean; settings: 
                   type="button"
                   aria-pressed={on}
                   onClick={() => setStates(on ? states.filter((s) => s !== code) : [...states, code])}
-                  className={clsx('border px-3 py-1 text-sm transition-colors', on ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-faint')}
+                  className={clsx('rounded-pill border px-3 py-1 text-sm transition-colors', on ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-faint')}
                 >
                   {name}
                 </button>

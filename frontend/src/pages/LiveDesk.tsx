@@ -141,7 +141,7 @@ function MomentCard({ m, fresh, onStar }: { m: Moment; fresh: boolean; onStar: (
   return (
     <li className={clsx('rounded-xl border bg-panel p-3.5 transition-colors', fresh ? 'animate-moment-in border-accent/60' : 'border-line-soft', m.starred && 'bg-accent/5')}>
       <div className="flex items-center gap-2 text-xs">
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 font-medium text-white" style={{ background: style.color }}>{style.label}</span>
+        <span className="inline-flex items-center gap-1 rounded-pill px-2 py-0.5 font-medium text-white" style={{ background: style.color }}>{style.label}</span>
         <Tip tip={{ title: `Newsworthiness ${m.score}/5`, description: '5 could lead the story.' }}>
           <span className="cursor-help font-condensed tracking-tight text-accent">{'●'.repeat(m.score)}<span className="text-line">{'●'.repeat(5 - m.score)}</span></span>
         </Tip>
@@ -386,7 +386,7 @@ function Desk({ wsId }: { wsId: number }) {
       <Card className={clsx('mb-5 flex flex-wrap items-center gap-4 p-4', state.status === 'recording' && 'border-danger/40')}>
         {recording ? (
           <>
-            <span className="inline-flex items-center gap-2 bg-danger px-3 py-1 text-sm font-bold tracking-wider text-white">
+            <span className="inline-flex items-center gap-2 rounded-pill bg-danger px-3 py-1 text-sm font-bold tracking-wider text-white">
               <span className={clsx('size-2 rounded-full bg-white', state.status === 'recording' && 'animate-pulse')} /> {state.status === 'paused' ? 'PAUSED' : 'LIVE'}
             </span>
             <Timer />
@@ -400,7 +400,7 @@ function Desk({ wsId }: { wsId: number }) {
           </>
         ) : ended ? (
           <>
-            <span className="inline-flex items-center gap-2 bg-panel-2 px-3 py-1 text-sm font-semibold text-muted">ENDED</span>
+            <span className="inline-flex items-center gap-2 rounded-pill bg-panel-2 px-3 py-1 text-sm font-semibold text-muted">ENDED</span>
             <span className="text-sm text-muted">{plural(live!.words, 'word')} · {plural(live!.moments.length, 'moment')} · {starred} starred</span>
           </>
         ) : (
@@ -486,7 +486,7 @@ function Desk({ wsId }: { wsId: number }) {
                 key={k ?? 'all'}
                 type="button"
                 onClick={() => setFilter(k)}
-                className={clsx('border px-2.5 py-0.5 text-xs transition-colors', filter === k ? 'border-accent bg-accent text-on-accent' : 'border-line text-muted hover:border-faint')}
+                className={clsx('rounded-pill border px-2.5 py-0.5 text-xs transition-colors', filter === k ? 'border-accent bg-accent text-on-accent' : 'border-line text-muted hover:border-faint')}
               >
                 {k === null ? 'All' : k === 'starred' ? '★ Starred' : MOMENT_STYLE[k].label}
               </button>

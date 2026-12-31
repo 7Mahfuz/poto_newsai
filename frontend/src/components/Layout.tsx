@@ -150,7 +150,7 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
 
   return (
     <div className="flex min-h-full">
-      <aside data-theme="dark" className="rail sticky top-0 hidden h-screen w-60 shrink-0 flex-col px-3 py-5 text-ink lg:flex">
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-canvas px-3 py-5 text-ink lg:flex">
         <Brand />
         <div className="-mx-3 mt-8 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 pb-2">{nav}</div>
         <AccountMenu onLogout={onLogout} />
@@ -159,7 +159,7 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
       {mobileNav && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-black/50" onClick={() => setMobileNav(false)} />
-          <aside data-theme="dark" className="rail absolute inset-y-0 left-0 flex w-64 flex-col px-3 py-5 text-ink">
+          <aside className="absolute inset-y-0 left-0 flex w-64 flex-col border-r border-line bg-canvas px-3 py-5 text-ink">
             <div className="flex items-center justify-between">
               <Brand />
               <Tip tip={{ title: 'Close menu', description: 'Dismiss the navigation drawer.' }}>

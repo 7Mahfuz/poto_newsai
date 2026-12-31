@@ -190,7 +190,7 @@ function Chip({ children, icon, onClick, disabled, disabledReason, tip, primary 
         onClick={onClick}
         disabled={disabled}
         className={clsx(
-          'inline-flex h-7 items-center gap-1.5 border px-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45',
+          'inline-flex h-7 items-center gap-1.5 rounded-pill border px-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45',
           primary ? 'border-accent/40 bg-accent/10 text-accent hover:bg-accent/20' : 'border-line bg-panel text-muted hover:border-faint hover:text-ink',
         )}
       >
@@ -324,7 +324,7 @@ function QuoteCard({ q }: { q: Quote }) {
         {q.role && <span>{q.role}</span>}
         {(q.material || q.time) && <span className="font-condensed text-faint">{[q.material, q.time].filter(Boolean).join(' · ')}</span>}
         <Tip tip={{ title: c.label, description: c.desc }}>
-          <span className={clsx('inline-flex items-center gap-1 border px-2 py-0.5 font-condensed text-[0.6875rem] uppercase tracking-wide', c.cls)}>
+          <span className={clsx('inline-flex items-center gap-1 rounded-pill border px-2 py-0.5 font-condensed text-[0.6875rem] uppercase tracking-wide', c.cls)}>
             <c.icon className="size-3" /> {c.label}
           </span>
         </Tip>

@@ -24,10 +24,10 @@ function write(key: string, value: string | null) {
   }
 }
 
-const isMode = (v: unknown): v is ThemeMode => v === 'light' || v === 'leaf' || v === 'dark' || v === 'system'
+const isMode = (v: unknown): v is ThemeMode => v === 'light' || v === 'claude' || v === 'leaf' || v === 'dark' || v === 'system'
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [mode, setModeState] = useState<ThemeMode>(() => read(STORAGE.theme, isMode, 'light')) // default: the light, warm theme
+  const [mode, setModeState] = useState<ThemeMode>(() => read(STORAGE.theme, isMode, 'light')) // default: the look of potomac24.com
   const [font, setFontState] = useState<FontId>(() => read(STORAGE.font, isFontId, 'default'))
   const [textSize, setSizeState] = useState<TextSizeId>(() => read(STORAGE.size, isSizeId, 'default'))
   const [systemDark, setSystemDark] = useState(() => media().matches)

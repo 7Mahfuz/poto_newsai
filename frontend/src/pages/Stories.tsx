@@ -206,7 +206,7 @@ function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
             >
               <ChevronDown className={clsx('size-3.5 transition-transform', open && 'rotate-180')} />
               {open ? 'Hide articles' : `Show ${c.article_count} ${c.article_count === 1 ? 'article' : 'articles'} to pick from`}
-              {pickedHere > 0 && <span className="ml-1 bg-accent/12 px-1.5 py-0.5 text-[0.625rem] text-accent">{pickedHere} picked</span>}
+              {pickedHere > 0 && <span className="ml-1 rounded-pill bg-accent/12 px-1.5 py-0.5 text-[0.625rem] text-accent">{pickedHere} picked</span>}
             </button>
           </Tip>
           {c.published_id && c.new_since_published > 0 && (

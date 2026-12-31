@@ -135,7 +135,7 @@ function AskBox({ onFocusName }: { onFocusName: (name: string) => void }) {
       {!asked && !ask.isPending && (
         <div className="flex flex-wrap gap-2 border-t border-line-soft px-4 py-3">
           {EXAMPLES.map((q) => (
-            <button key={q} type="button" onClick={() => send(q)} className="border border-line px-3 py-1 text-xs text-muted transition-colors hover:border-accent hover:text-accent">
+            <button key={q} type="button" onClick={() => send(q)} className="rounded-pill border border-line px-3 py-1 text-xs text-muted transition-colors hover:border-accent hover:text-accent">
               {q}
             </button>
           ))}
@@ -185,7 +185,7 @@ function AskBox({ onFocusName }: { onFocusName: (name: string) => void }) {
           {asked.a.follow_ups.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2">
               {asked.a.follow_ups.map((q) => (
-                <button key={q} type="button" onClick={() => send(q)} className="inline-flex items-center gap-1 border border-line px-3 py-1 text-xs text-muted hover:border-accent hover:text-accent">
+                <button key={q} type="button" onClick={() => send(q)} className="inline-flex items-center gap-1 rounded-pill border border-line px-3 py-1 text-xs text-muted hover:border-accent hover:text-accent">
                   <ArrowRight className="size-3" /> {q}
                 </button>
               ))}

@@ -164,7 +164,7 @@ export function WorkspaceInbox() {
 
 function Status({ ok, label, offText = 'not set up' }: { ok: boolean; label: string; offText?: string }) {
   return (
-    <span className={clsx('inline-flex items-center gap-1.5 border px-2.5 py-1', ok ? 'border-success/25 bg-success/5 text-success' : 'border-line text-faint')}>
+    <span className={clsx('inline-flex items-center gap-1.5 rounded-pill border px-2.5 py-1', ok ? 'border-success/25 bg-success/5 text-success' : 'border-line text-faint')}>
       {ok ? <CircleCheck className="size-3.5" /> : <CircleAlert className="size-3.5" />} {label}: {ok ? 'on' : offText}
     </span>
   )

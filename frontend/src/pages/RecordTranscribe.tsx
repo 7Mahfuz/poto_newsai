@@ -471,7 +471,7 @@ export function RecordTranscribe() {
               />
               {editLocked && (
                 <div className="pointer-events-none absolute inset-0 grid place-items-center">
-                  <span className="flex items-center gap-2 border border-line bg-panel px-3 py-1.5 text-sm text-muted shadow">
+                  <span className="flex items-center gap-2 rounded-pill border border-line bg-panel px-3 py-1.5 text-sm text-muted shadow">
                     <LoaderCircle className="size-4 animate-spin text-accent" />
                     {ai === 'polish' ? 'Polishing… long transcripts take a minute' : ai === 'revise' ? 'Making your change…' : 'Applying corrections…'}
                   </span>

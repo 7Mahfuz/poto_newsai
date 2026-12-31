@@ -1483,7 +1483,7 @@ function Regenerate({
                   aria-checked={preset === p}
                   onClick={() => update({ min: p.min, max: p.max })}
                   className={clsx(
-                    'border px-2.5 py-0.5 text-xs transition-colors',
+                    'rounded-pill border px-2.5 py-0.5 text-xs transition-colors',
                     preset === p ? 'border-accent bg-accent/10 text-ink' : 'border-line text-muted hover:text-ink',
                   )}
                 >
@@ -1964,7 +1964,7 @@ function HeroPicture({ full, thumb }: { full: string; thumb?: string }) {
         />
       )}
       {state === 'loading' && (
-        <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 bg-canvas/90 px-2.5 py-1 font-condensed text-[0.6875rem] uppercase tracking-wide text-muted shadow-sm">
+        <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-pill bg-canvas/90 px-2.5 py-1 font-condensed text-[0.6875rem] uppercase tracking-wide text-muted shadow-sm">
           <LoaderCircle className="size-3.5 animate-spin" /> {preview ? 'Loading full size' : 'Loading image'}
         </span>
       )}
@@ -2240,7 +2240,7 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
                       {shortCredit(c)}
                     </span>
                     {active && (
-                      <span className="absolute right-1 top-1 inline-flex items-center gap-0.5 bg-accent px-1.5 py-px font-condensed text-[0.625rem] uppercase text-on-accent">
+                      <span className="absolute right-1 top-1 inline-flex items-center gap-0.5 rounded-pill bg-accent px-1.5 py-px font-condensed text-[0.625rem] uppercase text-on-accent">
                         <Check className="size-2.5" /> In use
                       </span>
                     )}

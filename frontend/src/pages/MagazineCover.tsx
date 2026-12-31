@@ -417,7 +417,7 @@ export function MagazineCover({
         />
         <div className="flex flex-wrap gap-1.5">
           {AI_EXAMPLES.map((ex) => (
-            <button key={ex} type="button" onClick={() => setInstruction(ex)} className="border border-line px-2 py-0.5 text-[0.6875rem] text-muted hover:border-faint hover:text-ink">
+            <button key={ex} type="button" onClick={() => setInstruction(ex)} className="rounded-pill border border-line px-2 py-0.5 text-[0.6875rem] text-muted hover:border-faint hover:text-ink">
               {ex}
             </button>
           ))}

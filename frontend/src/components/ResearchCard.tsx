@@ -273,7 +273,7 @@ function SearchAgain({ article, wc, defaultQuery, onUpdated }: { article: Articl
                     type="button"
                     aria-pressed={active}
                     onClick={() => toggle(p.key)}
-                    className={clsx('border px-2.5 py-0.5 text-xs transition-colors', active ? 'border-accent bg-accent/10 text-ink' : 'border-line text-muted hover:border-faint')}
+                    className={clsx('rounded-pill border px-2.5 py-0.5 text-xs transition-colors', active ? 'border-accent bg-accent/10 text-ink' : 'border-line text-muted hover:border-faint')}
                   >
                     {p.name}
                   </button>

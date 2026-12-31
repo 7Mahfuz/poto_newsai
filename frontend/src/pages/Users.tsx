@@ -102,7 +102,7 @@ function UserList({ me }: { me: Me }) {
                   <div className={clsx('min-w-0 flex-1 basis-56', !u.active && 'opacity-55')}>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-medium">{u.name}</span>
-                      <span className={clsx('border px-2 py-0.5 text-xs', ROLE_STYLE[u.role])}>{ROLE_LABEL[u.role]}</span>
+                      <span className={clsx('rounded-pill border px-2 py-0.5 text-xs', ROLE_STYLE[u.role])}>{ROLE_LABEL[u.role]}</span>
                       {self && <span className="text-xs text-faint">You</span>}
                       {!u.active && <span className="text-xs text-danger">Switched off</span>}
                     </div>

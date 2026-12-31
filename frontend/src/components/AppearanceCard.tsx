@@ -5,13 +5,12 @@ import type { ThemeMode } from '../lib/theme'
 import { Button, Card, BlockHeading } from './ui'
 
 const THEMES: { mode: ThemeMode; label: string; hint: string; canvas: string; panel: string; accent: string }[] = [
-  { mode: 'light', label: 'Light', hint: 'The look of potomac24.com', canvas: '#eef3f6', panel: '#ffffff', accent: '#5280a0' },
+  { mode: 'light', label: 'Potomac24', hint: 'The look of potomac24.com', canvas: '#eef3f6', panel: '#ffffff', accent: '#5280a0' },
+  { mode: 'claude', label: 'Claude', hint: 'Warm ivory and clay', canvas: '#f4f3ee', panel: '#ffffff', accent: '#c15f3c' },
   { mode: 'leaf', label: 'Leaf', hint: 'Soft green, easy on the eyes', canvas: '#eaf1df', panel: '#f8fbf2', accent: '#3b7a4a' },
   { mode: 'dark', label: 'Dark', hint: "The site's dark mode", canvas: '#191c20', panel: '#4a4f55', accent: '#8fb6d0' },
   { mode: 'system', label: 'System', hint: 'Follows your device', canvas: 'linear-gradient(135deg,#eef3f6 50%,#191c20 50%)', panel: '#ffffff', accent: '#5280a0' },
 ]
-
-const DEFAULT_STACK = "'Merriweather Sans', ui-sans-serif, system-ui, sans-serif"
 
 /** Settings card: colour theme, typeface and text size for the whole web app. Saved in this browser. */
 export function AppearanceCard() {
@@ -64,7 +63,7 @@ export function AppearanceCard() {
               role="radio"
               aria-checked={font === f.id}
               onClick={() => setFont(f.id)}
-              style={{ fontFamily: f.sans ?? DEFAULT_STACK }}
+              style={{ fontFamily: f.sans ?? (mode === 'claude' ? "'Instrument Sans', sans-serif" : "'Merriweather Sans', sans-serif") }}
               className={clsx(
                 'flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left text-sm transition-colors',
                 font === f.id ? 'border-accent bg-accent/10 text-accent' : 'border-line text-ink hover:border-faint',

@@ -1,12 +1,12 @@
 import { createContext, useContext } from 'react'
 
-/** Light (the look of potomac24.com), Leaf (soft green, easy on the eyes) and Dark (the site's dark mode); "system" follows the OS light/dark setting. */
-export type ThemeMode = 'light' | 'leaf' | 'dark' | 'system'
-export type Resolved = 'light' | 'leaf' | 'dark'
+/** Light (the look of potomac24.com), Claude (the older warm look), Leaf (soft green, easy on the eyes) and Dark (the site's dark mode); "system" follows the OS light/dark setting. */
+export type ThemeMode = 'light' | 'claude' | 'leaf' | 'dark' | 'system'
+export type Resolved = 'light' | 'claude' | 'leaf' | 'dark'
 
 /** Typefaces for the whole app. The first stack entries are loaded in index.html; the rest are fallbacks. */
 export const FONT_CHOICES = [
-  { id: 'default', label: 'Potomac24 (default)', sans: null, display: null, sample: 'Merriweather Sans' },
+  { id: 'default', label: "The theme's own (default)", sans: null, display: null, sample: 'Merriweather Sans' },
   { id: 'inter', label: 'Inter', sans: "'Inter', ui-sans-serif, system-ui, sans-serif", display: "'Inter', ui-sans-serif, system-ui, sans-serif", sample: 'Inter' },
   { id: 'readable', label: 'Atkinson Hyperlegible', sans: "'Atkinson Hyperlegible', ui-sans-serif, system-ui, sans-serif", display: "'Atkinson Hyperlegible', ui-sans-serif, system-ui, sans-serif", sample: 'Atkinson Hyperlegible' },
   { id: 'serif', label: 'Newsreader (serif)', sans: "'Newsreader', ui-serif, Georgia, serif", display: "'Newsreader', ui-serif, Georgia, serif", sample: 'Newsreader' },
@@ -72,6 +72,10 @@ const PALETTE = {
   light: {
     panel: '#ffffff', line: '#bfbfbf', lineSoft: '#d9d9d9', ink: '#000000', muted: '#525252', faint: '#6b6b6b',
     accent: '#3d6884', success: '#2f7d55', danger: '#b3261e', info: '#2f6fa8',
+  },
+  claude: {
+    panel: '#ffffff', line: '#dcd9cd', lineSoft: '#e8e5db', ink: '#1f1e1d', muted: '#5e5d59', faint: '#77746b',
+    accent: '#b0522f', success: '#2f7d55', danger: '#b3412e', info: '#2f6fa8',
   },
   leaf: {
     panel: '#f8fbf2', line: '#b9caa7', lineSoft: '#cfdebf', ink: '#1d2a1b', muted: '#4a5b46', faint: '#5f7059',

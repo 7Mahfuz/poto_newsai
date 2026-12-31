@@ -195,7 +195,7 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
                   onClick={() => setRegion(r.key)}
                   aria-pressed={region === r.key}
                   className={clsx(
-                    'flex shrink-0 items-center gap-1.5 border px-3 py-1.5 text-[0.8125rem] transition-colors',
+                    'flex shrink-0 items-center gap-1.5 rounded-pill border px-3 py-1.5 text-[0.8125rem] transition-colors',
                     region === r.key ? 'border-accent bg-accent text-on-accent' : 'border-line bg-panel text-muted hover:border-faint hover:text-ink',
                     region !== r.key && n === 0 && 'opacity-55',
                   )}

@@ -79,7 +79,7 @@ export function SafeImg({ className, ...props }: ImgHTMLAttributes<HTMLImageElem
 }
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={clsx('border border-line bg-panel', className)}>{children}</div>
+  return <div className={clsx('rounded-2xl border border-line bg-panel', className)}>{children}</div>
 }
 
 /** Small label above a title. */
@@ -143,7 +143,7 @@ const STATUS_STYLE: Record<ArticleStatus, string> = {
 
 export function StatusPill({ status, checked }: { status: ArticleStatus; checked?: boolean }) {
   return (
-    <span className={clsx('inline-flex items-center gap-1.5 border px-2 py-0.5 font-condensed text-xs uppercase tracking-wide', STATUS_STYLE[status])}>
+    <span className={clsx('inline-flex items-center gap-1.5 rounded-pill border px-2 py-0.5 font-condensed text-xs uppercase tracking-wide', STATUS_STYLE[status])}>
       <span className="size-1.5 rounded-full bg-current" />
       {status === 'draft' ? (checked ? 'checked' : 'in review') : status}
     </span>

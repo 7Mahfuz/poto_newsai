@@ -323,7 +323,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
             onClick={() => setPanel(true)}
           >
             {panelName}
-            {filterCount > 0 && <span className="bg-on-accent/20 px-1.5 font-condensed text-xs" aria-label={`${filterCount} on`}>{filterCount}</span>}
+            {filterCount > 0 && <span className="rounded-pill bg-on-accent/20 px-1.5 font-condensed text-xs" aria-label={`${filterCount} on`}>{filterCount}</span>}
           </Button>
         </div>
       </header>
@@ -670,7 +670,7 @@ function HiddenOutlets({
           <span
             key={x.name}
             className={clsx(
-              'flex min-w-0 max-w-full items-center border text-[0.8125rem] transition-colors',
+              'flex min-w-0 max-w-full items-center rounded-pill border text-[0.8125rem] transition-colors',
               x.on ? 'border-line bg-panel-2 text-muted' : 'border-accent/50 bg-accent/10 text-ink',
             )}
           >
@@ -693,7 +693,7 @@ function HiddenOutlets({
                 type="button"
                 onClick={() => onRemove(x.name)}
                 aria-label={`Remove ${x.name} from hidden outlets`}
-                className="mr-1 grid size-5 place-items-center text-faint hover:bg-panel hover:text-ink"
+                className="mr-1 grid size-5 place-items-center rounded-pill text-faint hover:bg-panel hover:text-ink"
               >
                 <X className="size-3" />
               </button>
@@ -784,13 +784,13 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 /** One filter in use, on the page: press it to change it, × to take it off. */
 function ActiveFilter({ label, onOpen, onRemove, removeLabel = 'Remove' }: { label: string; onOpen: () => void; onRemove?: () => void; removeLabel?: string }) {
   return (
-    <span className={clsx('flex min-w-0 max-w-full items-center border', onRemove ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line bg-panel text-muted')}>
+    <span className={clsx('flex min-w-0 max-w-full items-center rounded-pill border', onRemove ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line bg-panel text-muted')}>
       <Tip tip={{ title: 'Change this filter', description: 'Opens the filters.' }}>
         <button type="button" onClick={onOpen} className={clsx('max-w-[18rem] truncate py-1 pl-3 hover:text-ink', onRemove ? 'pr-1' : 'pr-3')}>{label}</button>
       </Tip>
       {onRemove && (
         <Tip tip={{ title: removeLabel, description: label }}>
-          <button type="button" onClick={onRemove} aria-label={`${removeLabel}: ${label}`} className="mr-1 grid size-6 place-items-center text-faint hover:bg-panel hover:text-ink">
+          <button type="button" onClick={onRemove} aria-label={`${removeLabel}: ${label}`} className="mr-1 grid size-6 place-items-center rounded-pill text-faint hover:bg-panel hover:text-ink">
             <X className="size-3.5" />
           </button>
         </Tip>
@@ -831,7 +831,7 @@ function TopicChip({ label, icon: Icon, count, active, onClick, desc }: { label:
         onClick={onClick}
         aria-pressed={active}
         className={clsx(
-          'flex shrink-0 items-center gap-1.5 border px-3 py-1.5 text-[0.8125rem] transition-colors',
+          'flex shrink-0 items-center gap-1.5 rounded-pill border px-3 py-1.5 text-[0.8125rem] transition-colors',
           active ? 'border-accent bg-accent text-on-accent' : 'border-line bg-panel text-muted hover:border-faint hover:text-ink',
           !active && count === 0 && 'opacity-55',
         )}

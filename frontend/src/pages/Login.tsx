@@ -30,7 +30,7 @@ export function Login({ onLogin }: { onLogin: () => void }) {
           e.preventDefault()
           login.mutate()
         }}
-        className="space-y-4 border border-line bg-panel p-6"
+        className="space-y-4 rounded-2xl border border-line bg-panel p-6"
       >
         <Field label="Email">
           <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required autoFocus />
@@ -70,7 +70,7 @@ function Forgot({ email: typed, onBack }: { email: string; onBack: () => void })
           e.preventDefault()
           send.mutate()
         }}
-        className="space-y-4 border border-line bg-panel p-6"
+        className="space-y-4 rounded-2xl border border-line bg-panel p-6"
       >
         {send.isSuccess ? (
           <p role="status" className="text-sm">
