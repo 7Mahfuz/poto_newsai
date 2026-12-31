@@ -13,6 +13,7 @@ const PAGES = [
   { to: '/queue', label: 'Potomac24 News Review', icon: Newspaper },
   { to: '/medtech-news', label: 'MedTech News Review', icon: Newspaper },
   { to: '/general', label: 'General News Review', icon: Newspaper },
+  { to: '/general/brief', label: 'Regional brief', icon: FileText },
   { to: '/stories', label: 'Stories', icon: Layers },
   { to: '/write', label: 'From transcript', icon: ScrollText },
   { to: '/record', label: 'Record & transcribe', icon: Mic },

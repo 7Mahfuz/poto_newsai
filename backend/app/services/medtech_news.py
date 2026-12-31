@@ -202,7 +202,7 @@ def _read_date(url: str) -> datetime | None:
     return page.published_at if page else None
 
 
-def add_dates(db: Session, items: list[dict]) -> int:
+def add_dates(db: Session, items: list[dict], per_feed_limit: int = DATED_PER_FEED, scan_limit: int = DATED_PER_SCAN) -> int:
     """Many small news pages give no dates, and undated news is never written by itself. The newest new links of each
     page are opened once to read their publish date."""
     bare = [i for i in items if not i.get("published_at") and not i.get("event_start")]
@@ -210,11 +210,11 @@ def add_dates(db: Session, items: list[dict]) -> int:
     todo, per_feed = [], {}
     for i in bare:
         n = per_feed.get(i["feed_id"], 0)
-        if i["url"][:1500] in known or n >= DATED_PER_FEED:
+        if i["url"][:1500] in known or n >= per_feed_limit:
             continue
         per_feed[i["feed_id"]] = n + 1
         todo.append(i)
-    todo = todo[:DATED_PER_SCAN]
+    todo = todo[:scan_limit]
     with ThreadPoolExecutor(max_workers=6) as pool:
         for i, when in zip(todo, pool.map(lambda i: _read_date(i["url"]), todo)):
             i["published_at"] = when

@@ -1283,3 +1283,26 @@ Code: `services/medtech_news.news_by_owner`, `GET /api/medtech/news`, `tests/tes
 
 Code: `services/wordpress_send.py`, `POST /api/articles/{id}/wordpress`, `tests/test_wordpress_send.py`; frontend
 `Review.tsx` (`WordPressButton`); plugin `wordpress/potomac24-ai-posts` (zip the folder to upload it).
+
+## 66. General News follows the client's brief, and the Regional brief (2026-12-30) 👀
+The client sent a research brief: startups, funding, universities, business leaders, campus and business events, technology
+and economic development in MD, VA, DC and PA, with a report in six sections (A-F).
+- **Sources:** 94 instead of 40. New: university newsrooms, business media and chambers, government, funding organizations,
+  and 19 free news searches for universities and funders whose own sites refuse the app (Johns Hopkins, Georgetown, GWU,
+  Penn, Pitt, VIPC ...). What the Potomac24 list reads (TEDCO, UMBC, Maryland Commerce ...) is not read twice.
+- **Only stories that fit are written.** The AI judges each new item once: topic, state of the story (not of the outlet),
+  importance 1-5, and whether it repeats another story. Crime, weather, sports and general politics are left out.
+- **Order:** the last 24 hours first, then importance. Room left under the 15 drafts goes to important stories of the
+  seven days before.
+- **Regional brief** (button on General News Review): sections A-F with source links, on a button press, also as a Word
+  document. Events and funding come from the Events, Funding and Pitch competitions pages; unknown fields say "Not
+  stated". Figures the source doesn't contain are flagged, people it doesn't name are dropped, and an older story from an
+  earlier brief is not repeated.
+- **Events / Funding / Pitch competitions > Find new** also search Fairfax, Richmond, Pittsburgh, startup events in DC and
+  Philadelphia, accelerators, university competitions and demo days.
+- The three prompts can be edited in Settings. Still by hand: General News is not read automatically (owner, 2026-12-12).
+- Not covered: LinkedIn posts of founders (Apify credit), and sites that refuse the app (Technical.ly, bizjournals,
+  Virginia Business, The Daily Record).
+
+Code: `services/general_news.py` (`keep_relevant`, `choose`), `services/general_brief.py`, `api/general_brief.py`,
+`data/general_news_sources.json`, `tests/test_general_brief.py`; frontend `pages/RegionalBrief.tsx`. No migration.

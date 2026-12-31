@@ -49,7 +49,15 @@ EXTRA_FEEDS: list[dict] = [
     {"label": "Meetup: Washington DC tech", "type": "events", "url": "https://www.meetup.com/find/?location=us--dc--Washington&source=EVENTS&categoryId=546"},
     {"label": "Meetup: Washington DC business", "type": "events", "url": "https://www.meetup.com/find/?location=us--dc--Washington&source=EVENTS&categoryId=405"},
     {"label": "Meetup: Philadelphia business", "type": "events", "url": "https://www.meetup.com/find/?location=us--pa--Philadelphia&source=EVENTS&categoryId=405"},
+    {"label": "Meetup: Philadelphia tech", "type": "events", "url": "https://www.meetup.com/find/?location=us--pa--Philadelphia&source=EVENTS&categoryId=546"},
+    {"label": "Meetup: Pittsburgh business", "type": "events", "url": "https://www.meetup.com/find/?location=us--pa--Pittsburgh&source=EVENTS&categoryId=405"},
+    {"label": "Meetup: Richmond business", "type": "events", "url": "https://www.meetup.com/find/?location=us--va--Richmond&source=EVENTS&categoryId=405"},
     {"label": "Eventbrite: Bethesda business", "type": "events", "url": "https://www.eventbrite.com/d/md--bethesda/business--events/"},
+    {"label": "Eventbrite: Fairfax business", "type": "events", "url": "https://www.eventbrite.com/d/va--fairfax/business--events/"},
+    {"label": "Eventbrite: Richmond business", "type": "events", "url": "https://www.eventbrite.com/d/va--richmond/business--events/"},
+    {"label": "Eventbrite: Pittsburgh business", "type": "events", "url": "https://www.eventbrite.com/d/pa--pittsburgh/business--events/"},
+    {"label": "Eventbrite: Washington DC startups", "type": "events", "url": "https://www.eventbrite.com/d/dc--washington/startup/"},
+    {"label": "Eventbrite: Philadelphia startups", "type": "events", "url": "https://www.eventbrite.com/d/pa--philadelphia/startup/"},
 ]
 
 

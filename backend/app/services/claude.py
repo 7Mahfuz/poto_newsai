@@ -88,7 +88,7 @@ TASK_SWITCH: dict[str, str] = {
     "writer": "write", "rewrite": "write", "facts": "facts", "factcheck": "factcheck",
     "headlines": "edit", "polish": "edit", "transcript_polish": "transcripts", "transcript_revise": "transcripts",
     "social_pack": "social", "opportunity_extract": "listings", "event_extract": "listings", "event_filter": "listings",
-    "desk_tags": "desk", "image_keywords": "desk", "same_story": "desk", "news_check": "desk", "workspace_chat": "workspace",
+    "desk_tags": "desk", "image_keywords": "desk", "same_story": "desk", "news_check": "desk", "general_check": "desk", "general_brief": "desk", "workspace_chat": "workspace",
     "workspace_extract": "workspace", "graph_extract": "ecosystem", "ecosystem_ask": "ecosystem",
     "live_moments": "live", "cover_design": "magazine",
 }

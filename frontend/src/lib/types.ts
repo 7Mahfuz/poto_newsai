@@ -1124,7 +1124,7 @@ export type RefreshMode = 'new' | 'full'
 /** Potomac24 News Review "Refresh news" for chosen days. */
 export interface DeskRefresh {
   status: 'running' | 'done' | 'failed'
-  step: 'scan' | 'social' | 'write' | null
+  step: 'scan' | 'social' | 'check' | 'write' | null
   mode: RefreshMode
   date_from: string
   date_to: string
@@ -1152,6 +1152,10 @@ export interface DeskRefresh {
     social_kept?: string
     posts?: number
     social_error?: string | null
+    /** General News: items outside the client's brief, repeats of another story, and drafts for older important stories */
+    off_topic?: number
+    repeats?: number
+    from_week?: number
   }
 }
 
@@ -1190,9 +1194,80 @@ export interface NewsOrg {
   name: string
   /** General News: DC / MD / VA / PA */
   region: Region | null
+  /** General News: news | university | business | government | funding | search; MedTech: org | person */
+  kind?: string
   feeds: number
   linkedin: boolean
   facebook: boolean
+}
+
+export type BriefStep = 'scan' | 'check' | 'read' | 'write'
+
+/** A story in the Regional brief (sections A-C). */
+export interface BriefStory {
+  id: number
+  headline: string
+  url: string
+  source: string
+  published_at: string
+  region: Region | null
+  location: string | null
+  topic: string
+  summary: string | null
+  why: string | null
+  people: { name: string; role: string }[]
+  confirmed: boolean | null
+  /** Figures in the AI's text that the source doesn't contain. */
+  check: string[]
+  /** The page couldn't be read: only the headline and first lines were used. */
+  short_source: boolean
+  /** Summarized by the AI; false: the summary is the feed's own lines. */
+  ai: boolean
+  article_id: number | null
+}
+
+/** An event, funding program or competition in the Regional brief (sections D and E). */
+export interface BriefListing {
+  id: number
+  kind: OpportunityKind
+  title: string
+  organizer: string | null
+  description: string | null
+  eligibility: string | null
+  amount: string | null
+  date: string | null
+  time: string | null
+  venue: string | null
+  deadline: string | null
+  url: string | null
+  approved: boolean
+}
+
+export interface RegionalBrief {
+  date_from: string
+  date_to: string
+  created_at: string
+  sections: {
+    top: BriefStory[]
+    university: BriefStory[]
+    leaders: BriefStory[]
+    events: BriefListing[]
+    opportunities: BriefListing[]
+    leads: { angle: string; why: string | null; interviews: string[]; questions: string[]; stories: number[] }[]
+  }
+  stats: { found: number; fit: number; in_earlier_briefs: number; more: number; sources: number; unread_sources: number; not_summarized: number }
+}
+
+/** The last brief, and the progress of a new one. */
+export interface BriefState {
+  status: 'running' | 'done' | 'failed'
+  step: BriefStep | null
+  error: string | null
+  started_at: string
+  finished_at: string | null
+  date_from: string
+  date_to: string
+  brief: RegionalBrief | null
 }
 
 /** The organization cards on the review page: drafts waiting in review, whatever day they were written. */

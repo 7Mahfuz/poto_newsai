@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import accounts, articles, dashboard, desk, ecosystem, inbox, letschat, live, magazine, medtech, opportunities, pipeline, radar, recordings, settings, sources, stories, transcripts, workspaces
+from app.api import accounts, articles, dashboard, desk, ecosystem, general_brief, inbox, letschat, live, magazine, medtech, opportunities, pipeline, radar, recordings, settings, sources, stories, transcripts, workspaces
 from app.auth import insecure_settings
 from app.config import get_settings
 from app.db import init_db
@@ -76,7 +76,7 @@ def health():
     return {"ok": True}
 
 
-for module in (accounts, sources, articles, stories, pipeline, dashboard, settings, transcripts, recordings, opportunities, magazine, workspaces, inbox, radar, ecosystem, medtech, live, desk, letschat):
+for module in (accounts, sources, articles, stories, pipeline, dashboard, settings, transcripts, recordings, opportunities, magazine, workspaces, inbox, radar, ecosystem, medtech, live, desk, general_brief, letschat):
     app.include_router(module.router)
 app.include_router(transcripts.public)
 app.include_router(inbox.public)

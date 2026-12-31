@@ -15,6 +15,7 @@ import type {
   DeskDay,
   NewsStream,
   DeskRefresh,
+  BriefState,
   DeskSettings,
   NewsOrg,
   OrgDrafts,
@@ -352,6 +353,10 @@ export const api = {
   /** The organizations (Potomac24) or news websites (General News) an editor can choose to read. */
   deskOrgs: (stream: NewsStream = 'p24') => request<{ stream: NewsStream; orgs: NewsOrg[] }>(`/api/desk/orgs${qs({ stream })}`),
   orgDrafts: (stream: NewsStream = 'p24') => request<OrgDrafts>(`/api/desk/orgs/drafts${qs({ stream })}`),
+  /** Regional brief: the last one, and the progress of a new one (null: none yet). */
+  regionalBrief: () => request<BriefState | null>('/api/general/brief'),
+  startRegionalBrief: (body: { date_from: string; date_to: string }) => request<BriefState>('/api/general/brief', { method: 'POST', body: json(body) }),
+  regionalBriefDocx: () => request<Blob>('/api/general/brief/docx'),
   apifyTokens: () => request<{ tokens: ApifyToken[]; summary: ApifySummary }>('/api/settings/apify'),
   deskSettings: () => request<DeskSettings>('/api/desk/settings'),
   setDeskSettings: (body: Partial<DeskSettings>) => request<DeskSettings>('/api/desk/settings', { method: 'PUT', body: json(body) }),

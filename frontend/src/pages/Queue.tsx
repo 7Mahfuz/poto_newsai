@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { ArrowDownWideNarrow, ArrowRight, CalendarDays, Check, DownloadCloud, Eye, EyeOff, LayoutGrid, List, MapPin, Newspaper, Search, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { ArrowDownWideNarrow, ArrowRight, CalendarDays, Check, DownloadCloud, Eye, EyeOff, FileText, LayoutGrid, List, MapPin, Newspaper, Search, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
@@ -51,7 +51,7 @@ const STREAM_PAGE: Record<NewsStream, { name: string; intro: string; auto: strin
   },
   general: {
     name: 'General News Review',
-    intro: 'AI-written stories from regional news websites in DC, Maryland, Virginia and Pennsylvania. Nothing is published automatically.',
+    intro: 'AI-written stories on startups, funding, universities, business leaders and the economy in DC, Maryland, Virginia and Pennsylvania. Nothing is published automatically.',
     auto: '',
     manual: 'News is not fetched automatically: open Filters & get news when you want it.',
   },
@@ -309,6 +309,13 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {stream !== 'general' && <SourceListButton stream={stream} />}
+          {general && (
+            <Tip tip={{ title: 'Regional brief', description: 'One report for editors: top stories, universities, business leaders, upcoming events, open funding and leads for reporters.' }}>
+              <Link to="/general/brief" className="inline-flex h-9 items-center gap-2 rounded-lg border border-line px-3.5 text-sm font-medium hover:border-faint">
+                <FileText className="size-4" /> Regional brief
+              </Link>
+            </Tip>
+          )}
           <Button
             variant="primary"
             icon={<SlidersHorizontal className="size-4" />}
@@ -445,7 +452,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
                     count={regionCounts[r.key] ?? 0}
                     active={region === r.key}
                     onClick={() => go({ region: region === r.key ? '' : r.key })}
-                    desc={regionCounts[r.key] ? `Only drafts from ${r.name} news websites (${regionCounts[r.key]}).` : `No ${r.name} drafts in this view.`}
+                    desc={regionCounts[r.key] ? `Only stories from ${r.name} (${regionCounts[r.key]}).` : `No ${r.name} drafts in this view.`}
                   />
                 ))}
               </div>

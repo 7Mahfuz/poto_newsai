@@ -58,6 +58,8 @@ def _item(d: DeskItem, a: GeneratedArticle | None) -> dict:
         "section": d.section,
         "stream": d.stream or "p24",
         "region": d.region,
+        # General News: how it fits the client's brief ({"fit", "topic", "score", "why"}), once judged
+        "brief_check": (d.extra or {}).get(general_news.CHECK_KEY),
         # The badge: the draft's type once written, else the section's (or Pitch competition by its words).
         "story_type": a.story_type if a is not None else story_type.from_section(d.section, d.title, d.summary),
         "status": d.status,
@@ -286,6 +288,11 @@ def start_refresh(body: RefreshIn, request: Request, db: Session = Depends(get_d
         raise HTTPException(422, "Refresh at most a month at a time.")
     date_to = min(date_to, today)
     org_ids, org_names = _chosen(db, body.stream, body.org_ids)
+    if body.stream == "general":
+        from app.services import general_brief
+
+        if general_brief.running(db):
+            raise HTTPException(409, "The Regional brief is reading the same websites right now. Try again when it's ready.")
     try:
         state = daily_desk.begin_refresh(db, date_from, date_to, body.mode, body.stream, org_ids, org_names)
     except daily_desk.RefreshBusy as e:

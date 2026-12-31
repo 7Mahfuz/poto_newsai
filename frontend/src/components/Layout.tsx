@@ -21,7 +21,7 @@ const NAV: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true, desc: 'Potomac24 news and Maryland MedTech at a glance.' },
   { to: '/queue', label: 'Potomac24 News Review', icon: Newspaper, badge: 'draft' as const, desc: 'AI-written drafts from the Potomac24 list waiting for your review and sign-off.' },
   { to: '/medtech-news', label: 'MedTech News Review', icon: HeartPulse, end: true, badge: 'medtech' as const, desc: 'AI-written drafts from the websites and posts of the people and organizations on the Maryland MedTech list.' },
-  { to: '/general', label: 'General News Review', icon: Globe2, end: true, badge: 'general' as const, desc: 'AI-written drafts from regional news websites in DC, Maryland, Virginia and Pennsylvania. Filter by state.' },
+  { to: '/general', label: 'General News Review', icon: Globe2, end: true, badge: 'general' as const, desc: 'AI-written drafts on startups, universities and business in DC, Maryland, Virginia and Pennsylvania. Includes the Regional brief.' },
   { to: '/stories', label: 'Stories', icon: Layers, desc: 'Multi-outlet story clusters and cross-source composition.' },
   { to: '/write', label: 'From transcript', icon: ScrollText, desc: 'Turn meeting transcripts and photos into a ready-to-review draft.' },
   { to: '/record', label: 'Record & transcribe', icon: Mic, live: true, desc: 'Record or upload audio, get a clean transcript, polish it with AI and save it.' },

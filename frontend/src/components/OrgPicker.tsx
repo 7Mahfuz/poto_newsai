@@ -10,6 +10,8 @@ import { useOrgChoice } from '../lib/grabOrgs'
 import type { NewsOrg, NewsStream, Region } from '../lib/types'
 import { Tip } from './Tooltip'
 
+/** General News: what kind of source it is. */
+const KIND_NAME: Record<string, string> = { news: 'news', university: 'university', business: 'business', government: 'government', funding: 'funding', search: 'news search' }
 const REGION_NAME: Record<Region, string> = { DC: 'Washington, DC', MD: 'Maryland', VA: 'Virginia', PA: 'Pennsylvania' }
 
 /** filters: the page also shows only the drafts of the ticked ones (the review pages). */
@@ -134,6 +136,7 @@ export function OrgPicker({ stream, compact = false, social = false, filters = f
                   <label key={o.id} className="flex cursor-pointer items-center gap-3 px-4 py-1.5 text-sm hover:bg-panel-2">
                     <input type="checkbox" className="accent-[var(--c-accent)]" checked={picked.has(o.id)} onChange={() => toggle(o)} />
                     <span className="min-w-0 flex-1 truncate">{o.name}</span>
+                    {general && o.kind && <span className="shrink-0 text-[0.6875rem] text-faint">{KIND_NAME[o.kind] ?? ''}</span>}
                     {!general && (
                       <span className="shrink-0 text-[0.6875rem] text-faint">
                         {[o.feeds ? 'website' : null, social && o.linkedin ? 'LinkedIn' : null, social && o.facebook ? 'Facebook' : null].filter(Boolean).join(' · ') || (social ? 'no pages' : '')}

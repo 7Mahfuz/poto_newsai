@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import DeskItem, PipelineRun, RawArticle, Source, StoryCluster, as_utc
-from app.services import claude, daily_desk, medtech_news, opportunity_story, pubdate
+from app.services import claude, daily_desk, general_news, medtech_news, opportunity_story, pubdate
 from app.services.cluster import cluster_new_articles, mark_ready_clusters
 from app.services.extract import content_hash, fetch_and_extract
 from app.services.fetch.http import Blocked, NotAllowed, client, reset_breakers
@@ -303,7 +303,7 @@ def _execute(run_id: int, *, force_fetch: bool = False) -> PipelineRun:
                     stats["general_write"] = {"written": 0, "skipped": 0, "failed": 0, "ai_busy": True, "waiting":
                                               db.query(DeskItem).filter(DeskItem.stream == "general", DeskItem.status == "queued").count()}
                 else:
-                    stats["general_write"] = daily_desk.step_write(db, errors, s.general_max_drafts_per_run, stream="general")
+                    stats["general_write"] = general_news.step_write(db, errors, s.general_max_drafts_per_run)
             elif step == "cards":
                 stats["cards"] = opportunity_story.step_cards(db, errors)
             elif step == "fetch":

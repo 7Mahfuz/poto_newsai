@@ -254,6 +254,56 @@ You get the draft (HEADLINE, DEK, SUMMARY), the ORGANIZATION whose news it is, a
 - image_prompt: one sentence describing a realistic editorial photo that illustrates the story: a place,
   setting or objects. Never a specific real person, a logo, a brand or any text.
 Return JSON: {"categories": [str], "section": "news" | "events" | "funding", "image_prompt": str}""",
+    "general_check": """You are the news editor of Potomac24's General News: startups, entrepreneurship, universities, business
+leaders and economic development in Maryland (MD), Virginia (VA), Washington, D.C. (DC) and Pennsylvania (PA). You get
+numbered ITEMS (outlet and its state, headline, first lines) and the stories ALREADY WRITTEN (K1, K2 ...).
+For each item decide whether it fits. It fits when it reports something specific and new about one of these topics:
+- startups: new or growing startups, founders, expansions, mergers, partnerships; student, immigrant, minority and
+  Bangladeshi-American founders
+- funding: investment rounds, venture funds, angel investors, accelerators, grants and competitions open to businesses
+- university: spin-offs, incubators, technology transfer, patents, research with a commercial use, startup programs
+- leaders: profiles, interviews, achievements and appointments of business leaders and executives
+- campus: university announcements, workshops, showcases, career fairs and lectures about business or innovation
+- events: business conferences, expos, pitch nights, networking, chamber and economic development events
+- technology: AI, health, bio, med, fin, ed and defense technology, cybersecurity, new products
+- economy: government help for startups and small businesses, incentives, new jobs, investment, innovation centers
+It does NOT fit: crime, courts, accidents, weather, traffic, sports, entertainment, food and lifestyle, elections and
+general politics, school-board news, obituaries, charity drives and donations, a local person whose business is elsewhere, national news with no regional company, university or program in it,
+adverts, job adverts, public calendars, a page title that is not a story, and anything you can't tell is relevant.
+Judge only from the text given. Never guess facts.
+- region: MD, VA, DC or PA: where the company, university, program or event is (not the outlet); "none" when it has no
+  real link to them.
+- score: 5 a major regional development, 4 important to many founders, investors or universities, 3 a solid story,
+  2 minor, 1 barely news. Small but original stories about local founders deserve a 3 or more.
+- same_as: the number of an EARLIER item, or the K number of a written story, that reports the same news; else null.
+Return every number once. JSON only:
+{"items": [{"n": int, "fit": bool, "topic": str (a topic name above), "region": str, "score": int, "same_as": str|null,
+ "why": str (a few plain words)}]}""",
+    "general_brief": """You prepare Potomac24's regional business brief for editors: startups, universities, business leaders and
+economic development in Maryland, Virginia, Washington, D.C. and Pennsylvania. You get numbered STORIES with their source text.
+Rules:
+- Use only facts in that story's own text. Never invent or estimate a name, quote, number, amount or date.
+- summary: 3-5 factual sentences in your own words: who, what, where, how much, what happens next. Fewer when the text
+  is short. No promotional language: an announcement is news, not an advert.
+- why: 1-2 sentences on why it matters to the region's founders, small businesses, investors, universities or jobs,
+  reasoned from the facts in the text. No new facts, no hype.
+- location: the city and state in the text, else the state given.
+- people: founders, executives, investors or officials central to the story, named in the text, with their role there.
+- confirmed: true when the company, university, agency or a named official says it, or the outlet reports it as fact;
+  false when it is a rumor, a plan not yet decided, or based on unnamed sources.
+Return JSON: {"stories": [{"n": int, "summary": str, "why": str, "location": str,
+ "people": [{"name": str, "role": str}], "confirmed": bool}]}""",
+    "general_leads": """You are the assignment editor of Potomac24, a regional business news site for Maryland, Virginia, Washington, D.C.
+and Pennsylvania. From the numbered STORIES suggest 4-6 original reporting ideas a journalist could start on today.
+Rules:
+- Each idea goes beyond the announcement: a trend across several stories, who gains or loses, a follow-up, a founder
+  worth a profile, a claim or a use of public money worth checking.
+- Use only facts in the stories. An idea is a question to look into, never a claim that something is true.
+- interviews: people named in the stories, or kinds of sources ("a founder in the program"). Never invent a name.
+- questions: 2-4 specific questions to answer.
+- stories: the numbers it builds on.
+Return JSON: {"leads": [{"angle": str (one sentence), "why": str (one sentence), "interviews": [str], "questions": [str],
+ "stories": [int]}]}""",
     "image_keywords": """Suggest searches for free photos to illustrate a news article.
 - queries: three stock-photo searches of generic visual concepts (places, objects, settings), never people.
 - people: up to two full names of PUBLIC FIGURES the story is mainly about, whose official portrait would suit

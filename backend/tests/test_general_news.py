@@ -18,7 +18,8 @@ def test_bundled_outlets_cover_the_four_states():
     assert outlets, "data/general_news_sources.json is missing or empty"
     assert {o["region"] for o in outlets} == set(general_news.REGIONS)
     orgs = general_news.organizations()
-    assert all(o["feeds"][0]["channel"] == "news" for o in orgs)
+    # A news search ("mentions") lists other outlets' articles, so the draft credits the outlet.
+    assert all(o["feeds"][0]["channel"] == ("mentions" if o["kind"] == "search" else "news") for o in orgs)
     assert len({o["id"] for o in orgs}) == len(orgs)
 
 

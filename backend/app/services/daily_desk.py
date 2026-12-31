@@ -259,7 +259,7 @@ def org_choices(db: Session, stream: str = "p24") -> list[dict]:
     from app.services import general_news, social_posts
 
     if stream == "general":
-        rows = [{"id": o["id"], "name": o["name"], "region": o["region"], "feeds": 1, "linkedin": False, "facebook": False}
+        rows = [{"id": o["id"], "name": o["name"], "region": o["region"], "kind": o["kind"], "feeds": 1, "linkedin": False, "facebook": False}
                 for o in general_news.organizations()]
     elif stream == "medtech":
         from app.services import medtech_news
@@ -343,13 +343,15 @@ def step_scan(db: Session, run_errors: list, org_ids: set[str] | None = None, qu
 
 def step_scan_general(db: Session, run_errors: list, org_ids: set[str] | None = None) -> dict:
     """The General News websites (DC, MD, VA, PA), after the Potomac24 list. org_ids: only those outlets."""
-    from app.services import general_news, potomac24_scan
+    from app.services import general_news, medtech_news, potomac24_scan
 
     orgs = [o for o in general_news.organizations() if org_ids is None or o["id"] in org_ids]
     if not orgs:
         return {"orgs": 0, "found": 0, "new": 0, "queued": 0, "older": 0, "duplicates": 0}
     result = potomac24_scan.scan(orgs)
     result["items"] = [i for i in result.get("items") or [] if general_news.is_story(i)]
+    # Several university and government news pages list no dates, and undated news is never written.
+    medtech_news.add_dates(db, result["items"], general_news.DATED_PER_FEED, general_news.DATED_PER_SCAN)
     failing = [f for f in result["feeds"] if not f["ok"] and f.get("error") and "no items" not in f["error"]]
     for f in failing[:10]:
         run_errors.append({"step": "general_scan", "source": f["org_name"], "error": f["error"]})
@@ -458,8 +460,12 @@ def write_item(db: Session, item: DeskItem, cats: list[dict] | None = None, base
         if coverage:
             sources += coverage.pop("read")
     db.commit()  # keep the stored page even if the AI fails, so a retry doesn't download it again
-    gen = generate_from_sources(db, sources, style_note=social_posts.style_note(
-        sources, p24=item.stream != "general", background=source_check.get("background")))
+    note = social_posts.style_note(sources, p24=item.stream != "general", background=source_check.get("background"))
+    if item.stream == "general":
+        from app.services.general_news import ANGLE_NOTE
+
+        note = f"{ANGLE_NOTE} {note or ''}".strip()
+    gen = generate_from_sources(db, sources, style_note=note)
     if coverage:
         # Research card: what was searched and found; their photos are offered (not chosen, rights to confirm).
         from app.services import web_check
@@ -1068,6 +1074,12 @@ def run_refresh(db: Session, date_from, date_to, mode: str, base_url: str | None
             todo = medtech_news.keep_news(db, todo)
         started = 0
         cap = MAX_GENERAL_REFRESH_DRAFTS if stream == "general" else MAX_REFRESH_DRAFTS
+        if stream == "general":
+            from app.services import general_news
+
+            state = _set_refresh(db, {**state, "step": "check"}, stream)
+            todo, chosen = general_news.choose(db, todo, start, end, cap, org_ids)
+            state = _set_refresh(db, {**state, "step": "write", "stats": {**state["stats"], **chosen}}, stream)
         for d in todo[:cap]:
             d.status, d.error = "writing", None
             db.commit()

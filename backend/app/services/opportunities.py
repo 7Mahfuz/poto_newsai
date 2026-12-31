@@ -54,6 +54,8 @@ SEARCHES: dict[str, list[str]] = {
         '"small business grant" Washington DC',
         '"funding opportunity" Maryland',
         '"grant program" Pennsylvania small business',
+        '"accelerator" applications Pennsylvania startup',
+        '"accelerator" applications Virginia startup',
     ],
     "pitch": [
         '"pitch competition" Maryland',
@@ -62,6 +64,7 @@ SEARCHES: dict[str, list[str]] = {
         '"pitch competition" Washington DC',
         '"pitch competition" Pennsylvania',
         '"startup competition" Maryland',
+        '"business plan competition" university',
     ],
     "event": [
         '"networking event" Maryland',
@@ -70,6 +73,7 @@ SEARCHES: dict[str, list[str]] = {
         '"tech meetup" Washington DC',
         '"entrepreneurs" event Virginia',
         '"business conference" Pennsylvania',
+        '"demo day" university startup',
     ],
 }
 

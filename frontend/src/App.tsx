@@ -10,6 +10,7 @@ import { SetPassword } from './pages/SetPassword'
 // Each page is its own chunk, so the first load only downloads the page being opened.
 const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })))
 const DailyDesk = lazy(() => import('./pages/DailyDesk').then((m) => ({ default: m.DailyDesk })))
+const RegionalBrief = lazy(() => import('./pages/RegionalBrief').then((m) => ({ default: m.RegionalBrief })))
 const Queue = lazy(() => import('./pages/Queue').then((m) => ({ default: m.Queue })))
 const Review = lazy(() => import('./pages/Review').then((m) => ({ default: m.Review })))
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })))
@@ -71,6 +72,7 @@ export default function App() {
             <Route path="desk" element={<DailyDesk key="p24" />} />
             <Route path="queue" element={<Queue key="p24" />} />
             <Route path="general" element={<Queue key="general" stream="general" />} />
+            <Route path="general/brief" element={<RegionalBrief />} />
             <Route path="general/desk" element={<DailyDesk key="general" stream="general" />} />
             <Route path="medtech-news" element={<Queue key="medtech" stream="medtech" />} />
             <Route path="medtech-news/desk" element={<DailyDesk key="medtech" stream="medtech" />} />

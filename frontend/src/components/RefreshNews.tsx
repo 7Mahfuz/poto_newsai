@@ -16,14 +16,14 @@ const SOURCE: Record<NewsStream, { what: string; cap: number; label: string; bus
   p24: { what: 'the Potomac24 list', cap: 30, label: 'Refresh news', busy: 'Refreshing…' },
   medtech: { what: 'the Maryland MedTech list', cap: 30, label: 'Refresh news', busy: 'Refreshing…' },
   // General News is not read automatically: this button is the only way new stories come in.
-  general: { what: 'the General News websites (DC, Maryland, Virginia, Pennsylvania)', cap: 15, label: 'Get news', busy: 'Getting news…' },
+  general: { what: 'the General News sources (news, universities, business and government in DC, Maryland, Virginia and Pennsylvania)', cap: 15, label: 'Get news', busy: 'Getting news…' },
 }
 
 const modes = (stream: NewsStream, from: string): { key: RefreshMode; title: string; body: string }[] => [
   {
     key: 'new',
     title: 'Just new ones',
-    body: `Reads ${from} again and writes drafts only for news that has no draft yet (up to ${SOURCE[stream].cap} at a time). Existing drafts stay as they are. Cheapest.`,
+    body: `Reads ${from} again and writes drafts only for news that has no draft yet (up to ${SOURCE[stream].cap} at a time). Existing drafts stay as they are. Cheapest.${stream === 'general' ? ' Only startup, university and business stories are written, the last 24 hours first. If there is room, important ones from the week before are added.' : ''}`,
   },
   {
     key: 'full',
@@ -242,7 +242,9 @@ export function RefreshStatus({ stream = 'p24' }: { stream?: NewsStream }) {
     text =
       (data.mode === 'full' ? `Cleared ${days} (${plural(s.removed ?? 0, 'draft')}, ${plural(s.cleared ?? 0, 'news item')}). ` : '') +
       (data.step === 'scan'
-        ? `Refreshing ${days}: reading ${names.length ? fromOrgs.slice(6) : stream === 'general' ? 'the General News websites' : SOURCE[stream].what} (${stream === 'medtech' ? 'a few minutes' : 'up to a minute'})…`
+        ? `Refreshing ${days}: reading ${names.length ? fromOrgs.slice(6) : stream === 'general' ? 'the General News websites' : SOURCE[stream].what} (${stream === 'medtech' ? 'a few minutes' : stream === 'general' ? 'a minute or two' : 'up to a minute'})…`
+        : data.step === 'check'
+          ? `Refreshing ${days}: choosing the stories that fit the General News brief…`
         : data.step === 'social'
           ? `Refreshing ${days}: reading the LinkedIn and Facebook posts${data.mode === 'full' ? ' again' : ''}…`
           : `Refreshing ${days}: starting the drafts…`)
@@ -255,7 +257,9 @@ export function RefreshStatus({ stream = 'p24' }: { stream?: NewsStream }) {
       s.social_error ? `social posts failed: ${s.social_error}` : null,
       s.social_kept ? `social posts ${data.mode === 'full' ? 'kept' : 'not read'} (${s.social_kept.replace(/\.$/, '')})` : null,
       s.removed ? `${plural(s.removed, 'draft')} deleted` : null,
-      `${plural(s.writing ?? 0, 'draft')} being written`,
+      `${plural(s.writing ?? 0, 'draft')} being written${s.from_week ? ` (${s.from_week} from the week before)` : ''}`,
+      s.off_topic ? `${s.off_topic} not business, startup or university news` : null,
+      s.repeats ? `${plural(s.repeats, 'repeat')} of another story` : null,
       s.kept ? `${s.kept} already had a draft` : null,
       s.left ? `${s.left} more left: press ${stream === 'general' ? 'Get news' : 'Refresh news'} again for them` : null,
     ].filter(Boolean)

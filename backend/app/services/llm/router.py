@@ -121,6 +121,9 @@ ROUTES: dict[str, Route] = {
     "same_story": Route(["groq", "gemini", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "fast", 0.0),
     # Maryland MedTech: is this post or page news, or a greeting? (before anything is written)
     "news_check": Route(["groq", "gemini", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "fast", 0.0),
+    # General News: does an item fit the client's brief, and the Regional brief (summaries, why it matters, leads).
+    "general_check": Route(["groq", "gemini", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "fast", 0.0),
+    "general_brief": Route(["gemini", "groq", "freemodel", "bynara", "tokenharbor", "openrouter", "gemini_web"], "smart", 0.2),
 }
 
 
