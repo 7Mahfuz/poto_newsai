@@ -148,6 +148,7 @@ def _keep_text(db: Session, a: RawArticle, ex, stats: dict) -> None:
         a.published_at = pubdate.better(a.published_at, ex.published_at)
         a.image_url = a.image_url or ex.image_url
         a.links = ex.links or None
+        a.images = ex.images
     else:  # feed summary only: it may still print the date
         a.published_at = pubdate.better(a.published_at, pubdate.from_text(text))
     a.source.articles_count = (a.source.articles_count or 0) + 1

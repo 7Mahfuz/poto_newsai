@@ -1306,3 +1306,18 @@ and economic development in MD, VA, DC and PA, with a report in six sections (A-
 
 Code: `services/general_news.py` (`keep_relevant`, `choose`), `services/general_brief.py`, `api/general_brief.py`,
 `data/general_news_sources.json`, `tests/test_general_brief.py`; frontend `pages/RegionalBrief.tsx`. No migration.
+
+## 67. A source's other photos under the main picture, and picture placing fixed (2026-12-31) 👀
+- **Several photos in the source:** a new draft shows them under the main picture, two side by side (up to 12 per page;
+  no logos, ads or stock photos). One photo: as before. Older drafts: **Photos from the source** on the Review page.
+- **Moving:** drag, up / down, **Move to…** (a list of places), or the star: main picture and placed picture change
+  places. Dropping a picture on the main one does the same. Dragging near the window's edge scrolls the page.
+- **Fixed:** a picture placed while a slow tool ran (image search, AI picture, rewrite) was lost; a picture chosen as the
+  main one also stayed in the story, so it showed twice.
+- **Rights:** one question for all photos of the same owner.
+- **WordPress:** pictures next to each other become a gallery block. No plugin update needed.
+- **Where each fact came from** moved to the Check tab, under the sources.
+- The deploy runs migration `0019_source_pictures` (one new column).
+
+Code: `services/source_photos.py`, `POST /api/articles/{id}/images/source`, `tests/test_source_photos.py`; frontend
+`StoryBody.tsx`, `lib/bodyImages.ts`.

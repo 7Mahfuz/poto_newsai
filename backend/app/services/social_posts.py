@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import AppSetting, DeskItem, GeneratedArticle, RawArticle, as_utc
-from app.services import daily_desk, org_images
+from app.services import daily_desk, org_images, source_photos
 from app.services import potomac24_list as p24
 from app.services.extract import content_hash, is_document
 from app.services.fetch import linkedin_profiles
@@ -805,13 +805,14 @@ def post_source(db: Session, note: dict, org_name: str, title: str) -> RawArticl
         existing.text, existing.content_hash, existing.status = text, content_hash(text), "picked"
         existing.image_url = existing.image_url or image
         existing.links = links or existing.links
+        existing.images = source_photos.from_urls(note.get("images"))
         return existing
     outlet = f"{org_name} on {LABEL.get(note.get('platform'), 'social media')}"
     src = _source_for(db, Pick(url=note["url"], title=title, outlet=outlet, category="Business"))
     raw = RawArticle(
         source_id=src.id, url=note["url"], title=title[:800], published_at=_when(note.get("published_at")),
         feed_summary=note["text"][:1000], text=text, image_url=image, content_hash=content_hash(text), status="picked",
-        links=links or None,
+        links=links or None, images=source_photos.from_urls(note.get("images")),
     )
     raw.source = src
     db.add(raw)

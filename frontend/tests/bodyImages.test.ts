@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fromEditable, insertPictures, movePicture, pictureLine, removePicture, samePicture, setCaption, splitStory, storyPictures, toEditable, withoutPictures } from '../src/lib/bodyImages.ts'
+import { fromEditable, insertPictures, movePicture, pictureLine, removePicture, samePicture, setCaption, splitStory, storyPictures, storyRows, swapMain, toEditable, withoutPictures } from '../src/lib/bodyImages.ts'
 
 const P = { url: 'https://img.test/a (1).jpg', caption: 'Lab. Photo: "TEDCO" (2026)', alt: 'A [lab]' }
 const TEXT = 'One.\n\n## Two\n\n1. a\n\n   more\n\n2. b\n\n> x\n\n> y'
@@ -25,6 +25,16 @@ test('move, caption and remove', () => {
   assert.equal(at(movePicture(movePicture(body, 0, 4), 3, 2)), 2)
   assert.equal(storyPictures(setCaption(body, 0, 'New'))[0].caption, 'New')
   assert.equal(removePicture(body, 0), 'a\n\nb\n\nc')
+})
+
+test('making a placed picture the main one swaps the two', () => {
+  const [a, b, main] = ['a', 'b', 'm'].map((n) => ({ url: `https://img.test/${n}.jpg`, caption: n, alt: '' }))
+  const body = insertPictures('x\n\ny', 1, [a, b])
+  assert.deepEqual(storyPictures(swapMain(body, a.url, main)).map((p) => p.caption), ['m', 'b'])
+  assert.deepEqual(storyPictures(swapMain(body, a.url, null)).map((p) => p.caption), ['b'])
+  assert.deepEqual(storyPictures(swapMain(body, a.url, b)).map((p) => p.caption), ['b'])
+  assert.equal(swapMain(body, main.url, a), body)
+  assert.deepEqual(storyRows(splitStory(body)), [[0], [1, 2], [3]])
 })
 
 test('the text editor shows short picture lines and puts them back', () => {

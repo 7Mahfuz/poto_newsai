@@ -29,7 +29,7 @@ from app.schemas import (
 from app.services.categories import CATEGORIES
 from app.services.llm.router import LLMError
 from app.services import claude, daily_desk, draft_info, news_card, editorial, image_edit, images, p24_categories, pdf_export, photo_text, radar, review_state, social, social_posts
-from app.services import article_views, body_images, opportunity_story, web_check, wordpress_send
+from app.services import article_views, body_images, opportunity_story, source_photos, web_check, wordpress_send
 from app.services import links as link_tools
 from app.services.opportunity_story import is_card_source, regenerate_note, regenerate_prompt
 from app.services.writer import (
@@ -246,15 +246,23 @@ def list_categories():
 
 
 def _get(db: Session, article_id: int) -> GeneratedArticle:
+    """As saved now: another request may have changed it (a picture moved) while this one was at slow work."""
+    db.flush()
     a = db.scalar(
         select(GeneratedArticle)
         .where(GeneratedArticle.id == article_id)
         .options(selectinload(GeneratedArticle.sources).selectinload(RawArticle.source))
+        .execution_options(populate_existing=True)
     )
     if not a:
         raise HTTPException(404, "Article not found")
     a.key_dates = draft_info.key_dates(db, [a])[a.id]  # not a column: read by ArticleDetail
     return a
+
+
+def _latest_pictures(db: Session, a: GeneratedArticle) -> None:
+    """After slow work (a search, an AI picture), before adding to the picture list: what was added meanwhile stays."""
+    db.refresh(a, ["image_candidates", "image_url", "image_credit"])
 
 
 @router.get("/{article_id}", response_model=ArticleDetail)
@@ -298,6 +306,22 @@ def find_links(article_id: int, db: Session = Depends(get_db)):
     return _get(db, article_id)
 
 
+@router.post("/{article_id}/images/source", response_model=ArticleDetail)
+def source_photos_under_main(article_id: int, db: Session = Depends(get_db)):
+    """Read the draft's source pages again and show their other photos under the main picture (no AI). New drafts get
+    them when written; this is for older ones, and to put back photos taken out."""
+    a = _get(db, article_id)
+    if a.status == "published":
+        raise HTTPException(409, "This story is published. Move it back to review before changing its pictures.")
+    pages = any(draft_info.readable(s) for s in a.sources)
+    if not pages and not any(s.images for s in a.sources):
+        raise HTTPException(409, "This draft has no website source to take photos from.")
+    stats = source_photos.fetch(db, a)
+    if pages and stats["read"] == 0 and not stats["placed"]:
+        raise HTTPException(502, "The source pages couldn't be opened just now (the site may be down or blocking us). Try again later.")
+    return _get(db, article_id)
+
+
 @router.post("/{article_id}/action-box", response_model=ArticleDetail)
 def put_action_box(article_id: int, db: Session = Depends(get_db)):
     """Add (or refresh) the "How to get involved" box at the end of the story: the apply / register / donate /
@@ -329,6 +353,7 @@ def update_article(
     data = body.model_dump(exclude_unset=True)
     rights_confirmed = data.pop("image_rights_confirmed", None)
     rights_url = data.pop("image_rights_url", None)
+    rights_urls = data.pop("image_rights_urls", None)
     if "category" in data:
         if data["category"] not in CATEGORIES:
             raise HTTPException(422, f"Unknown topic. Use one of: {', '.join(CATEGORIES)}")
@@ -351,7 +376,8 @@ def update_article(
         editorial.recheck_originality(a)
         editorial.mark_fact_check_stale(a)
     if rights_confirmed:
-        editorial.confirm_image_rights(a, editor, rights_url)
+        for url in rights_urls or [rights_url]:
+            editorial.confirm_image_rights(a, editor, url)
     db.commit()
     return _get(db, article_id)
 
@@ -536,6 +562,7 @@ def web_check_article(article_id: int, body: WebCheckIn | None = None, db: Sessi
         raise HTTPException(409, "No web search is switched on. Set DUCKDUCKGO_ENABLED or BING_NEWS_ENABLED (or a search key) in .env.")
     if not res["pages"] and res["errors"] and len(res["errors"]) == len(res["providers"]):
         raise HTTPException(502, "Every web search failed just now: " + " ".join(res["errors"].values()))
+    _latest_pictures(db, a)
     # The same story's photos on other outlets' pages are offered in the picture list (not chosen).
     res["photos_added"] = daily_desk.add_photos(a, web_check.coverage_photos(res, {s.image_url for s in a.sources if s.image_url}))
     a.fact_check = {**(a.fact_check or {}), "web_check": res}
@@ -664,6 +691,7 @@ def search_images(article_id: int, body: ImageSearchIn, db: Session = Depends(ge
             f'No free images found for "{body.query}". Try simpler words (a place, an object or a setting), or a '
             "public figure's full name.",
         )
+    _latest_pictures(db, a)
     existing = a.image_candidates or []
     known = {c["url"] for c in existing}
     a.image_candidates = [c for c in found if c["url"] not in known] + existing
@@ -682,6 +710,7 @@ def generate_image(article_id: int, body: ImageGenerateIn, request: Request, db:
         raise HTTPException(503 if not image_edit.available() else 502, str(e)) from e
     if body.check and claude.feature_reason(db, "picture_check") is None:
         cand = _claude_checked(db, a, cand, body, _public_base(request))
+    _latest_pictures(db, a)
     daily_desk.add_candidate(a, cand, select=True)
     db.commit()
     return _get(db, article_id)
@@ -910,6 +939,7 @@ def add_image_link(article_id: int, body: ImageLinkIn, db: Session = Depends(get
     cand.update(provider="link", added_at=datetime.now(timezone.utc).isoformat())
     if (body.credit or "").strip():
         cand["credit"] = body.credit.strip()[:300]
+    _latest_pictures(db, a)
     daily_desk.add_candidate(a, cand, select=True)
     db.commit()
     return _get(db, article_id)
@@ -960,6 +990,7 @@ def remake_image(article_id: int, body: ImageRemakeIn, request: Request, db: Ses
     except image_edit.ImageEditError as e:
         raise HTTPException(404 if "no longer exists" in str(e) else 502, str(e)) from e
     remade = daily_desk.remake_candidate(db, orig, out, body.instruction, _public_base(request))
+    _latest_pictures(db, a)
     a.image_candidates = [remade, *(a.image_candidates or [])]
     a.image_url, a.image_credit = remade["url"], remade["credit"]
     db.commit()
@@ -983,6 +1014,7 @@ def add_text_to_image(article_id: int, body: ImageTextIn, request: Request, db: 
         raise HTTPException(409, str(e)) from e
     except image_edit.ImageEditError as e:
         raise HTTPException(404 if "no longer exists" in str(e) else 502, str(e)) from e
+    _latest_pictures(db, a)
     cand = photo_text.text_candidate(db, orig, out, body.text, _public_base(request))
     daily_desk.add_candidate(a, cand, select=True)
     db.commit()

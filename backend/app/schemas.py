@@ -293,6 +293,8 @@ class RawArticleDetail(RawArticleOut):
     facts: dict | None
     # Links found in the page: [{"url", "text", "kind": apply | register | source | link}]; None = never read
     links: list[dict] | None = None
+    # The page's or post's other photos: [{"url", "alt"}]; None = never read
+    images: list[dict] | None = None
 
 
 StoryType = Literal["news", "event", "funding", "pitch"]
@@ -406,6 +408,8 @@ class ArticlePatch(BaseModel):
     image_rights_confirmed: bool | None = None
     # Which picture that is about: one placed in the story. Not given: the main picture.
     image_rights_url: str | None = Field(None, max_length=2000)
+    # Or several at once: a source's photos, all by the same owner.
+    image_rights_urls: list[str] | None = Field(None, max_length=60)
     reviewer_notes: str | None = None
     rating: Literal[-1, 0, 1] | None = None
 

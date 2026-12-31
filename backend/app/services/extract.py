@@ -24,6 +24,8 @@ class Extracted:
     image_url: str | None
     # Apply / register links and the article's own links: [{"url", "text", "kind"}] (services/links.py)
     links: list[dict] = field(default_factory=list)
+    # The photos inside the article: [{"url", "alt"}] (services/source_photos.py)
+    images: list[dict] = field(default_factory=list)
 
 
 def extract_html(html: str, url: str) -> Extracted | None:
@@ -58,7 +60,17 @@ def extract_html(html: str, url: str) -> Extracted | None:
         published_at=published,
         image_url=data.get("image"),
         links=_links(html, url),
+        images=_images(html, url),
     )
+
+
+def _images(html: str, url: str) -> list[dict]:
+    from app.services.source_photos import on_page
+
+    try:
+        return on_page(html, url)
+    except Exception:  # noqa: BLE001 - the photos are extra: never lose the article over them
+        return []
 
 
 def _links(html: str, url: str) -> list[dict]:

@@ -1,37 +1,37 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { ArrowDown, ArrowUp, Check, GripVertical, ImagePlus, LoaderCircle, Pencil, ShieldAlert, Trash2, Upload } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, GripVertical, ImagePlus, Images, ListOrdered, LoaderCircle, Pencil, ShieldAlert, Star, Trash2, Upload } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import type { DragEvent } from 'react'
+import type { DragEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import Markdown from 'react-markdown'
 import { toast } from 'sonner'
 import { api } from '../lib/api'
-import { insertPictures, joinStory, movePicture, removePicture, samePicture, setCaption, splitStory } from '../lib/bodyImages'
+import { insertPictures, joinStory, movePicture, removePicture, samePicture, setCaption, splitStory, storyPictures, storyRows } from '../lib/bodyImages'
 import type { StoryBlock, StoryPicture } from '../lib/bodyImages'
 import { prepareImage, toBase64 } from '../lib/files'
-import { creditOf, DRAG_PICTURE, DRAG_PLACED, IMAGE_TYPES, kindOf, needsRights, ownerOf, shortCredit } from '../lib/pictures'
+import { asPicture, creditOf, DRAG_PICTURE, DRAG_PLACED, IMAGE_TYPES, kindOf, needsRights, ownerOf, shortCredit } from '../lib/pictures'
+import { platformOf } from '../lib/social'
 import type { ArticleDetail, ImageCandidate } from '../lib/types'
 import { IconButton, Modal } from '../pages/workspace/shared'
 import { Tip } from './Tooltip'
 import { Button, Field, Input, SafeImg, Select } from './ui'
 
+/** Dragging this close (px) to the window's edge scrolls the page; the app's bars cover the top. */
+const EDGE = 90
+const TOP_BARS = 115
+
 type Placed = Extract<StoryBlock, { kind: 'picture' }>
 
-const asPicture = (c: ImageCandidate): StoryPicture => {
-  const credit = creditOf(c) || ''
-  return { url: c.url, alt: c.alt || c.person || '', caption: c.person && !credit.includes(c.person) ? `${c.person}. ${credit}` : credit }
-}
-
 /** The first words of a block, for the list of places. */
-const opening = (b: StoryBlock) => {
-  const text = b.kind === 'picture' ? `Picture: ${b.caption || b.alt || 'no caption'}` : b.text.replace(/\]\([^)]*\)/g, '').replace(/[#>*_[\]`]/g, '').replace(/\s+/g, ' ').trim()
+const opening = (b: Extract<StoryBlock, { kind: 'text' }>) => {
+  const text = b.text.replace(/\]\([^)]*\)/g, '').replace(/[#>*_[\]`]/g, '').replace(/\s+/g, ' ').trim()
   return text.length > 60 ? `${text.slice(0, 60)}…` : text
 }
 
 /** Which kind of drag this is, or null when it isn't for the story. Pictures dragged out of a web page also carry a
  *  file, but with an address too: those are left alone. */
-const dragKind = (e: { dataTransfer: DataTransfer | null }): 'move' | 'pick' | 'files' | null => {
+export const dragKind = (e: { dataTransfer: DataTransfer | null }): 'move' | 'pick' | 'files' | null => {
   const types = e.dataTransfer?.types ?? []
   if (types.includes(DRAG_PLACED)) return 'move'
   if (types.includes(DRAG_PICTURE)) return 'pick'
@@ -40,12 +40,14 @@ const dragKind = (e: { dataTransfer: DataTransfer | null }): 'move' | 'pick' | '
 
 /** The story as it reads, with places for pictures between its paragraphs: point between two and press +, or drop
  *  pictures there. Every change is saved at once and can be undone. */
-export function StoryBody({ article, toolbar, onUpdated, onConfirmRights }: {
+export function StoryBody({ article, toolbar, onUpdated, onConfirmRights, onMakeMain }: {
   article: ArticleDetail
   /** Where the "Add pictures" button goes: outside the page readers see. */
   toolbar: HTMLElement | null
-  onUpdated: (d: ArticleDetail) => void
+  /** own: the answer to a change of the story's pictures (see Review's refresh). */
+  onUpdated: (d: ArticleDetail, own?: boolean) => void
   onConfirmRights: (c: ImageCandidate) => void
+  onMakeMain: (p: StoryPicture) => void
 }) {
   const qc = useQueryClient()
   const key = ['article', article.id]
@@ -56,14 +58,16 @@ export function StoryBody({ article, toolbar, onUpdated, onConfirmRights }: {
   const [pickAt, setPickAt] = useState<number | null>(null)
   const [uploadingAt, setUploadingAt] = useState<number | null>(null)
   const [captionAt, setCaptionAt] = useState<number | null>(null)
+  const [moveAt, setMoveAt] = useState<number | null>(null)
   const latest = useRef(0)
   const focusNext = useRef<string | null>(null)
 
   const save = useMutation({
+    mutationKey: ['story', article.id],
     scope: { id: `story-${article.id}` }, // one after the other, so the last change is the one that stays
     mutationFn: ({ body }: { body: string; n: number }) => api.updateArticle(article.id, { body_md: body }),
     onSuccess: (d, { n }) => {
-      if (n === latest.current) onUpdated(d)
+      if (n === latest.current) onUpdated(d, true)
     },
     onError: (e: Error) => {
       void qc.invalidateQueries({ queryKey: key })
@@ -122,6 +126,13 @@ export function StoryBody({ article, toolbar, onUpdated, onConfirmRights }: {
   // A file dropped beside the story must not make the browser leave the page.
   useEffect(() => {
     const stop = (e: globalThis.DragEvent) => {
+      // Near the top (under the bars) or the bottom of the window: scroll, so a picture can go to a place out of view.
+      if (e.type === 'dragover' && dragKind(e)) {
+        const down = e.clientY - (window.innerHeight - EDGE)
+        const up = TOP_BARS + EDGE - e.clientY
+        if (down > 0) window.scrollBy(0, Math.min(down, EDGE) / 3)
+        else if (up > 0) window.scrollBy(0, -Math.min(up, EDGE) / 3)
+      }
       if (e.defaultPrevented || dragKind(e) !== 'files') return
       e.preventDefault()
       if (e.type === 'dragover') e.dataTransfer!.dropEffect = 'none'
@@ -147,10 +158,12 @@ export function StoryBody({ article, toolbar, onUpdated, onConfirmRights }: {
   }, [article.body_md])
 
   const busy = uploadingAt !== null
-  const gapAt = (y: number) => {
-    const els = [...(box.current?.querySelectorAll<HTMLElement>(':scope > [data-block]') ?? [])]
+  const gapAt = (x: number, y: number) => {
+    const els = [...(box.current?.querySelectorAll<HTMLElement>('[data-block]') ?? [])]
     const i = els.findIndex((el) => {
       const r = el.getBoundingClientRect()
+      // Side by side: the left or right half of the picture says before or after it.
+      if (el.parentElement?.hasAttribute('data-gallery')) return y < r.top || (y < r.bottom && x < r.left + r.width / 2)
       return y < r.top + r.height / 2
     })
     return i < 0 ? els.length : i
@@ -160,14 +173,14 @@ export function StoryBody({ article, toolbar, onUpdated, onConfirmRights }: {
     if (!kind || busy) return
     e.preventDefault()
     e.dataTransfer.dropEffect = kind === 'move' ? 'move' : 'copy'
-    setDropAt(gapAt(e.clientY))
+    setDropAt(gapAt(e.clientX, e.clientY))
   }
   const drop = (e: DragEvent) => {
     const kind = dragKind(e)
     setDropAt(null)
     if (!kind || busy) return
     e.preventDefault()
-    const at = gapAt(e.clientY)
+    const at = gapAt(e.clientX, e.clientY)
     if (kind === 'move') {
       const from = Number(e.dataTransfer.getData(DRAG_PLACED))
       if (blocks[from]?.kind === 'picture') apply((b) => movePicture(b, from, at), 'Picture moved')
@@ -213,12 +226,17 @@ export function StoryBody({ article, toolbar, onUpdated, onConfirmRights }: {
     seen.set(base, n + 1)
     return `${base}#${n}`
   }
+  const movingPicture = moveAt !== null ? blocks[moveAt] : undefined
+  const candidateOf = (url: string) => candidates.find((c) => samePicture(c.url, url))
+  const unread = article.sources.some((s) => isPage(s) && s.images == null)
   const editingPicture = captionAt !== null ? blocks[captionAt] : undefined
 
   return (
     <>
       {toolbar &&
         createPortal(
+          <>
+          {unread && article.status !== 'published' && <SourcePhotosButton article={article} onUpdated={onUpdated} />}
           <Button
             size="sm"
             variant="outline"
@@ -229,7 +247,8 @@ export function StoryBody({ article, toolbar, onUpdated, onConfirmRights }: {
             onClick={() => setPickAt(Math.min(1, blocks.length))}
           >
             Add pictures
-          </Button>,
+          </Button>
+          </>,
           toolbar,
         )}
       <div
@@ -242,29 +261,48 @@ export function StoryBody({ article, toolbar, onUpdated, onConfirmRights }: {
         onDrop={drop}
         className="site-body"
       >
-        {blocks.map((b, i) => (
-          <Fragment key={keyOf(b)}>
-            {gap(i)}
-            <div data-block>
-              {b.kind === 'text' ? (
-                <Markdown>{b.text}</Markdown>
-              ) : (
-                <PlacedPicture
-                  picture={b}
-                  candidate={candidates.find((c) => samePicture(c.url, b.url))}
-                  index={i}
-                  last={i === blocks.length - 1}
-                  busy={busy}
-                  onMove={(dir) => move(i, dir, b.url)}
-                  onCaption={() => setCaptionAt(i)}
-                  onRemove={() => apply((s) => removePicture(s, i), 'Picture taken out of the story')}
-                  onConfirmRights={onConfirmRights}
-                  onDragEnd={() => setDropAt(null)}
-                />
+        {storyRows(blocks).map((row) => {
+          const several = row.length > 1
+          const ask = several ? row.flatMap((i) => candidateOf((blocks[i] as Placed).url) ?? []).filter(needsRights) : []
+          const items = row.map((i) => {
+            const b = blocks[i]
+            return (
+              <div data-block key={keyOf(b)}>
+                {several && i > row[0] && dropAt === i && <span data-drop-line className="absolute inset-y-0 -left-[9px] w-1 rounded-full bg-accent" />}
+                {b.kind === 'text' ? (
+                  <Markdown>{b.text}</Markdown>
+                ) : (
+                  <PlacedPicture
+                    picture={b}
+                    candidate={candidateOf(b.url)}
+                    index={i}
+                    last={i === blocks.length - 1}
+                    busy={busy}
+                    askRights={!several}
+                    onMove={(dir) => move(i, dir, b.url)}
+                    onMoveTo={() => setMoveAt(i)}
+                    onMakeMain={() => onMakeMain(b)}
+                    onCaption={() => setCaptionAt(i)}
+                    onRemove={() => apply((s) => removePicture(s, i), 'Picture taken out of the story')}
+                    onConfirmRights={onConfirmRights}
+                    onDragEnd={() => setDropAt(null)}
+                  />
+                )}
+              </div>
+            )
+          })
+          return (
+            <Fragment key={items[0].key}>
+              {gap(row[0])}
+              {several ? <div data-gallery className="site-gallery">{items}</div> : items}
+              {ask.length > 0 && (
+                <RightsBar onConfirm={() => onConfirmRights(ask[0])} className="-mt-3 mb-6">
+                  {ask.length === 1 ? 'One of these photos belongs' : `${ask.length} of these photos belong`} to {[...new Set(ask.map(ownerOf))].join(', ')}. May we publish {ask.length === 1 ? 'it' : 'them'}?
+                </RightsBar>
               )}
-            </div>
-          </Fragment>
-        ))}
+            </Fragment>
+          )
+        })}
         {gap(blocks.length)}
       </div>
 
@@ -281,6 +319,19 @@ export function StoryBody({ article, toolbar, onUpdated, onConfirmRights }: {
             onAdd={(at, chosen) => {
               setPickAt(null)
               place(at, chosen.map(asPicture))
+            }}
+          />
+        )}
+      </Modal>
+      <Modal open={movingPicture?.kind === 'picture'} title="Move the picture" onClose={() => setMoveAt(null)}>
+        {movingPicture?.kind === 'picture' && (
+          <MoveForm
+            blocks={blocks}
+            from={moveAt!}
+            onMove={(to) => {
+              focusNext.current = `${movingPicture.url}\nMove up`
+              setMoveAt(null)
+              apply((b) => movePicture(b, moveAt!, to), 'Picture moved')
             }}
           />
         )}
@@ -305,13 +356,17 @@ export function StoryBody({ article, toolbar, onUpdated, onConfirmRights }: {
   )
 }
 
-function PlacedPicture({ picture, candidate: c, index, last, busy, onMove, onCaption, onRemove, onConfirmRights, onDragEnd }: {
+function PlacedPicture({ picture, candidate: c, index, last, busy, askRights, onMove, onMoveTo, onMakeMain, onCaption, onRemove, onConfirmRights, onDragEnd }: {
   picture: Placed
   candidate?: ImageCandidate
   index: number
   last: boolean
   busy: boolean
+  /** Off beside other pictures: one question under all of them. */
+  askRights: boolean
   onMove: (dir: 'up' | 'down') => void
+  onMoveTo: () => void
+  onMakeMain: () => void
   onCaption: () => void
   onRemove: () => void
   onConfirmRights: (c: ImageCandidate) => void
@@ -331,15 +386,21 @@ function PlacedPicture({ picture, candidate: c, index, last, busy, onMove, onCap
       >
         <SafeImg src={picture.url} alt={picture.alt} draggable={false} className="block min-h-24 w-full object-contain" />
         {/* The buttons show when the picture is pointed at or reached by keyboard; always on touch screens. */}
-        <span className="absolute right-2 top-2 flex rounded-lg bg-panel/95 font-sans opacity-0 shadow-md transition-opacity focus-within:opacity-100 group-hover/pic:opacity-100 [@media(hover:none)]:opacity-100">
+        <span className="absolute right-2 top-2 flex max-w-[calc(100%-1rem)] flex-wrap justify-end rounded-lg bg-panel/95 font-sans opacity-0 shadow-md transition-opacity focus-within:opacity-100 group-hover/pic:opacity-100 [@media(hover:none)]:opacity-100">
           <span className="grid size-8 place-items-center text-muted [@media(hover:none)]:hidden" aria-hidden>
             <GripVertical className="size-4" />
           </span>
-          <IconButton label="Move up" desc="One paragraph higher" onClick={() => onMove('up')} disabled={busy || index === 0} disabledReason={wait ?? 'It is already at the start.'}>
+          <IconButton label="Move up" desc="One place earlier in the story" onClick={() => onMove('up')} disabled={busy || index === 0} disabledReason={wait ?? 'It is already at the start.'}>
             <ArrowUp className="size-4" />
           </IconButton>
-          <IconButton label="Move down" desc="One paragraph lower" onClick={() => onMove('down')} disabled={busy || last} disabledReason={wait ?? 'It is already at the end.'}>
+          <IconButton label="Move down" desc="One place later in the story" onClick={() => onMove('down')} disabled={busy || last} disabledReason={wait ?? 'It is already at the end.'}>
             <ArrowDown className="size-4" />
+          </IconButton>
+          <IconButton label="Move to…" desc="Choose the place from a list" onClick={onMoveTo} disabled={busy} disabledReason={wait}>
+            <ListOrdered className="size-4" />
+          </IconButton>
+          <IconButton label="Make it the main picture" desc="The main picture comes here instead." onClick={onMakeMain} disabled={busy} disabledReason={wait}>
+            <Star className="size-4" />
           </IconButton>
           <IconButton label="Edit caption" onClick={onCaption} disabled={busy} disabledReason={wait}>
             <Pencil className="size-4" />
@@ -350,18 +411,93 @@ function PlacedPicture({ picture, candidate: c, index, last, busy, onMove, onCap
         </span>
       </div>
       {picture.caption && <figcaption className="site-figcaption">{picture.caption}</figcaption>}
-      {c && needsRights(c) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 mt-2 rounded-lg bg-accent/10 px-3 py-2 text-left font-sans">
-          <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-            <ShieldAlert className="size-4 shrink-0 text-accent" />
-            {c.ai_edited ? `Based on a photo by ${ownerOf(c)}.` : `This photo belongs to ${ownerOf(c)}.`} May we publish it?
-          </p>
-          <Button size="sm" onClick={() => onConfirmRights(c)} tip={{ title: 'Confirm rights', description: 'Record that Potomac24 may publish this image. Your name is saved with it.' }}>
-            We have rights
-          </Button>
-        </div>
+      {askRights && c && needsRights(c) && (
+        <RightsBar onConfirm={() => onConfirmRights(c)} className="mt-2">
+          {c.ai_edited ? `Based on a photo by ${ownerOf(c)}.` : `This photo belongs to ${ownerOf(c)}.`} May we publish it?
+        </RightsBar>
       )}
     </figure>
+  )
+}
+
+function RightsBar({ children, className, onConfirm }: { children: ReactNode; className?: string; onConfirm: () => void }) {
+  return (
+    <div className={clsx('flex flex-wrap items-center justify-between gap-2 rounded-lg bg-accent/10 px-3 py-2 text-left font-sans', className)}>
+      <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+        <ShieldAlert className="size-4 shrink-0 text-accent" />
+        <span>{children}</span>
+      </p>
+      <Button size="sm" onClick={onConfirm} tip={{ title: 'Confirm rights', description: 'Record that Potomac24 may publish it. You are asked first, and your name is saved with it.' }}>
+        We have rights
+      </Button>
+    </div>
+  )
+}
+
+/** A source that is a web page we can read again (not a post, card or transcript). */
+const isPage = (s: { url: string }) => s.url.startsWith('http') && !platformOf(s.url)
+
+/** Reads the source pages for their other photos and puts them under the main picture. Nothing for drafts without a page. */
+export function SourcePhotosButton({ article, onUpdated, className }: { article: ArticleDetail; onUpdated: (d: ArticleDetail) => void; className?: string }) {
+  const get = useMutation({
+    mutationFn: () => api.sourcePhotos(article.id),
+    onSuccess: (d) => {
+      const n = storyPictures(d.body_md).length - storyPictures(article.body_md).length
+      onUpdated(d)
+      if (n > 0) toast.success(`${n} photo${n === 1 ? '' : 's'} from the source placed under the main picture`, { description: 'Drag them to another place, or take out the ones you don’t want.' })
+      else toast.info('No other photos to place', { description: 'The source has one picture, or its photos are already in the story.' })
+    },
+    onError: (e: Error) => toast.error("The source's photos weren't read", { description: e.message }),
+  })
+  if (!article.sources.some(isPage)) return null
+  const published = article.status === 'published'
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      className={className}
+      loading={get.isPending}
+      disabled={published}
+      disabledReason="This story is published. Move it back to review first."
+      icon={<Images className="size-4" />}
+      tip={{ title: 'Photos from the source', description: 'Reads the source page again and shows its other photos under the main picture. New drafts get them by themselves. No AI is used.' }}
+      onClick={() => get.mutate()}
+    >
+      {get.isPending ? 'Reading the source…' : 'Photos from the source'}
+    </Button>
+  )
+}
+
+/** The places in the story; the value is the number of the block the picture goes before. */
+function PlaceSelect({ blocks, value, skip, onChange }: { blocks: StoryBlock[]; value: number; skip?: number; onChange: (at: number) => void }) {
+  return (
+    <Select value={value} onChange={(e) => onChange(Number(e.target.value))} className="mt-1 h-9 w-full text-sm">
+      <option value={0}>At the start, under the main picture</option>
+      {blocks.map((b, i) => i !== skip && (
+        <option key={i} value={i + 1}>{i === blocks.length - 1 ? 'At the end, after' : 'After'}: {b.kind === 'picture' ? `Picture ${blocks.slice(0, i + 1).filter((x) => x.kind === 'picture').length}${b.alt ? ` (${b.alt.slice(0, 45)})` : ''}` : opening(b)}</option>
+      ))}
+    </Select>
+  )
+}
+
+function MoveForm({ blocks, from, onMove }: { blocks: StoryBlock[]; from: number; onMove: (to: number) => void }) {
+  const [to, setTo] = useState(from) // after the block before it: where it is now
+  return (
+    <form
+      className="space-y-4 p-5"
+      onSubmit={(e) => {
+        e.preventDefault()
+        onMove(to)
+      }}
+    >
+      <label className="block text-xs text-muted">
+        Where in the story
+        <PlaceSelect blocks={blocks} value={to} skip={from} onChange={setTo} />
+      </label>
+      <div className="flex justify-end">
+        <Button type="submit" variant="primary" disabled={to === from} disabledReason="It is there now. Choose another place." tip={{ title: 'Move the picture' }}>Move</Button>
+      </div>
+    </form>
   )
 }
 
@@ -511,12 +647,7 @@ function PicturePicker({ candidates, blocks, at, onUpload, onAdd }: {
       <div className="sticky bottom-0 z-10 flex flex-wrap items-end justify-between gap-3 border-t border-line-soft bg-panel px-5 py-3">
         <label className="min-w-0 flex-1 basis-60 text-xs text-muted">
           Where in the story
-          <Select value={place} onChange={(e) => setPlace(Number(e.target.value))} className="mt-1 h-9 w-full text-sm">
-            <option value={0}>At the start</option>
-            {blocks.map((b, i) => (
-              <option key={i} value={i + 1}>{i === blocks.length - 1 ? 'At the end, after' : 'After'}: {opening(b)}</option>
-            ))}
-          </Select>
+          <PlaceSelect blocks={blocks} value={place} onChange={setPlace} />
         </label>
         <Button
           variant="primary"

@@ -12,6 +12,7 @@ import json
 import logging
 from collections.abc import Callable
 from datetime import datetime, timezone
+from itertools import groupby
 from urllib.parse import urlsplit
 
 import httpx
@@ -137,13 +138,20 @@ def payload(a: GeneratedArticle, load: Callable[[str], bytes]) -> tuple[dict, li
     texts, placed = body_images.split(a.body_md)
     parts: list[str] = []
     done = 0
-    for before, line in placed:
+    for before, group in groupby(placed, key=lambda x: x[0]):
         parts.append(to_blocks("\n\n".join(texts[done:before])))
         done = before
-        p = body_images.parse(line)
-        i = add(p["url"], p["alt"], p["caption"], False)
-        if i is not None:
-            parts.append(f"[[p24-picture-{i}]]")
+        marks = []
+        for _, line in group:
+            p = body_images.parse(line)
+            i = add(p["url"], p["alt"], p["caption"], False)
+            if i is not None:
+                marks.append(f"[[p24-picture-{i}]]")
+        if len(marks) > 1:  # pictures next to each other: side by side, as on the Review page
+            parts.append(_block("gallery", '<figure class="wp-block-gallery has-nested-images columns-2 is-cropped">'
+                                + "\n\n".join(marks) + "</figure>", {"columns": 2, "linkTo": "none"}))
+        else:
+            parts += marks
     parts.append(to_blocks("\n\n".join(texts[done:])))
     return {
         "newsai_id": a.id,

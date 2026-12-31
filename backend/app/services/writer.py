@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import GeneratedArticle, GeneratedArticleSource, RawArticle, StoryCluster
-from app.services import body_images, images, news_card, originality, p24_categories, pubdate
+from app.services import body_images, images, news_card, originality, p24_categories, pubdate, source_photos
 from app.services import links as link_tools
 from app.services import story_type as story_types
 from app.services.categories import normalize_category
@@ -450,12 +450,8 @@ def image_candidates(
         pass
     if not queries:
         queries = article["tags"][:2] or [article["category"]]
-    seen = {p["url"] for p in provided or []}
-    real = []
-    for a in sources:
-        if a.image_url and a.image_url not in seen:
-            seen.add(a.image_url)
-            real.append(images.source_candidate(a.image_url, a.source.name if a.source else None, a.url))
+    real = source_photos.candidates(sources, provided)
+    seen = {c["url"] for c in (provided or []) + real}
     found = images.find_candidates([] if real else queries, [], people)
     return (provided or []) + real + [c for c in found if c["url"] not in seen]
 
@@ -549,7 +545,8 @@ def generate_from_sources(
     checks = fact_check(db, article["body_md"], sources, background=article.get("background"))
     # Apply / register / donate / volunteer / take-part links, highlighted at the end (after the checks, so
     # the box's link texts never count as copied wording or as claims).
-    if existing is not None:  # the pictures the editor placed in the story stay in it
+    if existing is not None:  # the pictures the editor placed in the story stay in it, also ones placed while it was written
+        db.refresh(existing, ["body_md", "image_candidates"])
         article["body_md"] = body_images.put_back(article["body_md"], link_tools.strip_action_box(existing.body_md))
     article["body_md"] = link_tools.with_action_box(article["body_md"], link_tools.story_action_links(sources))
     candidates = image_candidates(db, article, sources, provided_images)
@@ -562,6 +559,8 @@ def generate_from_sources(
     except news_card.CardError as e:
         log.info("No news card: %s", e)
     chosen = default_image(candidates)
+    if existing is None and chosen and chosen.get("provider") == "source":  # a source with several photos: under the main one
+        article["body_md"], _ = source_photos.under_main(article["body_md"], chosen["url"], candidates, sources)
     if existing is not None and (used := body_images.urls(existing.body_md)):
         # Pictures placed in the story stay in the list as they were (credit, confirmed rights).
         placed = {c["url"]: c for c in existing.image_candidates or [] if body_images.has(used, c.get("url"))}

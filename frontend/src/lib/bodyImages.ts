@@ -75,6 +75,29 @@ export function movePicture(body: string, from: number, to: number): string {
   return joinStory(blocks)
 }
 
+/** The picture at `url` becomes the main one: its place in the story goes to the old main picture (null: to nothing). */
+export function swapMain(body: string, url: string, old: StoryPicture | null): string {
+  const blocks = splitStory(body)
+  if (!blocks.some((b) => b.kind === 'picture' && samePicture(b.url, url))) return body
+  let free = old && !blocks.some((b) => b.kind === 'picture' && samePicture(b.url, old.url)) ? old : null
+  return joinStory(blocks.flatMap((b) => {
+    if (b.kind !== 'picture' || !samePicture(b.url, url)) return [b]
+    const put = free
+    free = null
+    return put ? [{ kind: 'picture' as const, ...put }] : []
+  }))
+}
+
+/** Block numbers in rows: pictures next to each other share one (shown side by side), everything else has its own. */
+export function storyRows(blocks: StoryBlock[]): number[][] {
+  const rows: number[][] = []
+  blocks.forEach((b, i) => {
+    if (b.kind === 'picture' && blocks[i - 1]?.kind === 'picture') rows[rows.length - 1].push(i)
+    else rows.push([i])
+  })
+  return rows
+}
+
 export const removePicture = (body: string, at: number) => joinStory(splitStory(body).filter((_, i) => i !== at))
 
 export const setCaption = (body: string, at: number, caption: string) =>

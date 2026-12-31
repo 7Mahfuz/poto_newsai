@@ -114,7 +114,7 @@ def readable(s: RawArticle) -> bool:
 
 
 def read_links(db: Session, a: GeneratedArticle) -> dict:
-    """Read the draft's source pages again and keep the links in them. {"read", "failed"}."""
+    """Read the draft's source pages again and keep the links and photos in them. {"read", "failed"}."""
     from app.services.extract import fetch_and_extract
     from app.services.fetch.http import client
 
@@ -130,6 +130,8 @@ def read_links(db: Session, a: GeneratedArticle) -> dict:
                 stats["failed"] += 1
                 continue
             s.links = (doc.links if doc else []) or []
+            s.images = doc.images if doc else s.images or []
+            s.image_url = s.image_url or (doc.image_url if doc else None)
             stats["read"] += 1
     db.commit()
     return stats

@@ -93,6 +93,8 @@ class RawArticle(Base):
     facts: Mapped[dict | None] = mapped_column(JSON)
     # Apply / register links and the links in the article: [{"url", "text", "kind"}] (services/links.py)
     links: Mapped[list | None] = mapped_column(JSON)
+    # The other photos in the page or post: [{"url", "alt"}]; None = never read (services/source_photos.py)
+    images: Mapped[list | None] = mapped_column(JSON)
     cluster_id: Mapped[int | None] = mapped_column(
         ForeignKey("story_clusters.id", ondelete="SET NULL"), index=True
     )

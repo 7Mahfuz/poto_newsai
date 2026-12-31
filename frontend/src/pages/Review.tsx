@@ -35,7 +35,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import { useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { InStoryBadge, StoryBody } from '../components/StoryBody'
+import { dragKind, InStoryBadge, SourcePhotosButton, StoryBody } from '../components/StoryBody'
 import { SitePage } from '../components/SitePage'
 import { SocialPackCard } from '../components/SocialPack'
 import { SocialBadge, SocialMark, WebsiteBadge } from '../components/SocialBadge'
@@ -59,8 +59,9 @@ import { api, mediaUrl } from '../lib/api'
 import { CATEGORY_NAMES, categoryMeta } from '../lib/categories'
 import { useConfirm } from '../lib/confirm'
 import { prepareImage, toBase64 } from '../lib/files'
-import { storyPictures, fromEditable, samePicture, toEditable } from '../lib/bodyImages'
-import { creditOf, DRAG_PICTURE, kindOf, needsRights, ownerOf, shortCredit } from '../lib/pictures'
+import { storyPictures, fromEditable, samePicture, splitStory, swapMain, toEditable } from '../lib/bodyImages'
+import { asPicture, creditOf, DRAG_PICTURE, DRAG_PLACED, kindOf, needsRights, ownerOf, shortCredit } from '../lib/pictures'
+import type { StoryPicture } from '../lib/bodyImages'
 import { ago, easternDate, host, isDateOnly, pct } from '../lib/format'
 import { alpha, inkFor } from '../lib/ink'
 import { LENGTH_PRESETS, loadRewritePrefs, MAX_WORDS, MIN_WORDS, rangeProblem, saveRewritePrefs, wordCount, wordsLabel } from '../lib/words'
@@ -176,8 +177,12 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
   const websiteSource = article.sources.find((s) => s.url && !platformOf(s.url))
   const claimSources = hoverClaim !== null ? article.fact_map?.[hoverClaim]?.source_ids ?? [] : []
 
-  const refresh = (data: ArticleDetail) => {
-    qc.setQueryData(['article', data.id], data)
+  /** Show what the server answered. Changes to the story's text or pictures still being saved are newer than an answer
+   *  to anything else, so they stay. own: the answer is to such a change itself. */
+  const refresh = (data: ArticleDetail, own = false) => {
+    const newer = qc.isMutating({ mutationKey: ['story', article.id] }) > (own ? 1 : 0)
+    qc.setQueryData<ArticleDetail>(['article', data.id], (now) =>
+      newer && now ? { ...data, body_md: now.body_md, image_url: now.image_url, image_credit: now.image_credit } : data)
     for (const key of ['articles', 'article-counts', 'dashboard', 'stories', 'story-views']) qc.invalidateQueries({ queryKey: [key] })
   }
   // Small field changes (topic, image, rating, notes): stay in edit mode if the editor is in it.
@@ -192,29 +197,49 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
   // Picking an image: show it at once, save in the background, and put the old one back if the save fails.
   const lastPick = useRef<string | null>(null)
   const pickImage = useMutation({
-    mutationFn: (c: ImageCandidate) => api.updateArticle(article.id, { image_url: c.url, image_credit: creditOf(c) }),
+    mutationKey: ['story', article.id],
+    scope: { id: `story-${article.id}` },
+    mutationFn: ({ url, credit, body_md }: MainPick) => api.updateArticle(article.id, { image_url: url, image_credit: credit, body_md }),
     onMutate: async (c) => {
       lastPick.current = c.url
       await qc.cancelQueries({ queryKey: ['article', article.id] })
       const prev = qc.getQueryData<ArticleDetail>(['article', article.id])
-      if (prev) qc.setQueryData<ArticleDetail>(['article', article.id], { ...prev, image_url: c.url, image_credit: creditOf(c) })
+      if (prev) qc.setQueryData<ArticleDetail>(['article', article.id], { ...prev, image_url: c.url, image_credit: c.credit, body_md: c.body_md ?? prev.body_md })
       return { prev }
     },
     onSuccess: (d, c) => {
       // A quicker second click wins: don't let this older answer switch the picture back.
       if (lastPick.current !== c.url) return
-      refresh(d)
-      toast.success('Image changed')
+      refresh(d, true)
+      toast.success('Main picture changed', {
+        description: c.body_md === undefined ? undefined : c.old ? 'The old one took its place in the story.' : 'It was taken out of the story, so it shows once.',
+        action: c.old && c.body_md !== undefined ? { label: 'Undo', onClick: () => makeMain(c.old!) } : undefined,
+      })
     },
     onError: (e: Error, c, ctx) => {
       if (lastPick.current === c.url && ctx?.prev) qc.setQueryData(['article', article.id], ctx.prev)
+      void qc.invalidateQueries({ queryKey: ['article', article.id] })
       toast.error("Image wasn't changed", { description: `${e.message} The previous image is back.` })
     },
   })
+  /** One already in the story changes places with the main picture, so no picture shows twice. */
+  const makeMain = (p: { url: string; caption: string }) => {
+    const now = qc.getQueryData<ArticleDetail>(['article', article.id]) ?? article
+    const c = now.image_candidates?.find((x) => samePicture(x.url, p.url))
+    const url = c?.url ?? p.url
+    if (now.image_url === url) return
+    const main = chosenImage(now)
+    const drawn = main?.provider === 'card' || main?.provider === 'design' // a news card says nothing inside the story
+    const old = now.image_url && !drawn ? (main ? asPicture(main) : { url: now.image_url, alt: '', caption: now.image_credit ?? '' }) : null
+    const body = editing ? now.body_md : swapMain(now.body_md, url, old)
+    pickImage.mutate({ url, credit: c ? creditOf(c) : p.caption, body_md: body === now.body_md ? undefined : body, old })
+  }
   const saveText = useMutation({
+    mutationKey: ['story', article.id],
+    scope: { id: `story-${article.id}` },
     mutationFn: (body: Partial<ArticleDetail>) => api.updateArticle(article.id, body),
     onSuccess: (d) => {
-      refresh(d)
+      refresh(d, true)
       setEditing(false)
       if (d.fact_check?.stale) toast.success('Text saved', { description: 'Wording was re-checked. Re-run the fact check before approving.' })
       else toast.success('Text saved')
@@ -269,6 +294,30 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
   }
   const confirmRights = async (c: ImageCandidate | null, credit?: string | null) => {
     if (!c) return
+    // The other pictures this story uses from the same owner: one answer is enough for all of them.
+    const placed = storyPictures(article.body_md)
+    const same = (article.image_candidates ?? []).filter(
+      (x) => needsRights(x) && ownerOf(x) === ownerOf(c) && (x.url === article.image_url || placed.some((p) => samePicture(p.url, x.url))),
+    )
+    if (same.length > 1) {
+      const ok = await confirm({
+        title: `Confirm we may publish these ${same.length} photos?`,
+        body: (
+          <>
+            <p>
+              This story uses {same.length} photos that belong to {ownerOf(c)}. Confirm only if Potomac24 has permission or a licence to publish them (for
+              example a wire subscription or the owner's OK).
+            </p>
+            <p>Each is published with its credit, and your name is recorded with the confirmation.</p>
+          </>
+        ),
+        confirmLabel: `Yes, for all ${same.length}`,
+        cancelLabel: 'Not sure',
+        alternative: { label: 'Only this one', onSelect: () => save.mutate({ image_rights_confirmed: true, image_rights_url: c.url }) },
+      })
+      if (ok) save.mutate({ image_rights_confirmed: true, image_rights_urls: same.map((x) => x.url) })
+      return
+    }
     const ok = await confirm({
       title: 'Confirm we may publish this image?',
       body: (
@@ -498,63 +547,11 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
           ) : (
             <>
               {article.image_url && <PictureRights article={article} onConfirmRights={() => void confirmRights(chosenImage(article), article.image_credit)} confirming={save.isPending} />}
-              <SitePage article={article} full={full} picture={<SitePicture article={article} />}>
-                <StoryBody article={article} toolbar={pictureSlot} onUpdated={refresh} onConfirmRights={(c) => void confirmRights(c)} />
+              <SitePage article={article} full={full} picture={<SitePicture article={article} onMakeMain={makeMain} />}>
+                <StoryBody article={article} toolbar={pictureSlot} onUpdated={refresh} onConfirmRights={(c) => void confirmRights(c)} onMakeMain={makeMain} />
               </SitePage>
             </>
           )}
-
-          {/* For the editor: where the story and its facts come from. */}
-          <section aria-label="Where the story comes from" className="rounded-2xl border border-line-soft bg-panel px-5 py-4">
-            {!editing && article.dek && (
-              <p className="mb-3 text-sm leading-snug">
-                <span className="text-muted">Subheadline (not shown on the story page): </span>
-                {article.dek}
-              </p>
-            )}
-            <p className="text-sm text-muted">
-              {article.sources.length > 0 && article.sources.every(isCard)
-                ? 'Based on Funding and Pitch competition cards checked by the newsroom.'
-                : article.sources.length > 0 && article.sources.every(isSubmitted)
-                ? 'Based on a transcript submitted to the newsroom.'
-                : `Based on reporting from ${[...new Set(article.sources.map((s) => s.source.name))].join(', ')}.`}
-            </p>
-            {article.fact_map && article.fact_map.length > 0 && (
-              <div className="mt-4 border-t border-line-soft pt-4">
-                <h2 className="text-sm font-semibold">Where each fact came from</h2>
-                <p className="mt-2 text-xs leading-relaxed text-faint">
-                  The facts this draft states, each with coloured dots for the sources that back it (the colours match the source cards).
-                  Hover a claim to light up its sources. A hollow red dot means no source backs that claim: check it before you approve.
-                </p>
-                <ul className="mt-4 space-y-1">
-                  {article.fact_map.map((c, i) => {
-                    const lit = hoverClaim === i || (hoverSource !== null && c.source_ids.includes(hoverSource))
-                    const dim = (hoverSource !== null && !c.source_ids.includes(hoverSource)) || (hoverClaim !== null && hoverClaim !== i)
-                    return (
-                      <li
-                        key={i}
-                        onMouseEnter={() => setHoverClaim(i)}
-                        onMouseLeave={() => setHoverClaim(null)}
-                        className={clsx('flex gap-3 rounded-lg px-3 py-2 text-sm transition-all duration-200', lit && 'bg-panel-2', dim && 'opacity-35')}
-                      >
-                        <span className="mt-1 flex shrink-0 gap-1">
-                          {c.source_ids.length === 0 && (
-                            <Tip tip={{ title: 'No source cited', description: 'This claim is not linked to any extracted source.' }}>
-                              <span className="size-2.5 rounded-full border border-danger" />
-                            </Tip>
-                          )}
-                          {c.source_ids.map((sid) => (
-                            <span key={sid} className="size-2.5 rounded-full" style={{ background: inks.get(sid) ?? 'var(--c-faint)' }} />
-                          ))}
-                        </span>
-                        <span className={clsx('leading-relaxed', lit ? 'text-ink' : 'text-muted')}>{c.claim}</span>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </div>
-            )}
-          </section>
         </div>
 
         {/* The panel's tabs stay mounted, so a typed note or a running search survives switching. */}
@@ -587,12 +584,63 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
                 ))}
               </div>
             </section>
+            {/* For the editor: where the story and its facts come from. */}
+            <section aria-label="Where the story comes from" className="rounded-2xl border border-line-soft bg-panel px-5 py-4">
+              {!editing && article.dek && (
+                <p className="mb-3 text-sm leading-snug">
+                  <span className="text-muted">Subheadline (not shown on the story page): </span>
+                  {article.dek}
+                </p>
+              )}
+              <p className="text-sm text-muted">
+                {article.sources.length > 0 && article.sources.every(isCard)
+                  ? 'Based on Funding and Pitch competition cards checked by the newsroom.'
+                  : article.sources.length > 0 && article.sources.every(isSubmitted)
+                  ? 'Based on a transcript submitted to the newsroom.'
+                  : `Based on reporting from ${[...new Set(article.sources.map((s) => s.source.name))].join(', ')}.`}
+              </p>
+              {article.fact_map && article.fact_map.length > 0 && (
+                <div className="mt-4 border-t border-line-soft pt-4">
+                  <h2 className="text-sm font-semibold">Where each fact came from</h2>
+                  <p className="mt-2 text-xs leading-relaxed text-faint">
+                    The facts this draft states, each with coloured dots for the sources that back it (the colours match the source cards above).
+                    Hover a claim to light up its sources. A hollow red dot means no source backs that claim: check it before you approve.
+                  </p>
+                  <ul className="-mx-3 mt-3 space-y-1">
+                    {article.fact_map.map((c, i) => {
+                      const lit = hoverClaim === i || (hoverSource !== null && c.source_ids.includes(hoverSource))
+                      const dim = (hoverSource !== null && !c.source_ids.includes(hoverSource)) || (hoverClaim !== null && hoverClaim !== i)
+                      return (
+                        <li
+                          key={i}
+                          onMouseEnter={() => setHoverClaim(i)}
+                          onMouseLeave={() => setHoverClaim(null)}
+                          className={clsx('flex gap-3 rounded-lg px-3 py-2 text-sm transition-all duration-200', lit && 'bg-panel-2', dim && 'opacity-35')}
+                        >
+                          <span className="mt-1 flex shrink-0 gap-1">
+                            {c.source_ids.length === 0 && (
+                              <Tip tip={{ title: 'No source cited', description: 'This claim is not linked to any extracted source.' }}>
+                                <span className="size-2.5 rounded-full border border-danger" />
+                              </Tip>
+                            )}
+                            {c.source_ids.map((sid) => (
+                              <span key={sid} className="size-2.5 rounded-full" style={{ background: inks.get(sid) ?? 'var(--c-faint)' }} />
+                            ))}
+                          </span>
+                          <span className={clsx('leading-relaxed', lit ? 'text-ink' : 'text-muted')}>{c.claim}</span>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+              )}
+            </section>
             <DatesAndLinks article={article} onUpdated={refresh} />
             <ResearchCard article={article} onUpdated={refresh} onOpenGoogle={() => setGoogleOpen(true)} />
             <Feedback article={article} onSave={(body) => save.mutate(body)} />
           </TabPanel>
           <TabPanel id="pictures" tab={tab}>
-            <ImagePicker article={article} onPick={(c) => pickImage.mutate(c)} onUpdated={refresh} />
+            <ImagePicker article={article} onPick={(c) => makeMain(asPicture(c))} onUpdated={refresh} />
           </TabPanel>
           <TabPanel id="rewrite" tab={tab}>
             <Regenerate article={article} onDone={refresh} editing={editing} onReopen={() => decide('reopen')} />
@@ -642,6 +690,8 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
     </div>
   )
 }
+
+type MainPick = { url: string; credit: string; body_md?: string; old: StoryPicture | null }
 
 const TAB_KEY = 'newsai.deskTab'
 const FULL_KEY = 'newsai.review.fullPage'
@@ -1923,18 +1973,46 @@ function HeroPicture({ full, thumb }: { full: string; thumb?: string }) {
 }
 
 /** The main picture as the site shows it, with its caption. */
-function SitePicture({ article }: { article: ArticleDetail }) {
+function SitePicture({ article, onMakeMain }: { article: ArticleDetail; onMakeMain: (p: StoryPicture) => void }) {
   const c = chosenImage(article)
+  const [over, setOver] = useState(false)
+  // A picture dropped here (from the story or from the Pictures tab) becomes the main one.
+  const drop = {
+    onDragOver: (e: React.DragEvent) => {
+      if (!['move', 'pick'].includes(dragKind(e) ?? '')) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = dragKind(e) === 'move' ? 'move' : 'copy'
+      setOver(true)
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false)
+    },
+    onDrop: (e: React.DragEvent) => {
+      setOver(false)
+      const kind = dragKind(e)
+      if (kind !== 'move' && kind !== 'pick') return
+      e.preventDefault()
+      if (kind === 'move') {
+        const b = splitStory(article.body_md)[Number(e.dataTransfer.getData(DRAG_PLACED))]
+        if (b?.kind === 'picture') onMakeMain(b)
+      } else {
+        const picked = article.image_candidates?.find((x) => x.url === e.dataTransfer.getData(DRAG_PICTURE))
+        if (picked) onMakeMain(asPicture(picked))
+      }
+    },
+  }
   if (!article.image_url)
     return (
-      <button type="button" className="site-picture site-nopicture" onClick={() => openDeskTab('pictures')}>
+      <button
+        {...drop} type="button" className="site-picture site-nopicture" onClick={() => openDeskTab('pictures')}>
         <ImageOff className="size-6" />
         No picture yet. Choose one.
       </button>
     )
   const credit = article.image_credit || (c ? creditOf(c) : '')
   return (
-    <figure>
+    <figure {...drop} className="relative">
+      {over && <span className="pointer-events-none absolute inset-0 z-10 grid place-items-center border-4 border-accent bg-canvas/70 font-sans text-sm font-medium">Make it the main picture</span>}
       <HeroPicture key={article.image_url} full={article.image_url} thumb={c?.thumb} />
       {credit && <figcaption className="site-caption">{credit}</figcaption>}
     </figure>
@@ -2224,6 +2302,7 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
         >
           {coverage.isPending ? 'Searching other coverage…' : 'Find photos in other coverage'}
         </Button>
+        <SourcePhotosButton article={article} onUpdated={onUpdated} className="h-7 px-2 text-xs" />
       </div>
       <Fold icon={<Link2 className="size-4 text-accent" />} title="Add a picture from a link">
       <form

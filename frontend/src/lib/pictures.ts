@@ -1,4 +1,5 @@
 import { host } from './format'
+import type { StoryPicture } from './bodyImages'
 import type { ImageCandidate } from './types'
 
 const PROVIDER_LABEL: Record<string, string> = {
@@ -14,6 +15,12 @@ const PROVIDER_LABEL: Record<string, string> = {
 /** The credit line for a picture. Drafts written before outlet credits said "reference only": name the site. */
 export const creditOf = (c: ImageCandidate) =>
   c.provider === 'source' && (!c.credit || c.credit.startsWith('Source outlet image')) ? `Photo: ${host(c.link || c.url)}` : c.credit
+
+/** A picture of the list as it goes into the story: with its credit as the caption. */
+export const asPicture = (c: ImageCandidate): StoryPicture => {
+  const credit = creditOf(c) || ''
+  return { url: c.url, alt: c.alt || c.person || '', caption: c.person && !credit.includes(c.person) ? `${c.person}. ${credit}` : credit }
+}
 
 /** A few words for the thumbnail label: who the photo belongs to. */
 export const shortCredit = (c: ImageCandidate) =>

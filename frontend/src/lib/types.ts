@@ -84,6 +84,8 @@ export interface RawArticleDetail extends RawArticle {
   facts: Facts | null
   /** Links found in the page (apply / register first); null = the page was read before links were kept. */
   links?: SourceLink[] | null
+  /** The other photos in the page or post; null = never read. */
+  images?: { url: string; alt: string }[] | null
 }
 
 /** What a draft is about: its badge on the Potomac24 News Review, Review page and Potomac24 Daily Desk. */
@@ -473,7 +475,7 @@ export interface Originality {
 export const DEFAULT_OVERLAP_THRESHOLD = 0.12
 
 /** What PATCH /api/articles/{id} accepts: article fields, plus confirming rights to the main image (or the one at image_rights_url). */
-export type ArticlePatch = Partial<ArticleDetail> & { image_rights_confirmed?: boolean; image_rights_url?: string }
+export type ArticlePatch = Partial<ArticleDetail> & { image_rights_confirmed?: boolean; image_rights_url?: string; image_rights_urls?: string[] }
 
 export interface ArticleDetail {
   id: number

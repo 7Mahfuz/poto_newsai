@@ -263,6 +263,8 @@ export const api = {
   openedStory: (id: number) => request<StoryViews>(`/api/articles/${id}/views`, { method: 'POST' }),
   storyViews: (id: number) => request<StoryViews>(`/api/articles/${id}/views`),
   uncheckStory: (id: number) => request<StoryViews>(`/api/articles/${id}/uncheck`, { method: 'POST' }),
+  /** Read the source pages again and show their other photos under the main picture. */
+  sourcePhotos: (id: number) => request<ArticleDetail>(`/api/articles/${id}/images/source`, { method: 'POST' }),
   findLinks: (id: number) => request<ArticleDetail>(`/api/articles/${id}/links`, { method: 'POST' }),
   /** Add or refresh the "How to get involved" box (apply / register / donate / volunteer / take-part links) at the end of the story. */
   putActionBox: (id: number) => request<ArticleDetail>(`/api/articles/${id}/action-box`, { method: 'POST' }),

@@ -80,6 +80,7 @@ def _keep(db: Session, pick: Pick, doc: Extracted, existing: RawArticle | None) 
         existing.content_hash = content_hash(doc.text)
         existing.status = "picked"
         existing.links = doc.links or None
+        existing.images = doc.images
         return existing
     src = _source_for(db, pick)
     raw = RawArticle(
@@ -93,6 +94,7 @@ def _keep(db: Session, pick: Pick, doc: Extracted, existing: RawArticle | None) 
         image_url=pick.image_url or doc.image_url,
         content_hash=content_hash(doc.text),
         links=doc.links or None,
+        images=doc.images,
         status="picked",
     )
     raw.source = src
