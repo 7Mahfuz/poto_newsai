@@ -4,7 +4,7 @@ import { Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Button, Card, Eyebrow, Input, Select, Toggle } from './ui'
+import { Button, Card, BlockHeading, Input, Select, Toggle } from './ui'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
 import { money, useClaudeStatus } from '../lib/claude'
@@ -117,7 +117,7 @@ export function ClaudeCard() {
 
   return (
     <Card className="p-5">
-      <Eyebrow>Claude (paid)</Eyebrow>
+      <BlockHeading>Claude (paid)</BlockHeading>
       <p className="mt-1 text-xs text-faint">
         Web research for a story, reading its photos and flyers, and writing and checking AI picture prompts (Review page). Everything else stays on the free AI. The key
         is set in <code className="font-mono">.env</code> (<code className="font-mono">ANTHROPIC_API_KEY</code>).
@@ -134,7 +134,7 @@ export function ClaudeCard() {
           <div>
             <div className="flex items-baseline justify-between gap-2 text-sm">
               <span className="text-muted">This month</span>
-              <span className="font-mono text-ink">
+              <span className="font-condensed text-ink">
                 {money(s.month_spent)} <span className="text-faint">of {money(s.limit)}</span>
               </span>
             </div>
@@ -147,7 +147,7 @@ export function ClaudeCard() {
               aria-label="Claude spend this month"
             >
               <div
-                className={clsx('h-full rounded-full', used >= 1 ? 'bg-danger' : used >= 0.8 ? 'bg-accent' : 'bg-success')}
+                className={clsx('h-full rounded-full', used >= 1 ? 'bg-danger' : used >= 0.8 ? 'bg-warning' : 'bg-success')}
                 style={{
                   width: `${Math.max(used * 100, s.month_spent > 0 ? 2 : 0)}%`,
                 }}
@@ -316,7 +316,7 @@ export function ClaudeCard() {
                       {f.searches ? `, ${f.searches} searches` : ''}
                     </span>
                   </dt>
-                  <dd className="font-mono text-ink">{money(f.cost)}</dd>
+                  <dd className="font-condensed text-ink">{money(f.cost)}</dd>
                 </div>
               ))}
             </dl>
@@ -394,7 +394,7 @@ export function ClaudeCard() {
                       {r.note ? <span className="text-faint"> · {r.note}</span> : null}
                     </span>
                     <span className="shrink-0 text-faint">{r.at ? ago(r.at) : ''}</span>
-                    <span className="shrink-0 font-mono text-ink">{money(r.cost)}</span>
+                    <span className="shrink-0 font-condensed text-ink">{money(r.cost)}</span>
                   </li>
                 ))}
               </ul>

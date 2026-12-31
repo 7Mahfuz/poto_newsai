@@ -29,7 +29,7 @@ const KIND_ICON: Record<OpportunityKind, typeof HandCoins> = { funding: HandCoin
 
 const TONE_STYLE: Record<DeadlineTone, string> = {
   urgent: 'bg-danger text-white',
-  soon: 'bg-accent text-on-accent',
+  soon: 'bg-warning text-panel',
   normal: 'bg-panel/90 text-ink',
   closed: 'bg-panel-2/95 text-faint line-through decoration-1',
   none: 'bg-panel/90 text-muted',
@@ -198,7 +198,7 @@ export function Opportunities({ kind }: { kind: OpportunityKind }) {
                 {STATUS_COPY[s].tab}
                 <span
                   className={clsx(
-                    'rounded-md px-1.5 font-mono text-[0.6875rem]',
+                    'rounded-md px-1.5 font-condensed text-xs',
                     s === 'review' && counts.review > 0 ? 'bg-accent/15 text-accent' : 'bg-panel-2 text-faint',
                   )}
                 >
@@ -418,7 +418,7 @@ function OpportunityCard({
             <Icon className="size-10" />
           </div>
         )}
-        <span className={clsx('absolute left-3 top-3 rounded-lg px-2.5 py-1 font-mono text-[0.6875rem] font-medium shadow-sm backdrop-blur', TONE_STYLE[due.tone])}>
+        <span className={clsx('absolute left-3 top-3 rounded-lg px-2.5 py-1 font-condensed text-xs font-medium shadow-sm backdrop-blur', TONE_STYLE[due.tone])}>
           {due.text}
         </span>
         {canWrite(o) && (
@@ -431,7 +431,7 @@ function OpportunityCard({
       </div>
 
       <div className="flex flex-1 flex-col p-5">
-        {o.organizer && <div className="truncate font-mono text-[0.6875rem] uppercase tracking-[0.12em] text-faint">{o.organizer}</div>}
+        {o.organizer && <div className="truncate font-condensed text-xs uppercase tracking-wide text-faint">{o.organizer}</div>}
         <button type="button" onClick={onEdit} className="mt-1 text-left">
           <h3 className="display text-xl font-semibold leading-snug hover:text-accent">{o.title}</h3>
         </button>
@@ -492,7 +492,7 @@ function OpportunityCard({
                   href={o.apply_url}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[0.8125rem] font-medium text-on-accent hover:bg-accent-hover"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 font-condensed text-sm font-semibold text-on-accent hover:bg-accent-hover"
                 >
                   {copy.applyButton} <ArrowUpRight className="size-4" />
                 </a>

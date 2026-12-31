@@ -158,7 +158,7 @@ export function ProviderOrder({
               >
                 <GripVertical className="size-4 shrink-0" />
               </span>
-              <span className="w-4 shrink-0 text-center font-mono text-[0.6875rem] text-faint">{index + 1}</span>
+              <span className="w-4 shrink-0 text-center font-condensed text-xs text-faint">{index + 1}</span>
               <div className="min-w-0 flex-1">
                 <div className={clsx('truncate', active ? 'text-ink' : 'text-muted')} title={item.name}>
                   {item.name}
@@ -209,7 +209,7 @@ export function ProviderOrder({
                   tip={{ title: item.on ? 'Switch off' : 'Switch on', description: item.on ? 'Skip this one.' : 'Use this one again.' }}
                 />
               ) : (
-                <span className="w-9 shrink-0 text-center font-mono text-[0.625rem] text-faint">not set</span>
+                <span className="w-9 shrink-0 text-center font-condensed text-[0.6875rem] text-faint">not set</span>
               )}
             </li>
           )

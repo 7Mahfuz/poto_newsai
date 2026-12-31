@@ -41,14 +41,14 @@ export function Button({
       {...rest}
       disabled={isDisabled}
       className={clsx(
-        'inline-flex items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap transition-all duration-150',
+        'inline-flex items-center justify-center gap-2 rounded-lg font-condensed font-semibold whitespace-nowrap transition-all duration-150',
         'disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.98]',
-        size === 'sm' ? 'h-8 px-3 text-[0.8125rem]' : 'h-10 px-4 text-sm',
-        variant === 'primary' && 'bg-accent text-on-accent hover:bg-accent-hover shadow-[0_8px_20px_-10px_var(--c-accent)]',
+        size === 'sm' ? 'h-8 px-3 text-sm' : 'h-10 px-4 text-[0.9375rem]',
+        variant === 'primary' && 'bg-accent text-on-accent hover:bg-accent-hover',
         variant === 'outline' && 'border border-line bg-panel text-ink hover:border-faint hover:bg-panel-2',
         variant === 'ghost' && 'text-muted hover:bg-panel-2 hover:text-ink',
         variant === 'danger' && 'border border-danger/30 bg-danger/10 text-danger hover:bg-danger/20',
-        variant === 'success' && 'bg-success text-on-accent hover:opacity-90',
+        variant === 'success' && 'bg-success text-panel hover:opacity-90',
         className,
       )}
     >
@@ -79,11 +79,17 @@ export function SafeImg({ className, ...props }: ImgHTMLAttributes<HTMLImageElem
 }
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={clsx('rounded-2xl border border-line-soft bg-panel/80 backdrop-blur-sm', className)}>{children}</div>
+  return <div className={clsx('border border-line bg-panel', className)}>{children}</div>
 }
 
+/** Small label above a title. */
 export function Eyebrow({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={clsx('font-mono text-[0.6875rem] tracking-[0.14em] text-faint uppercase', className)}>{children}</div>
+  return <div className={clsx('kicker', className)}>{children}</div>
+}
+
+/** Section title as on potomac24.com: blue dot, condensed capitals. */
+export function BlockHeading({ children, className }: { children: ReactNode; className?: string }) {
+  return <h2 className={clsx('block-heading', className)}>{children}</h2>
 }
 
 const inputBase =
@@ -105,7 +111,7 @@ export function Select({ tip, ...props }: SelectHTMLAttributes<HTMLSelectElement
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="block space-y-1.5">
-      <span className="text-[0.8125rem] font-medium text-muted">{label}</span>
+      <span className="font-condensed text-[0.9375rem] font-semibold text-ink">{label}</span>
       {children}
       {hint && <span className="block text-xs text-faint">{hint}</span>}
     </label>
@@ -137,7 +143,7 @@ const STATUS_STYLE: Record<ArticleStatus, string> = {
 
 export function StatusPill({ status, checked }: { status: ArticleStatus; checked?: boolean }) {
   return (
-    <span className={clsx('inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[0.6875rem] uppercase tracking-wider', STATUS_STYLE[status])}>
+    <span className={clsx('inline-flex items-center gap-1.5 border px-2 py-0.5 font-condensed text-xs uppercase tracking-wide', STATUS_STYLE[status])}>
       <span className="size-1.5 rounded-full bg-current" />
       {status === 'draft' ? (checked ? 'checked' : 'in review') : status}
     </span>
@@ -146,7 +152,7 @@ export function StatusPill({ status, checked }: { status: ArticleStatus; checked
 
 const HEALTH_COLOR: Record<Health, string> = {
   ok: 'bg-success',
-  warning: 'bg-accent',
+  warning: 'bg-warning',
   error: 'bg-danger',
   unknown: 'bg-faint',
 }
@@ -179,7 +185,7 @@ export function PageHeader({ eyebrow, title, children, actions }: { eyebrow: str
     <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div>
         <Eyebrow>{eyebrow}</Eyebrow>
-        <h1 className="display mt-2 text-4xl font-bold sm:text-5xl">{title}</h1>
+        <h1 className="display mt-2 text-3xl leading-tight sm:text-4xl">{title}</h1>
         {children && <p className="mt-2 max-w-2xl text-muted">{children}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -189,16 +195,16 @@ export function PageHeader({ eyebrow, title, children, actions }: { eyebrow: str
 
 /** Originality meter: share of wording that is the AI's own (1.0 = nothing copied). */
 export function OriginalityMeter({ score, compact }: { score: number | null; compact?: boolean }) {
-  if (score === null) return <span className="font-mono text-xs text-faint">—</span>
+  if (score === null) return <span className="font-condensed text-xs text-faint">—</span>
   const v = Math.round(score * 100)
-  const color = v >= 88 ? 'var(--c-success)' : v >= 75 ? 'var(--c-accent)' : 'var(--c-danger)'
+  const color = v >= 88 ? 'var(--c-success)' : v >= 75 ? 'var(--c-warning)' : 'var(--c-danger)'
   return (
     <Tip tip={{ title: `${v}% original wording`, description: "Share of phrasing written fresh by AI rather than matching source passages." }}>
       <span className="inline-flex items-center gap-2">
         <span className={clsx('relative overflow-hidden rounded-full bg-line', compact ? 'h-1 w-10' : 'h-1.5 w-16')}>
           <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${v}%`, background: color }} />
         </span>
-        <span className="font-mono text-xs" style={{ color }}>{v}%</span>
+        <span className="font-condensed text-xs" style={{ color }}>{v}%</span>
       </span>
     </Tip>
   )

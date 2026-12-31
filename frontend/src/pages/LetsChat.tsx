@@ -228,7 +228,7 @@ export function LetsChat() {
               aria-checked={mode === o.id}
               onClick={() => setMode(o.id)}
               className={
-                'inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-[0.8125rem] transition-colors ' +
+                'inline-flex h-8 items-center gap-1.5 rounded-md border px-3 font-condensed text-sm font-semibold transition-colors ' +
                 (mode === o.id ? 'border-accent/50 bg-accent/10 font-medium text-accent' : 'border-line text-muted hover:border-faint hover:text-ink')
               }
             >
@@ -464,7 +464,7 @@ function MessageView({ m, onRetry }: { m: Msg; onRetry?: () => void }) {
     return (
       <div className="max-w-full rounded-2xl rounded-bl-md border border-line-soft bg-panel px-4 py-3">
         <img src={m.pic.image} alt={m.content} className="max-h-[28rem] w-auto max-w-full rounded-lg border border-line-soft" />
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[0.6875rem] text-faint">
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-condensed text-xs text-faint">
           <span>Cloudflare Workers AI</span>
           <span>{m.pic.model}</span>
           <span>{Math.round(m.pic.bytes / 1024)} KB</span>
@@ -496,7 +496,7 @@ function MessageView({ m, onRetry }: { m: Msg; onRetry?: () => void }) {
       <div className="prose prose-sm max-w-none text-ink dark:prose-invert prose-p:my-2 prose-li:my-0.5 prose-headings:mt-4 prose-headings:mb-2 prose-a:text-accent prose-strong:text-ink">
         <ReactMarkdown>{m.content}</ReactMarkdown>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[0.6875rem] text-faint">
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-condensed text-xs text-faint">
         <span>{m.meta.provider_label}</span>
         <span>{m.meta.key}</span>
         <span>{m.meta.model}</span>
@@ -526,7 +526,7 @@ function Attempts({ attempts, title = 'What was tried' }: { attempts: Attempt[];
       <summary className="cursor-pointer select-none">
         {title} ({attempts.length})
       </summary>
-      <ul className="mt-1.5 space-y-1 font-mono text-[0.6875rem]">
+      <ul className="mt-1.5 space-y-1 font-condensed text-xs">
         {attempts.map((a, i) => (
           <li key={i} className="break-words">
             <span className="text-ink">{a.provider}</span>

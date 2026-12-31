@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FreeSourcesPaused } from '../components/FreeSources'
 import { clsx } from 'clsx'
-import { CircleAlert, FlaskConical, Globe, Plus, Rss, Sparkles, Trash2, X } from 'lucide-react'
+import { CircleAlert, FlaskConical, Globe, Plus, Rss, Trash2, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { NewsScan } from '../components/NewsScan'
 import { Tip } from '../components/Tooltip'
-import { Button, Card, Empty, Eyebrow, Field, HealthDot, Input, PageHeader, SafeImg, Select, Skeleton, Toggle } from '../components/ui'
+import { Button, Card, Empty, BlockHeading, Field, HealthDot, Input, PageHeader, SafeImg, Select, Skeleton, Toggle } from '../components/ui'
 import { api } from '../lib/api'
 import { CATEGORY_NAMES } from '../lib/categories'
 import { useConfirm } from '../lib/confirm'
@@ -126,7 +126,7 @@ export function Sources() {
                     <span className="font-medium hover:text-accent">{s.name}</span>
                     <span className="rounded bg-panel-2 px-1.5 py-0.5 text-[0.6875rem] text-muted">{s.category}</span>
                   </div>
-                  <div className="mt-0.5 truncate font-mono text-[0.6875rem] text-faint">{host(s.url)} · every {s.fetch_interval_min} min · {s.articles_count} articles read</div>
+                  <div className="mt-0.5 truncate font-condensed text-xs text-faint">{host(s.url)} · every {s.fetch_interval_min} min · {s.articles_count} articles read</div>
                 </button>
               </Tip>
               <div className="flex w-full items-center gap-4 sm:w-auto">
@@ -357,7 +357,7 @@ export function TestPreview({ test, loading }: { test: SourceTest | null; loadin
     <div className="rounded-xl border border-success/25 bg-success/[0.04]">
       <div className="flex items-center justify-between border-b border-line-soft px-4 py-2.5">
         <span className="text-sm text-success">Found {test.items.length} articles</span>
-        <span className="font-mono text-[0.6875rem] text-faint">via {test.method}{test.feed_url ? ` · ${host(test.feed_url)}` : ''}</span>
+        <span className="font-condensed text-xs text-faint">via {test.method}{test.feed_url ? ` · ${host(test.feed_url)}` : ''}</span>
       </div>
       <ul className="max-h-80 divide-y divide-line-soft overflow-y-auto">
         {test.items.map((i) => (
@@ -381,7 +381,7 @@ function Suggestions({ existing, onPick }: { existing: Source[]; onPick: (s: Sou
   if (!items.length) return null
   return (
     <section className="mt-10">
-      <div className="flex items-center gap-2"><Sparkles className="size-4 text-accent" /><Eyebrow>Free US sources to start with</Eyebrow></div>
+      <div className="flex items-center gap-2"><BlockHeading>Free US sources to start with</BlockHeading></div>
       <p className="mt-1 text-sm text-faint">Includes US government public-domain feeds and Creative Commons / WordPress outlets. Photos grabbed from source feeds stay marked reference until you verify their credits. Feed URLs change, so test before adding.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {items.map((s) => (
@@ -391,7 +391,7 @@ function Suggestions({ existing, onPick }: { existing: Source[]; onPick: (s: Sou
                 <span className="text-sm font-medium group-hover:text-accent">{s.name}</span>
                 <Plus className="size-4 text-faint group-hover:text-accent" />
               </div>
-              <span className="mt-1 block truncate font-mono text-[0.6875rem] text-faint">{s.category} · {host(s.url)}</span>
+              <span className="mt-1 block truncate font-condensed text-xs text-faint">{s.category} · {host(s.url)}</span>
             </button>
           </Tip>
         ))}

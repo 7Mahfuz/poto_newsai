@@ -144,7 +144,7 @@ export function NewsScan({
     <Card className={clsx('overflow-hidden', className)}>
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line-soft px-4 py-4 sm:px-5">
         <div className="max-w-2xl">
-          <h2 className="flex items-center gap-2 text-base font-semibold"><Radar className="size-4 text-accent" /> {title}</h2>
+          <h2 className="block-heading">{title}</h2>
           {modes.length > 1 && (
             <div className="mt-2 inline-flex rounded-lg border border-line-soft p-0.5" role="tablist" aria-label="What to scan">
               {modes.map((m) => (
@@ -164,7 +164,7 @@ export function NewsScan({
                     onClick={() => setModeKey(m.key)}
                     className={clsx('rounded-md px-3 py-1 text-sm transition-colors disabled:opacity-50', m.key === mode.key ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink')}
                   >
-                    {m.label} <span className="font-mono text-[0.6875rem] text-faint">{m.feedCount}</span>
+                    {m.label} <span className="font-condensed text-xs text-faint">{m.feedCount}</span>
                   </button>
                 </Tip>
               ))}
@@ -270,17 +270,17 @@ function ScanResults({ data, extraSteps }: { data: ScanResult; extraSteps?: (dat
         <span><span className="font-semibold">{data.items.length}</span> <span className="text-muted">news items</span></span>
         {data.events.length > 0 && <span><span className="font-semibold">{data.events.length}</span> <span className="text-muted">upcoming events</span></span>}
         <span>
-          <span className={clsx('font-semibold', failed.length ? 'text-accent' : 'text-success')}>{answered.length} of {data.feeds.length}</span>{' '}
+          <span className={clsx('font-semibold', failed.length ? 'text-warning' : 'text-success')}>{answered.length} of {data.feeds.length}</span>{' '}
           <span className="text-muted">feeds answered</span>
         </span>
         <Tip tip={{ title: 'Saved list', description: `Fetched ${new Date(data.scanned_at).toLocaleString()}. Press Fetch news again for newer headlines.` }}>
-          <span className="ml-auto font-mono text-[0.6875rem] text-faint">saved list · fetched {ago(data.scanned_at)}</span>
+          <span className="ml-auto font-condensed text-xs text-faint">saved list · fetched {ago(data.scanned_at)}</span>
         </Tip>
       </div>
 
       {failed.length > 0 && (
         <details className="border-b border-line-soft px-4 py-2.5 text-sm sm:px-5">
-          <summary className="cursor-pointer text-accent">{plural(failed.length, 'feed')} returned nothing. See why</summary>
+          <summary className="cursor-pointer text-warning">{plural(failed.length, 'feed')} returned nothing. See why</summary>
           <ul className="mt-2 space-y-1 text-muted">
             {failed.map((f) => <li key={f.feed_id}><span className="text-ink">{f.org_name} · {f.label}:</span> {f.error}</li>)}
           </ul>
@@ -301,7 +301,7 @@ function ScanResults({ data, extraSteps }: { data: ScanResult; extraSteps?: (dat
                     onClick={() => setKind(k.key)}
                     className={clsx('rounded-md px-3 py-1.5 text-sm transition-colors', current.key === k.key ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink')}
                   >
-                    {k.label} <span className="font-mono text-[0.6875rem] text-faint">{k.items.length}</span>
+                    {k.label} <span className="font-condensed text-xs text-faint">{k.items.length}</span>
                   </button>
                 </Tip>
               ))}
@@ -375,7 +375,7 @@ function Guide() {
     <ol className="grid gap-px border-b border-line-soft bg-line-soft sm:grid-cols-3">
       {steps.map((st, n) => (
         <li key={st.title} className="flex gap-3 bg-panel px-4 py-3 sm:px-5">
-          <span className="grid size-6 shrink-0 place-items-center rounded-md bg-accent/12 font-mono text-[0.6875rem] text-accent">{n + 1}</span>
+          <span className="grid size-6 shrink-0 place-items-center rounded-md bg-accent/12 font-condensed text-xs text-accent">{n + 1}</span>
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 text-sm font-medium"><st.icon className="size-3.5 text-faint" />{st.title}</p>
             <p className="mt-0.5 text-xs text-muted">{st.body}</p>
@@ -402,7 +402,7 @@ function OrgChip({ active, onClick, label, count }: { active: boolean; onClick: 
           active ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line-soft text-muted hover:border-line hover:text-ink',
         )}
       >
-        {label} <span className="ml-0.5 font-mono text-[0.625rem] text-faint">{count}</span>
+        {label} <span className="ml-0.5 font-condensed text-[0.6875rem] text-faint">{count}</span>
       </button>
     </Tip>
   )
@@ -434,7 +434,7 @@ function Timeline({ items, expandAll, picked, onPick, onWriteOne }: { items: Sca
                     hint={plural(m.days.length, 'day')} />
                   {open.has(m.key) && m.days.map((d) => (
                     <div key={d.key} className="px-4 pb-2 sm:px-5 sm:pl-14">
-                      <div className="flex items-center gap-2 py-2 font-mono text-[0.6875rem] uppercase tracking-[0.12em] text-faint">
+                      <div className="flex items-center gap-2 py-2 font-condensed text-xs uppercase tracking-wide text-faint">
                         <CalendarDays className="size-3.5" /> {dayHeading(d.date)} <span className="normal-case tracking-normal">· {d.items.length}</span>
                       </div>
                       <ul className="divide-y divide-line-soft rounded-xl border border-line-soft">
@@ -483,7 +483,7 @@ function GroupHeader({ level, open, onClick, label, count, hint }: { level: 'yea
       >
         <Icon className="size-4 shrink-0 text-faint" />
         <span className={level === 'year' ? 'display text-xl font-semibold' : 'text-sm font-semibold'}>{label}</span>
-        <span className="rounded-md bg-panel-2 px-1.5 py-0.5 font-mono text-[0.6875rem] text-muted">{count}</span>
+        <span className="rounded-md bg-panel-2 px-1.5 py-0.5 font-condensed text-xs text-muted">{count}</span>
         {hint && !open && <span className="truncate text-xs text-faint">{hint}</span>}
       </button>
     </Tip>
@@ -537,7 +537,7 @@ function ScanRow({ item, picked, onPick, onWriteOne }: { item: ScanItem } & Pick
                     <FileCheck2 className="size-3" /> Draft written
                   </span>
                 )}
-                <span className="truncate font-mono">
+                <span className="truncate font-condensed">
                   {time && <>{time} · </>}
                   {outlet !== item.org_name ? <>by <span className="text-muted">{outlet}</span></> : host(item.url)}
                 </span>
@@ -577,7 +577,7 @@ function ArticleReader({ item, isPicked, canPick, onPick, onWriteOne }: { item: 
         </article>
       ) : (
         <div className="text-sm">
-          <p className="flex items-center gap-2 text-muted"><CircleAlert className="size-4 text-accent" /> {doc?.error ?? (read.error as Error | null)?.message ?? "Couldn't read this page."}</p>
+          <p className="flex items-center gap-2 text-muted"><CircleAlert className="size-4 text-warning" /> {doc?.error ?? (read.error as Error | null)?.message ?? "Couldn't read this page."}</p>
           {item.summary && <p className="mt-2 text-muted"><span className="text-faint">From the feed:</span> {item.summary}</p>}
           <p className="mt-2 text-xs text-faint">The AI can't write from a page it can't read, so this one would be skipped in a story.</p>
         </div>
@@ -585,7 +585,7 @@ function ArticleReader({ item, isPicked, canPick, onPick, onWriteOne }: { item: 
       <div className="mt-4 flex flex-wrap gap-2">
         {item.article_id && (
           <Tip tip={{ title: 'Open the draft', description: 'A draft was already written from this article. Open it instead of paying the AI to write it again.' }}>
-            <Link to={`/review/${item.article_id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[0.8125rem] font-medium text-on-accent hover:bg-accent-hover">
+            <Link to={`/review/${item.article_id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 font-condensed text-sm font-semibold text-on-accent hover:bg-accent-hover">
               <FileCheck2 className="size-4" /> Open the draft
             </Link>
           </Tip>
@@ -618,7 +618,7 @@ function ArticleReader({ item, isPicked, canPick, onPick, onWriteOne }: { item: 
           {isPicked ? 'Picked · remove' : onWriteOne ? 'Combine with other articles' : 'Add to this story'}
         </Button>
         <Tip tip={{ title: 'Open original page', description: `Open ${host(item.url)} in a new tab.` }}>
-          <a href={item.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 text-[0.8125rem] text-ink hover:bg-panel-2">
+          <a href={item.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 font-condensed text-sm font-semibold text-ink hover:bg-panel-2">
             Open original <ExternalLink className="size-3.5" />
           </a>
         </Tip>
@@ -823,8 +823,8 @@ function WriteDialog({
         </div>
 
         {existing && (
-          <div role="alert" className="mt-5 rounded-xl border border-accent/40 bg-accent/5 p-4 text-sm">
-            <p className="flex items-center gap-2 font-medium"><FileCheck2 className="size-4 text-accent" /> Already written</p>
+          <div role="alert" className="mt-5 rounded-xl border border-warning/40 bg-warning/5 p-4 text-sm">
+            <p className="flex items-center gap-2 font-medium"><FileCheck2 className="size-4 text-warning" /> Already written</p>
             <p className="mt-1 text-muted">{existing.message}</p>
           </div>
         )}

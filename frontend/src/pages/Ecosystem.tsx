@@ -11,7 +11,7 @@ import { toast } from 'sonner'
 import { ForceGraph } from '../components/ForceGraph'
 import type { FGLink, FGNode } from '../components/ForceGraph'
 import { Tip } from '../components/Tooltip'
-import { Button, Card, Empty, Eyebrow, Field, Input, PageHeader, Select, Skeleton } from '../components/ui'
+import { Button, Card, Empty, BlockHeading, Eyebrow, Field, Input, PageHeader, Select, Skeleton } from '../components/ui'
 import { useConfirm } from '../lib/confirm'
 import { ago, friendlyAiError, plural } from '../lib/format'
 import { KIND_STYLE, RELATION_WORDS, mapApi } from '../lib/newsroom'
@@ -81,9 +81,9 @@ function BuildPanel({ status, onBuild, building }: { status: MapStatus | undefin
 }
 
 function Citation({ refId, record }: { refId: string; record: AskRecord | undefined }) {
-  if (!record) return <span className="font-mono text-xs text-faint">[{refId}]</span>
+  if (!record) return <span className="font-condensed text-xs text-faint">[{refId}]</span>
   const chip = (
-    <span className="mx-0.5 inline-flex -translate-y-px items-center rounded bg-accent/12 px-1 font-mono text-[0.6875rem] font-semibold text-accent hover:bg-accent/25">
+    <span className="mx-0.5 inline-flex -translate-y-px items-center rounded bg-accent/12 px-1 font-condensed text-xs font-semibold text-accent hover:bg-accent/25">
       {refId}
     </span>
   )
@@ -135,7 +135,7 @@ function AskBox({ onFocusName }: { onFocusName: (name: string) => void }) {
       {!asked && !ask.isPending && (
         <div className="flex flex-wrap gap-2 border-t border-line-soft px-4 py-3">
           {EXAMPLES.map((q) => (
-            <button key={q} type="button" onClick={() => send(q)} className="rounded-full border border-line px-3 py-1 text-xs text-muted transition-colors hover:border-accent hover:text-accent">
+            <button key={q} type="button" onClick={() => send(q)} className="border border-line px-3 py-1 text-xs text-muted transition-colors hover:border-accent hover:text-accent">
               {q}
             </button>
           ))}
@@ -176,7 +176,7 @@ function AskBox({ onFocusName }: { onFocusName: (name: string) => void }) {
             <div className="mt-3 flex flex-wrap gap-1.5">
               {asked.a.records.filter((r) => r.cited).map((r) => (
                 <span key={r.ref} className="inline-flex max-w-xs items-center gap-1.5 truncate rounded-md bg-panel-2 px-2 py-0.5 text-xs text-muted">
-                  <b className="font-mono text-accent">{r.ref}</b> <span className="truncate">{r.title}</span>
+                  <b className="font-condensed text-accent">{r.ref}</b> <span className="truncate">{r.title}</span>
                   {r.url && <a href={r.url} target="_blank" rel="noreferrer" aria-label={`Open ${r.title}`}><ArrowUpRight className="size-3" /></a>}
                 </span>
               ))}
@@ -185,7 +185,7 @@ function AskBox({ onFocusName }: { onFocusName: (name: string) => void }) {
           {asked.a.follow_ups.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2">
               {asked.a.follow_ups.map((q) => (
-                <button key={q} type="button" onClick={() => send(q)} className="inline-flex items-center gap-1 rounded-full border border-line px-3 py-1 text-xs text-muted hover:border-accent hover:text-accent">
+                <button key={q} type="button" onClick={() => send(q)} className="inline-flex items-center gap-1 border border-line px-3 py-1 text-xs text-muted hover:border-accent hover:text-accent">
                   <ArrowRight className="size-3" /> {q}
                 </button>
               ))}
@@ -261,7 +261,7 @@ function EntityPanel({ id, onSelect, onClose }: { id: number; onSelect: (id: num
       <div className="mt-5 min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
         {e.connections.length > 0 && (
           <section>
-            <Eyebrow>Connections · {e.connections.length}</Eyebrow>
+            <BlockHeading>Connections · {e.connections.length}</BlockHeading>
             <ul className="mt-2 space-y-1.5">
               {e.connections.slice(0, 40).map((c) => (
                 <li key={`${c.id}-${c.relation}-${c.outgoing}`}>
@@ -270,7 +270,7 @@ function EntityPanel({ id, onSelect, onClose }: { id: number; onSelect: (id: num
                     <span className="min-w-0 flex-1">
                       <span className="text-faint">{(RELATION_WORDS[c.relation] ?? RELATION_WORDS.related)[c.outgoing ? 0 : 1]} </span>
                       <span className="font-medium group-hover:text-accent">{c.name}</span>
-                      {c.count > 1 && <span className="ml-1 font-mono text-[0.6875rem] text-faint">×{c.count}</span>}
+                      {c.count > 1 && <span className="ml-1 font-condensed text-xs text-faint">×{c.count}</span>}
                       {c.evidence[0] && <span className="block truncate text-xs text-faint">{c.evidence[0]}</span>}
                     </span>
                   </button>
@@ -280,12 +280,12 @@ function EntityPanel({ id, onSelect, onClose }: { id: number; onSelect: (id: num
           </section>
         )}
         <section>
-          <Eyebrow>Timeline · {e.timeline.length}</Eyebrow>
+          <BlockHeading>Timeline · {e.timeline.length}</BlockHeading>
           <ol className="relative mt-3 space-y-3 border-l border-line pl-4">
             {e.timeline.map((t) => (
               <li key={`${t.source_type}-${t.source_id}`} className="relative">
                 <span className="absolute -left-[21px] top-1.5 size-2.5 rounded-full border-2 border-panel bg-accent" />
-                <p className="font-mono text-[0.6875rem] uppercase tracking-wider text-faint">{t.date ?? 'undated'} · {SOURCE_LABEL[t.source_type] ?? t.source_type}</p>
+                <p className="font-condensed text-xs uppercase tracking-wide text-faint">{t.date ?? 'undated'} · {SOURCE_LABEL[t.source_type] ?? t.source_type}</p>
                 {t.url ? (
                   <a href={t.url} target="_blank" rel="noreferrer" className="text-sm font-medium hover:text-accent hover:underline">{t.title} <ArrowUpRight className="inline size-3" /></a>
                 ) : t.app ? (
@@ -343,7 +343,7 @@ function MergeForm({ e, saving, onMerge, onCancel }: { e: EntityDetail; saving: 
               }}
               className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-panel-2"
             >
-              <KindDot kind={r.kind} /> <span className="flex-1 truncate">{r.name}</span> <span className="font-mono text-xs text-faint">{r.mentions}</span>
+              <KindDot kind={r.kind} /> <span className="flex-1 truncate">{r.name}</span> <span className="font-condensed text-xs text-faint">{r.mentions}</span>
             </button>
           </li>
         ))}
@@ -357,13 +357,13 @@ function MergeForm({ e, saving, onMerge, onCancel }: { e: EntityDetail; saving: 
 function Legend({ kinds, counts, onToggle, children }: { kinds: Set<EntityKind>; counts: Partial<Record<EntityKind, number>>; onToggle: (k: EntityKind) => void; children?: ReactNode }) {
   return (
     <div>
-      <Eyebrow>Show</Eyebrow>
+      <BlockHeading>Show</BlockHeading>
       <ul className="mt-2 space-y-1">
         {KINDS.map((k) => (
           <li key={k}>
             <button type="button" aria-pressed={kinds.has(k)} onClick={() => onToggle(k)} className={clsx('flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm transition-opacity hover:bg-panel-2', !kinds.has(k) && 'opacity-40')}>
               <KindDot kind={k} /> <span className="flex-1 text-left">{KIND_STYLE[k].plural}</span>
-              <span className="font-mono text-xs text-faint">{counts[k] ?? 0}</span>
+              <span className="font-condensed text-xs text-faint">{counts[k] ?? 0}</span>
             </button>
           </li>
         ))}
@@ -476,7 +476,7 @@ export function Ecosystem() {
                   </ul>
                 )}
               </div>
-              <span className="pointer-events-auto self-start rounded-lg bg-panel/90 px-2.5 py-1.5 font-mono text-[0.6875rem] text-faint backdrop-blur">
+              <span className="pointer-events-auto self-start rounded-lg bg-panel/90 px-2.5 py-1.5 font-condensed text-xs text-faint backdrop-blur">
                 {visible.length} of {graph.data?.total_entities ?? 0} shown · scroll to zoom · drag to move
               </span>
             </div>
@@ -489,13 +489,13 @@ export function Ecosystem() {
                 <Legend kinds={kinds} counts={graph.data?.kinds ?? {}} onToggle={(k) => setKinds((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })} />
                 {hubs.length > 0 && (
                   <div>
-                    <Eyebrow>Most connected</Eyebrow>
+                    <BlockHeading>Most connected</BlockHeading>
                     <ul className="mt-2 space-y-1">
                       {hubs.map((n) => (
                         <li key={n.id}>
                           <button type="button" onClick={() => focusOn(n.id)} className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-panel-2">
                             <KindDot kind={n.kind} /> <span className="flex-1 truncate">{n.name}</span>
-                            <span className="font-mono text-xs text-faint">{n.degree}</span>
+                            <span className="font-condensed text-xs text-faint">{n.degree}</span>
                           </button>
                         </li>
                       ))}

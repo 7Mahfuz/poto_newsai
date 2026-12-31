@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
 import {
-  AudioLines,
   BookA,
   CircleAlert,
   CircleCheck,
@@ -10,7 +9,6 @@ import {
   FileAudio,
   FilePlus2,
   LoaderCircle,
-  MessageSquareText,
   Mic,
   Newspaper,
   Pause,
@@ -399,8 +397,7 @@ export function RecordTranscribe() {
 
           <Card className="p-4 sm:p-5">
             <div className="flex flex-wrap items-center gap-2">
-              <AudioLines className="size-4 text-accent" />
-              <h2 className="text-base font-semibold">Transcript</h2>
+              <h2 className="block-heading">Transcript</h2>
               <SaveState dirty={dirty} saved={Boolean(d.saved)} saving={save.isPending} empty={chars === 0} />
             </div>
             <Input
@@ -474,14 +471,14 @@ export function RecordTranscribe() {
               />
               {editLocked && (
                 <div className="pointer-events-none absolute inset-0 grid place-items-center">
-                  <span className="flex items-center gap-2 rounded-full border border-line bg-panel px-3 py-1.5 text-sm text-muted shadow">
+                  <span className="flex items-center gap-2 border border-line bg-panel px-3 py-1.5 text-sm text-muted shadow">
                     <LoaderCircle className="size-4 animate-spin text-accent" />
                     {ai === 'polish' ? 'Polishing… long transcripts take a minute' : ai === 'revise' ? 'Making your change…' : 'Applying corrections…'}
                   </span>
                 </div>
               )}
             </div>
-            <div id="record-meter" className="mt-1.5 flex flex-wrap justify-between gap-2 font-mono text-[0.6875rem] text-faint">
+            <div id="record-meter" className="mt-1.5 flex flex-wrap justify-between gap-2 font-condensed text-xs text-faint">
               <span>
                 {words.toLocaleString()} words{d.duration ? ` · ${longDuration(d.duration)} of audio` : ''}
               </span>
@@ -536,8 +533,7 @@ export function RecordTranscribe() {
 
           <Card className="p-4 sm:p-5">
             <div className="flex items-center gap-2">
-              <MessageSquareText className="size-4 text-accent" />
-              <h2 className="text-base font-semibold">Ask the AI to change it</h2>
+              <h2 className="block-heading">Ask the AI to change it</h2>
             </div>
             <p className="mt-1 text-sm text-muted">Say what you want in your own words. The AI changes only that, never invents what wasn't said, and you can undo it.</p>
             <Textarea
@@ -725,7 +721,7 @@ function RecorderCard({ language, setLanguage }: { language: string; setLanguage
 
 function Clock() {
   const ms = rec.useRecorderClock()
-  return <div className="display mt-0.5 font-mono text-3xl tabular-nums">{mmss(ms / 1000)}</div>
+  return <div className="display mt-0.5 font-condensed text-3xl tabular-nums">{mmss(ms / 1000)}</div>
 }
 
 /** Input level, drawn straight to the DOM so the page doesn't re-render 60 times a second. */
@@ -770,7 +766,7 @@ function PartRow({ part }: { part: rec.Part }) {
           )}
         </span>
         <span className="min-w-0 truncate font-medium">{part.label}</span>
-        <span className="font-mono text-[0.6875rem] text-faint">{part.seconds != null ? mmss(part.seconds) : ''}</span>
+        <span className="font-condensed text-xs text-faint">{part.seconds != null ? mmss(part.seconds) : ''}</span>
         <span className="text-xs text-muted">
           {part.status === 'done'
             ? `${plural(part.words ?? 0, 'word')} added`
@@ -817,7 +813,7 @@ function SavedList({ currentId, onOpen, onDelete, disabled }: { currentId: numbe
   const items = (list.data ?? []).filter((r) => !filter.trim() || `${r.title} ${r.preview}`.toLowerCase().includes(filter.trim().toLowerCase()))
   return (
     <Card className="p-4 sm:p-5">
-      <h2 className="text-base font-semibold">
+      <h2 className="block-heading">
         Saved transcripts {list.data && <span className="text-xs font-normal text-faint">{list.data.length}</span>}
       </h2>
       {(list.data?.length ?? 0) > 6 && <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search saved transcripts" className="mt-3 h-8 text-xs" aria-label="Search saved transcripts" />}
@@ -834,7 +830,7 @@ function SavedList({ currentId, onOpen, onDelete, disabled }: { currentId: numbe
               <Tip disabled={disabled} block tip={{ title: 'Open', description: r.preview || 'Open this transcript in the editor.', disabledReason: 'Finish the recording or AI change first.' }}>
                 <button onClick={() => onOpen(r.id)} disabled={disabled} className="min-w-0 flex-1 text-left disabled:cursor-not-allowed">
                   <div className="truncate text-sm font-medium">{r.title}</div>
-                  <div className="mt-0.5 font-mono text-[0.6875rem] text-faint">
+                  <div className="mt-0.5 font-condensed text-xs text-faint">
                     {ago(r.updated_at)} · {r.words.toLocaleString()} words{r.duration_seconds ? ` · ${longDuration(r.duration_seconds)}` : ''}
                   </div>
                 </button>
@@ -914,8 +910,7 @@ function CorrectionsCard({
   return (
     <Card className="p-4 sm:p-5">
       <div className="flex items-center gap-2">
-        <SpellCheck className="size-4 text-accent" />
-        <h2 className="text-base font-semibold">Master corrections</h2>
+        <h2 className="block-heading">Master corrections</h2>
         <span className="text-xs text-faint">{items.length || ''}</span>
       </div>
       <p className="mt-1 text-sm text-muted">
@@ -986,7 +981,7 @@ function SaveState({ dirty, saved, saving, empty }: { dirty: boolean; saved: boo
   if (empty) return null
   const label = saving ? 'Saving…' : dirty ? (saved ? 'Unsaved changes' : 'Not saved yet') : 'Saved'
   return (
-    <span className={clsx('ml-auto rounded-md px-2 py-0.5 font-mono text-[0.6875rem]', dirty ? 'bg-accent/10 text-accent' : 'bg-success/10 text-success')}>
+    <span className={clsx('ml-auto rounded-md px-2 py-0.5 font-condensed text-xs', dirty ? 'bg-accent/10 text-accent' : 'bg-success/10 text-success')}>
       {label}
     </span>
   )

@@ -7,12 +7,12 @@ import { ChevronDown } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { AppConfig, KeyUsage } from '../lib/types'
 import { ApifyTokensPanel, useApifyTokens } from './ApifyTokens'
-import { Card, Eyebrow } from './ui'
+import { Card, BlockHeading } from './ui'
 
 type Tone = 'ok' | 'warn' | 'bad' | 'off'
 const TONE: Record<Tone, { dot: string; text: string }> = {
   ok: { dot: 'bg-success', text: 'text-success' },
-  warn: { dot: 'bg-accent', text: 'text-accent' },
+  warn: { dot: 'bg-warning', text: 'text-warning' },
   bad: { dot: 'bg-danger', text: 'text-danger' },
   off: { dot: 'bg-faint', text: 'text-faint' },
 }
@@ -91,7 +91,7 @@ export function ConnectionsCard({ config }: { config: AppConfig }) {
 
   return (
     <Card className="p-5">
-      <Eyebrow>Connections</Eyebrow>
+      <BlockHeading>Connections</BlockHeading>
       <p className="mt-1 text-xs text-faint">Click a provider to see its keys and their health.</p>
       <ul className="mt-3 divide-y divide-line-soft">
         {providers(config).map((p) => {
@@ -108,8 +108,8 @@ export function ConnectionsCard({ config }: { config: AppConfig }) {
               >
                 <span className={clsx('size-2 shrink-0 rounded-full', TONE[st.tone].dot)} />
                 <span className="min-w-0 flex-1 truncate text-muted">{p.name}</span>
-                {p.count && p.count.n > 0 && <span className="font-mono text-[0.6875rem] text-faint">{plural(p.count.n, p.count.unit)}</span>}
-                <span className={clsx('font-mono text-[0.6875rem]', TONE[st.tone].text)}>{st.label}</span>
+                {p.count && p.count.n > 0 && <span className="font-condensed text-xs text-faint">{plural(p.count.n, p.count.unit)}</span>}
+                <span className={clsx('font-condensed text-xs', TONE[st.tone].text)}>{st.label}</span>
                 <ChevronDown className={clsx('size-3.5 shrink-0 text-faint transition-transform', isOpen && 'rotate-180')} />
               </button>
               {isOpen && (
@@ -124,13 +124,13 @@ export function ConnectionsCard({ config }: { config: AppConfig }) {
                   ) : (
                     <>
                       {keys.length > 0 ? (
-                        <ul className="space-y-1 font-mono text-[0.6875rem]">
+                        <ul className="space-y-1 font-condensed text-xs">
                           {keys.map((k) => (
                             <li key={k.key} className="flex items-center gap-3 text-muted">
-                              <span className={clsx('size-1.5 rounded-full', k.cooling_down_s > 0 ? 'bg-accent' : 'bg-success')} />
+                              <span className={clsx('size-1.5 rounded-full', k.cooling_down_s > 0 ? 'bg-warning' : 'bg-success')} />
                               <span className="w-12 text-ink">{k.key}</span>
                               <span className="flex-1">{k.calls} calls</span>
-                              <span className={k.rate_limited ? 'text-accent' : 'text-faint'}>
+                              <span className={k.rate_limited ? 'text-warning' : 'text-faint'}>
                                 {k.cooling_down_s > 0 ? `resting ${k.cooling_down_s}s` : `${k.rate_limited} limits hit`}
                               </span>
                             </li>

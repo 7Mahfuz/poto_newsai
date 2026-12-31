@@ -311,7 +311,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
           {stream !== 'general' && <SourceListButton stream={stream} />}
           {general && (
             <Tip tip={{ title: 'Regional brief', description: 'One report for editors: top stories, universities, business leaders, upcoming events, open funding and leads for reporters.' }}>
-              <Link to="/general/brief" className="inline-flex h-9 items-center gap-2 rounded-lg border border-line px-3.5 text-sm font-medium hover:border-faint">
+              <Link to="/general/brief" className="inline-flex h-9 items-center gap-2 rounded-lg border border-line px-3.5 font-condensed text-sm font-semibold hover:border-faint">
                 <FileText className="size-4" /> Regional brief
               </Link>
             </Tip>
@@ -323,7 +323,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
             onClick={() => setPanel(true)}
           >
             {panelName}
-            {filterCount > 0 && <span className="rounded-full bg-on-accent/20 px-1.5 font-mono text-[0.6875rem]" aria-label={`${filterCount} on`}>{filterCount}</span>}
+            {filterCount > 0 && <span className="bg-on-accent/20 px-1.5 font-condensed text-xs" aria-label={`${filterCount} on`}>{filterCount}</span>}
           </Button>
         </div>
       </header>
@@ -347,7 +347,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
                 >
                   {active && <motion.span layoutId="queue-tab" className="absolute inset-0 rounded-lg bg-panel-2" transition={{ type: 'spring', duration: 0.35 }} />}
                   <span className="relative">{t.label}</span>
-                  <span className={clsx('relative font-mono text-[0.6875rem]', active ? 'text-accent' : 'text-faint')}>{n}</span>
+                  <span className={clsx('relative font-condensed text-xs', active ? 'text-accent' : 'text-faint')}>{n}</span>
                 </button>
               </Tip>
             )
@@ -408,7 +408,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
         <ActiveFilter label={rangeText.charAt(0).toUpperCase() + rangeText.slice(1)} onOpen={() => setPanel(true)} onRemove={isDefault && !allDays ? undefined : () => setDays(yesterday, today)} />
         {status === 'draft' && loaded && !allDays && orgs.all && waiting !== undefined && waiting > (counts.draft ?? 0) && (
           <Tip tip={{ title: 'Show all days', description: 'Every draft waiting in review, whatever day it was written.' }}>
-            <button type="button" onClick={showAllDays} className="rounded-lg px-1.5 py-1 text-accent hover:underline">{counts.draft ?? 0} of {waiting} waiting · Show all days</button>
+            <button type="button" onClick={showAllDays} className="rounded-lg px-1.5 py-1 font-medium text-accent hover:underline">{counts.draft ?? 0} of {waiting} waiting · Show all days</button>
           </Tip>
         )}
         {withChecked && checkedCount > 0 && (
@@ -624,7 +624,7 @@ export function Queue({ stream = 'p24' }: { stream?: NewsStream }) {
               >
                 Previous
               </Button>
-              <span className="font-mono text-xs text-faint">page {page} of {pages}</span>
+              <span className="font-condensed text-xs text-faint">page {page} of {pages}</span>
               <Button
                 size="sm"
                 disabled={page >= pages}
@@ -670,7 +670,7 @@ function HiddenOutlets({
           <span
             key={x.name}
             className={clsx(
-              'flex min-w-0 max-w-full items-center rounded-full border text-[0.8125rem] transition-colors',
+              'flex min-w-0 max-w-full items-center border text-[0.8125rem] transition-colors',
               x.on ? 'border-line bg-panel-2 text-muted' : 'border-accent/50 bg-accent/10 text-ink',
             )}
           >
@@ -685,7 +685,7 @@ function HiddenOutlets({
               <button type="button" onClick={() => onToggle(x.name)} aria-pressed={x.on} className="flex items-center gap-1.5 py-1.5 pl-3 pr-1.5">
                 {x.on ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
                 <span className={clsx('max-w-[11rem] truncate sm:max-w-[16rem]', x.on && 'line-through decoration-faint')}>{x.name}</span>
-                {x.on && loaded && <span className="font-mono text-[0.6875rem] text-faint">{n ?? 0}</span>}
+                {x.on && loaded && <span className="font-condensed text-xs text-faint">{n ?? 0}</span>}
               </button>
             </Tip>
             <Tip tip={{ title: 'Remove from the list', description: `Take ${x.name} off the hidden list: its drafts show again. Add it back from the menu.` }}>
@@ -693,7 +693,7 @@ function HiddenOutlets({
                 type="button"
                 onClick={() => onRemove(x.name)}
                 aria-label={`Remove ${x.name} from hidden outlets`}
-                className="mr-1 grid size-5 place-items-center rounded-full text-faint hover:bg-panel hover:text-ink"
+                className="mr-1 grid size-5 place-items-center text-faint hover:bg-panel hover:text-ink"
               >
                 <X className="size-3" />
               </button>
@@ -784,13 +784,13 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 /** One filter in use, on the page: press it to change it, × to take it off. */
 function ActiveFilter({ label, onOpen, onRemove, removeLabel = 'Remove' }: { label: string; onOpen: () => void; onRemove?: () => void; removeLabel?: string }) {
   return (
-    <span className={clsx('flex min-w-0 max-w-full items-center rounded-full border', onRemove ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line bg-panel text-muted')}>
+    <span className={clsx('flex min-w-0 max-w-full items-center border', onRemove ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line bg-panel text-muted')}>
       <Tip tip={{ title: 'Change this filter', description: 'Opens the filters.' }}>
         <button type="button" onClick={onOpen} className={clsx('max-w-[18rem] truncate py-1 pl-3 hover:text-ink', onRemove ? 'pr-1' : 'pr-3')}>{label}</button>
       </Tip>
       {onRemove && (
         <Tip tip={{ title: removeLabel, description: label }}>
-          <button type="button" onClick={onRemove} aria-label={`${removeLabel}: ${label}`} className="mr-1 grid size-6 place-items-center rounded-full text-faint hover:bg-panel hover:text-ink">
+          <button type="button" onClick={onRemove} aria-label={`${removeLabel}: ${label}`} className="mr-1 grid size-6 place-items-center text-faint hover:bg-panel hover:text-ink">
             <X className="size-3.5" />
           </button>
         </Tip>
@@ -813,7 +813,7 @@ function TypeChip({ label, icon: Icon, tone, count, active, onClick, desc }: { l
       >
         {Icon ? <Icon className="size-3.5" /> : <LayoutGrid className="size-3.5" />}
         {label}
-        <span className={clsx('font-mono text-[0.6875rem]', active ? 'opacity-80' : 'text-faint')}>{count}</span>
+        <span className={clsx('font-condensed text-xs', active ? 'opacity-80' : 'text-faint')}>{count}</span>
       </button>
     </Tip>
   )
@@ -831,14 +831,14 @@ function TopicChip({ label, icon: Icon, count, active, onClick, desc }: { label:
         onClick={onClick}
         aria-pressed={active}
         className={clsx(
-          'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.8125rem] transition-colors',
+          'flex shrink-0 items-center gap-1.5 border px-3 py-1.5 text-[0.8125rem] transition-colors',
           active ? 'border-accent bg-accent text-on-accent' : 'border-line bg-panel text-muted hover:border-faint hover:text-ink',
           !active && count === 0 && 'opacity-55',
         )}
       >
         <Icon className="size-3.5" />
         {label}
-        <span className={clsx('font-mono text-[0.6875rem]', active ? 'opacity-80' : 'text-faint')}>{count}</span>
+        <span className={clsx('font-condensed text-xs', active ? 'opacity-80' : 'text-faint')}>{count}</span>
       </button>
     </Tip>
   )
@@ -980,7 +980,7 @@ function QuickActions({ a }: { a: ArticleCard }) {
           Approve
         </Button>
       ) : (
-        <Link to={`/review/${a.id}`} aria-label={`Open "${a.headline}"`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 text-[0.8125rem] font-medium hover:border-faint hover:bg-panel-2">
+        <Link to={`/review/${a.id}`} aria-label={`Open "${a.headline}"`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 font-condensed text-sm font-semibold hover:border-faint hover:bg-panel-2">
           Open <ArrowRight className="size-3.5" />
         </Link>
       )}

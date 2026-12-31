@@ -48,7 +48,7 @@ export function MedtechSourceList({ onClose }: { onClose: () => void }) {
           <div className="sticky top-0 z-10 space-y-3 border-b border-line-soft bg-panel px-5 py-4">
             <p className="text-sm text-muted">
               The leaders and organizations MedTech news comes from. Press a leader or their organization to see all its links and add more.{' '}
-              <Link to="/maryland-medtech" onClick={onClose} className="inline-flex items-center gap-0.5 text-accent hover:underline">Full page <ArrowUpRight className="size-3.5" /></Link>
+              <Link to="/maryland-medtech" onClick={onClose} className="inline-flex items-center gap-0.5 font-medium text-accent hover:underline">Full page <ArrowUpRight className="size-3.5" /></Link>
             </p>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="primary" icon={<Plus className="size-4" />} disabled={!d} onClick={() => setForm({ kind: 'person' })}>Add leader</Button>
@@ -58,7 +58,7 @@ export function MedtechSourceList({ onClose }: { onClose: () => void }) {
               <div className="flex rounded-xl border border-line p-1" role="tablist" aria-label="Which list">
                 {([['person', 'Medtech Leaders', people.length], ['org', 'Organizations', orgs.length]] as const).map(([key, label, n]) => (
                   <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={clsx('rounded-lg px-3 py-1 text-sm transition-colors', tab === key ? 'bg-accent text-on-accent' : 'text-muted hover:text-ink')}>
-                    {label} <span className="font-mono text-xs opacity-75">{n}</span>
+                    {label} <span className="font-condensed text-xs opacity-75">{n}</span>
                   </button>
                 ))}
               </div>
@@ -79,7 +79,7 @@ export function MedtechSourceList({ onClose }: { onClose: () => void }) {
           ) : rows.length === 0 ? (
             <div className="px-5 py-14 text-center text-sm text-muted">
               {q ? (
-                <>Nothing here matches “{search.trim()}”. <button type="button" onClick={() => setSearch('')} className="text-accent hover:underline">Clear search</button></>
+                <>Nothing here matches “{search.trim()}”. <button type="button" onClick={() => setSearch('')} className="font-medium text-accent hover:underline">Clear search</button></>
               ) : tab === 'org' ? 'No organizations yet. Press Add organization to start the list.' : 'No leaders yet. Press Add leader to start the list.'}
             </div>
           ) : (

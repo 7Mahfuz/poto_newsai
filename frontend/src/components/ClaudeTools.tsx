@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Globe, ScanText } from 'lucide-react'
 import { Fragment } from 'react'
 import { toast } from 'sonner'
-import { Button, Card, Eyebrow, SafeImg } from './ui'
+import { Button, Card, BlockHeading, SafeImg } from './ui'
 import { openDeskTab } from '../lib/deskTabs'
 import { api } from '../lib/api'
 import { claudeReason, money, storyPictures, useClaudeStatus } from '../lib/claude'
@@ -99,7 +99,7 @@ export function ClaudeTools({ article, onUpdated }: { article: ArticleDetail; on
   return (
     <Card className="p-5">
       <div className="flex items-baseline justify-between gap-2">
-        <Eyebrow>Claude (paid)</Eyebrow>
+        <BlockHeading>Claude (paid)</BlockHeading>
         {s?.configured && (
           <span className="text-xs text-faint">
             {money(s.month_spent)} of {money(s.limit)} this month

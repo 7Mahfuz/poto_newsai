@@ -103,6 +103,6 @@ test('computeTooltipPosition respects left/right placement and flips if clipped'
 test('resolveAuraColors returns theme-calibrated hex pairs for accent and info tones', () => {
   const lightAccent = resolveAuraColors('light', 'accent')
   const darkInfo = resolveAuraColors('dark', 'info')
-  assert.equal(lightAccent.primary, '#c15f3c')
+  assert.equal(lightAccent.primary, '#5280a0')
   assert.equal(darkInfo.primary, '#7fb2e5')
 })

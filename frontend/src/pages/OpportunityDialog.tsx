@@ -347,7 +347,7 @@ function OpportunityForm({
               notice.tone === 'ok' ? 'border-success/25 bg-success/8 text-ink' : 'border-accent/30 bg-accent/8 text-ink',
             )}
           >
-            {notice.tone === 'ok' ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" /> : <CircleAlert className="mt-0.5 size-4 shrink-0 text-accent" />}
+            {notice.tone === 'ok' ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" /> : <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" />}
             <span>{notice.text}</span>
           </p>
         )}
@@ -416,7 +416,7 @@ function OpportunityForm({
                 aria-pressed={regions.has(r)}
                 onClick={() => toggleRegion(r)}
                 className={clsx(
-                  'h-8 rounded-lg border px-3 font-mono text-xs transition-colors',
+                  'h-8 rounded-lg border px-3 font-condensed text-xs transition-colors',
                   regions.has(r) ? 'border-accent bg-accent/12 text-ink' : 'border-line bg-panel text-muted hover:border-faint',
                 )}
               >

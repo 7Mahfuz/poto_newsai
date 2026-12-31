@@ -152,6 +152,6 @@ export function resolveAuraColors(theme: 'light' | 'leaf' | 'dark', tone: Toolti
       : { primary: '#2f6fa8', secondary: '#7b5bc9' }
   }
   return theme === 'dark'
-    ? { primary: '#d97757', secondary: '#ffe39f' }
-    : { primary: '#c15f3c', secondary: '#f09d51' }
+    ? { primary: '#8fb6d0', secondary: '#d4e0e8' }
+    : { primary: '#5280a0', secondary: '#8fb6d0' }
 }

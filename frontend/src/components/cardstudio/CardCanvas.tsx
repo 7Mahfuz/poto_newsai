@@ -104,7 +104,7 @@ export function CardCanvas({ template, data, look, fontsTick, onFit, cardRef }: 
   })
 
   return (
-    <div ref={cardRef} style={{ position: 'relative', width: w, height: h, overflow: 'hidden', background: border === 'rounded' ? accent : '#fff', fontFamily: body.css }}>
+    <div ref={cardRef} style={{ position: 'relative', width: w, height: h, overflow: 'hidden', background: border === 'rounded' ? accent : '#fff', fontFamily: body.css, fontWeight: 400 }}>
       <div
         ref={inner}
         data-tick={fontsTick}

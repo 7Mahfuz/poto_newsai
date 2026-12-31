@@ -3,7 +3,7 @@ import { clsx } from 'clsx'
 import { Globe, Plus, Search } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { Button, Card, Eyebrow, Input } from './ui'
+import { Button, Card, BlockHeading, Input } from './ui'
 import { Tip } from './Tooltip'
 import { openDeskTab } from '../lib/deskTabs'
 import { api } from '../lib/api'
@@ -38,7 +38,7 @@ const OUTCOME: Record<SearchOutcome, { label: string; cls: string }> = {
 
 const WEB_VERDICT: Record<WebVerdict, { label: string; cls: string }> = {
   same: { label: 'Same story', cls: 'bg-success/15 text-success' },
-  maybe: { label: 'Maybe', cls: 'bg-accent/15 text-accent' },
+  maybe: { label: 'Maybe', cls: 'bg-warning/15 text-warning' },
   different: { label: 'Other story', cls: 'bg-panel-2 text-faint' },
   unreadable: { label: "Couldn't read", cls: 'bg-panel-2 text-muted' },
 }
@@ -95,7 +95,7 @@ export function ResearchCard({ article, onUpdated, onOpenGoogle }: { article: Ar
   return (
     <Card className="p-5">
       <div className="flex items-center justify-between gap-2">
-        <Eyebrow>Research</Eyebrow>
+        <BlockHeading>Research</BlockHeading>
         {onOpenGoogle && (
           <Tip tip={{ title: 'Top news from Google', description: "Google's top results for this story in a side window, with Search again." }}>
             <button onClick={onOpenGoogle} className="inline-flex items-center gap-1 text-xs text-muted underline-offset-2 hover:text-ink hover:underline">
@@ -168,7 +168,7 @@ function Trail({ article, search, addButton }: { article: ArticleDetail; search?
                     {platform ? `${PLATFORM_LABEL[platform]} post` : s.url.startsWith('internal://claude/') ? 'Claude notes' : s.url.startsWith('internal://') ? 'Our record' : 'Web page'}
                   </span>
                   {s.url.startsWith('http') ? (
-                    <a href={s.url} target="_blank" rel="noreferrer" className="min-w-0 truncate text-accent hover:underline">{s.title || host(s.url)}</a>
+                    <a href={s.url} target="_blank" rel="noreferrer" className="min-w-0 truncate font-medium text-accent hover:underline">{s.title || host(s.url)}</a>
                   ) : (
                     <span className="min-w-0 truncate text-ink">{s.title}</span>
                   )}
@@ -273,7 +273,7 @@ function SearchAgain({ article, wc, defaultQuery, onUpdated }: { article: Articl
                     type="button"
                     aria-pressed={active}
                     onClick={() => toggle(p.key)}
-                    className={clsx('rounded-full border px-2.5 py-0.5 text-xs transition-colors', active ? 'border-accent bg-accent/10 text-ink' : 'border-line text-muted hover:border-faint')}
+                    className={clsx('border px-2.5 py-0.5 text-xs transition-colors', active ? 'border-accent bg-accent/10 text-ink' : 'border-line text-muted hover:border-faint')}
                   >
                     {p.name}
                   </button>
@@ -316,7 +316,7 @@ function WebCheckResult({ wc, addButton }: { wc: WebCheck; addButton: (url: stri
           <p className="mt-0.5 text-muted">In the draft, but not in its sources or in any page that tells the same story:</p>
           <div className="mt-1.5 flex flex-wrap gap-1">
             {lonely.map((c) => (
-              <span key={c.kind + c.text} className="rounded-md bg-panel px-1.5 py-0.5 font-mono text-ink">{c.text}</span>
+              <span key={c.kind + c.text} className="rounded-md bg-panel px-1.5 py-0.5 font-condensed text-ink">{c.text}</span>
             ))}
           </div>
         </div>

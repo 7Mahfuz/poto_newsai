@@ -212,13 +212,13 @@ function BriefBody({ brief }: { brief: Brief }) {
   )
 }
 
-const PageLink = ({ to, children }: { to: string; children: ReactNode }) => <Link to={to} className="text-accent hover:underline">{children}</Link>
+const PageLink = ({ to, children }: { to: string; children: ReactNode }) => <Link to={to} className="font-medium text-accent hover:underline">{children}</Link>
 
 function Section({ title, empty, children }: { title: string; empty: ReactNode; children: ReactNode[] }) {
   return (
     <section>
       <h2 className="display mb-3 text-xl font-semibold">
-        {title} <span className="font-mono text-sm font-normal text-faint">{children.length}</span>
+        {title} <span className="font-condensed text-sm font-normal text-faint">{children.length}</span>
       </h2>
       {children.length ? <div className="space-y-3">{children}</div> : <p className="text-sm text-muted">{empty}</p>}
     </section>
@@ -241,7 +241,7 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
 }
 
 const Out = ({ href, children }: { href: string; children: ReactNode }) => (
-  <a href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-accent hover:underline">
+  <a href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-accent hover:underline">
     {children} <ExternalLink className="size-3.5 shrink-0" />
   </a>
 )
@@ -256,7 +256,7 @@ function Story({ s }: { s: BriefStory }) {
   return (
     <Card className="p-5">
       <p className="text-xs text-muted">{[`Published ${easternDate(s.published_at)}`, s.location, s.topic].filter(Boolean).join(' · ')}</p>
-      <h3 className="mt-1 text-lg font-semibold leading-snug">{s.headline}</h3>
+      <h3 className="site-headline mt-1 text-lg leading-snug">{s.headline}</h3>
       {s.summary && <p className="mt-2 text-sm leading-relaxed">{s.summary}</p>}
       {!s.ai && <Warn>Not summarized by the AI: these are the source's own lines. Don't publish them as they are.</Warn>}
       {s.ai && s.short_source && <Warn>The full page couldn't be read: this is based on the headline and first lines only.</Warn>}

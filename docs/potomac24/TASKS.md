@@ -1321,3 +1321,15 @@ Code: `services/general_news.py` (`keep_relevant`, `choose`), `services/general_
 
 Code: `services/source_photos.py`, `POST /api/articles/{id}/images/source`, `tests/test_source_photos.py`; frontend
 `StoryBody.tsx`, `lib/bodyImages.ts`.
+
+## 68. The app looks like potomac24.com and the partner portal (2026-12-31) 👀
+- **Type:** Merriweather headlines, Merriweather Sans body text, Roboto Condensed menus, buttons and labels.
+- **Colours:** white page, black text and rules, the site blue (#5280a0 buttons, a darker #3d6884 for links and icons).
+  Dark is the site's dark mode. Leaf stays, with the same type. The sidebar is always dark, as in the portal's admin.
+- **Shapes:** square corners, blue-dot section titles, a black line under the top bar.
+- **Amber = needs a look.** The old orange was both the brand colour and the warning colour; warnings now have their own.
+- Not changed: the pictures the app makes (news cards, social pack) and the magazine's own styles.
+- New in `index.css`: `--c-accent-fill` (what `bg-accent` paints), `--c-warning`, `--c-rule`, `font-condensed`, `kicker`,
+  `block-heading`. In components: `BlockHeading` for a card's title, `Eyebrow` for the small label above a page title.
+
+Code: `frontend/src/index.css`, `components/ui.tsx`, `components/Layout.tsx`, `lib/theme.ts`, `index.html`. No API change.

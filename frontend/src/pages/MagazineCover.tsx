@@ -4,7 +4,7 @@ import { Check, ChevronDown, Code2, Download, HelpCircle, ImagePlus, Sparkles, T
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { toast } from 'sonner'
-import { Button, Card, Eyebrow, Field, ImageTextOption, imageTextMissing, imageTextToSend, Input, Select, Skeleton, Textarea, Toggle } from '../components/ui'
+import { Button, Card, BlockHeading, Field, ImageTextOption, imageTextMissing, imageTextToSend, Input, Select, Skeleton, Textarea, Toggle } from '../components/ui'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
 import { prepareImage, toBase64 } from '../lib/files'
@@ -262,7 +262,7 @@ export function MagazineCover({
   return (
     <Card className="space-y-4 p-5">
       <div className="flex items-center justify-between gap-2">
-        <Eyebrow>Cover</Eyebrow>
+        <BlockHeading>Cover</BlockHeading>
         <Button size="sm" variant="ghost" icon={<HelpCircle className="size-3.5" />} onClick={() => setHelp((h) => !h)} aria-expanded={help}>
           How to change it
         </Button>
@@ -417,7 +417,7 @@ export function MagazineCover({
         />
         <div className="flex flex-wrap gap-1.5">
           {AI_EXAMPLES.map((ex) => (
-            <button key={ex} type="button" onClick={() => setInstruction(ex)} className="rounded-full border border-line px-2 py-0.5 text-[0.6875rem] text-muted hover:border-faint hover:text-ink">
+            <button key={ex} type="button" onClick={() => setInstruction(ex)} className="border border-line px-2 py-0.5 text-[0.6875rem] text-muted hover:border-faint hover:text-ink">
               {ex}
             </button>
           ))}

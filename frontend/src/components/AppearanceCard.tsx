@@ -2,16 +2,16 @@ import { clsx } from 'clsx'
 import { RotateCcw } from 'lucide-react'
 import { FONT_CHOICES, TEXT_SIZES, useTheme } from '../lib/theme'
 import type { ThemeMode } from '../lib/theme'
-import { Button, Card, Eyebrow } from './ui'
+import { Button, Card, BlockHeading } from './ui'
 
 const THEMES: { mode: ThemeMode; label: string; hint: string; canvas: string; panel: string; accent: string }[] = [
-  { mode: 'light', label: 'Light', hint: 'Warm ivory paper', canvas: '#f4f3ee', panel: '#ffffff', accent: '#c15f3c' },
+  { mode: 'light', label: 'Light', hint: 'The look of potomac24.com', canvas: '#eef3f6', panel: '#ffffff', accent: '#5280a0' },
   { mode: 'leaf', label: 'Leaf', hint: 'Soft green, easy on the eyes', canvas: '#eaf1df', panel: '#f8fbf2', accent: '#3b7a4a' },
-  { mode: 'dark', label: 'Dark', hint: 'Warm charcoal', canvas: '#262624', panel: '#30302e', accent: '#d97757' },
-  { mode: 'system', label: 'System', hint: 'Follows your device', canvas: 'linear-gradient(135deg,#f4f3ee 50%,#262624 50%)', panel: '#ffffff', accent: '#c15f3c' },
+  { mode: 'dark', label: 'Dark', hint: "The site's dark mode", canvas: '#191c20', panel: '#4a4f55', accent: '#8fb6d0' },
+  { mode: 'system', label: 'System', hint: 'Follows your device', canvas: 'linear-gradient(135deg,#eef3f6 50%,#191c20 50%)', panel: '#ffffff', accent: '#5280a0' },
 ]
 
-const DEFAULT_STACK = "'Instrument Sans', ui-sans-serif, system-ui, sans-serif"
+const DEFAULT_STACK = "'Merriweather Sans', ui-sans-serif, system-ui, sans-serif"
 
 /** Settings card: colour theme, typeface and text size for the whole web app. Saved in this browser. */
 export function AppearanceCard() {
@@ -20,7 +20,7 @@ export function AppearanceCard() {
   return (
     <Card className="space-y-5 p-5">
       <div className="flex items-center justify-between gap-2">
-        <Eyebrow>Appearance</Eyebrow>
+        <BlockHeading>Appearance</BlockHeading>
         <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} disabled={isDefault} onClick={resetAppearance}>
           Reset
         </Button>

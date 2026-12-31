@@ -116,7 +116,7 @@ export function ForceGraph({
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     let raf = 0
-    let colors = { ink: '#222', line: '#ccc', panel: '#fff', accent: '#c15f3c', faint: '#999' }
+    let colors = { ink: '#222', line: '#ccc', panel: '#fff', accent: '#3d6884', faint: '#999' }
     let colorsAt = 0
 
     const resize = () => {
@@ -208,7 +208,7 @@ export function ForceGraph({
     const draw = () => {
       const now = performance.now()
       if (now - colorsAt > 1000) {
-        colors = { ink: cssVar('--c-ink', '#222'), line: cssVar('--c-line', '#ccc'), panel: cssVar('--c-panel', '#fff'), accent: cssVar('--c-accent', '#c15f3c'), faint: cssVar('--c-faint', '#999') }
+        colors = { ink: cssVar('--c-ink', '#222'), line: cssVar('--c-line', '#ccc'), panel: cssVar('--c-panel', '#fff'), accent: cssVar('--c-accent', '#3d6884'), faint: cssVar('--c-faint', '#999') }
         colorsAt = now
       }
       const { nodes, links, selected } = data.current

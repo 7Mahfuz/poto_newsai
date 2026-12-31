@@ -16,7 +16,7 @@ import type { CapabilityLevel, OrgGroup, OrgInput, OrgLinkKind, OrgStatus, Sourc
 
 export function StatusBadge({ status }: { status: OrgStatus }) {
   return (
-    <span className={clsx('rounded-md border px-1.5 py-0.5 font-mono text-[0.625rem] uppercase tracking-wider', STATUS[status].tone)}>
+    <span className={clsx('rounded-md border px-1.5 py-0.5 font-condensed text-[0.6875rem] uppercase tracking-wide', STATUS[status].tone)}>
       {STATUS[status].label}
     </span>
   )
@@ -42,7 +42,7 @@ function healthOf(org: SourceListOrg) {
   const title = failing.map((f) => `${f.label}: ${f.health!.error ?? 'failed'}`).join('\n') || undefined
   if (failing.length === checked.length)
     return { text: checked.length === 1 ? 'Feed failing' : `All ${checked.length} feeds failing`, tone: 'text-danger', title, when }
-  if (failing.length) return { text: `${failing.length} of ${checked.length} feeds failing · ${plural(items, 'item')}`, tone: 'text-accent', title, when }
+  if (failing.length) return { text: `${failing.length} of ${checked.length} feeds failing · ${plural(items, 'item')}`, tone: 'text-warning', title, when }
   return { text: plural(items, 'item'), tone: 'text-success', title, when }
 }
 
@@ -366,13 +366,13 @@ export function SourceListDialog({
               <div className="px-6 py-16 text-center text-sm text-muted">
                 No organization matches{q ? ` "${query.trim()}"` : ''}.{' '}
                 <Tip tip={{ title: 'Clear filters', description: 'Reset the search box, status filter, and list selection.' }}>
-                  <button onClick={() => { setQuery(''); setStatus('all'); setGroup('all') }} className="text-accent hover:underline">Clear filters</button>
+                  <button onClick={() => { setQuery(''); setStatus('all'); setGroup('all') }} className="font-medium text-accent hover:underline">Clear filters</button>
                 </Tip>
               </div>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line-soft px-4 py-3 font-mono text-[0.6875rem] text-faint sm:px-6">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line-soft px-4 py-3 font-condensed text-xs text-faint sm:px-6">
             <span className="flex items-center gap-1.5"><MapPin className="size-3.5" /> {data.region}</span>
             <Tip tip={{ title: 'Schedule', description: 'Statuses are re-checked every Monday, or when you press Re-check now.' }}>
               <span>Checked {data.checked_on}</span>
@@ -408,13 +408,13 @@ function OrgRow({
   const h = healthOf(org)
   return (
     <li className="group flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-start sm:gap-4 sm:px-6">
-      <span className="hidden w-6 shrink-0 pt-0.5 text-right font-mono text-[0.6875rem] text-faint sm:block">{n}</span>
+      <span className="hidden w-6 shrink-0 pt-0.5 text-right font-condensed text-xs text-faint sm:block">{n}</span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">{org.name}</span>
           <StatusBadge status={org.status} />
         </div>
-        <p className="font-mono text-[0.625rem] uppercase tracking-[0.14em] text-faint">
+        <p className="font-condensed text-[0.6875rem] uppercase tracking-wide text-faint">
           {org.org_type}{org.group === 'companies' && ' · covered company'}
         </p>
         <p className="mt-1 text-sm text-muted">{org.note}</p>
@@ -478,7 +478,7 @@ function OrgRow({
         )}
         {org.feeds.length > 0 && (
           <Tip tip={{ title: 'Test or follow feeds', description: 'Jump to this organization’s feed cards to preview or follow them.' }}>
-            <button onClick={() => onShowFeeds(org.id)} className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
+            <button onClick={() => onShowFeeds(org.id)} className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">
               Test or follow <ArrowRight className="size-3" />
             </button>
           </Tip>
@@ -682,7 +682,7 @@ function Chip({ active, onClick, label, count, tip }: { active: boolean; onClick
           active ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line-soft text-muted hover:border-line hover:text-ink',
         )}
       >
-        {label} <span className="ml-0.5 font-mono text-[0.6875rem] text-faint">{count}</span>
+        {label} <span className="ml-0.5 font-condensed text-xs text-faint">{count}</span>
       </button>
     </Tip>
   )

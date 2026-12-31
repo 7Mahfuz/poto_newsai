@@ -250,7 +250,7 @@ function Studio({ article, onClose, onUpdated }: { article: ArticleDetail; onClo
                 <CardCanvas template={template} data={data} look={look} fontsTick={fontsTick} onFit={setFits} cardRef={cardEl} />
               </div>
               {loading && (
-                <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-canvas/90 px-2 py-0.5 text-xs text-muted">
+                <span className="absolute right-2 top-2 inline-flex items-center gap-1 bg-canvas/90 px-2 py-0.5 text-xs text-muted">
                   <LoaderCircle className="size-3 animate-spin" /> Loading picture…
                 </span>
               )}
@@ -391,7 +391,7 @@ function Studio({ article, onClose, onUpdated }: { article: ArticleDetail; onClo
                   role="radio"
                   aria-checked={!look.accent}
                   onClick={() => setLookPart('accent', '')}
-                  className={clsx('h-7 rounded-full border px-2.5 text-[0.6875rem] font-medium', !look.accent ? 'border-accent bg-accent/10' : 'border-line text-muted')}
+                  className={clsx('h-7 border px-2.5 text-[0.6875rem] font-medium', !look.accent ? 'border-accent bg-accent/10' : 'border-line text-muted')}
                 >
                   Template's
                 </button>

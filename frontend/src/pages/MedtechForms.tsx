@@ -175,7 +175,7 @@ export function PersonForm({ person, data, onClose, onSaved }: { person?: Medtec
         <LinkRows rows={links} onChange={setLinks} hint={person ? EDIT_HINT : LINKS_HINT} />
         <div className="flex items-center gap-3">
           {(preview ?? person?.photo) && <SafeImg src={preview ?? person?.photo ?? undefined} alt="" className="size-14 rounded-full object-cover" />}
-          <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-line bg-panel px-4 text-sm font-medium focus-within:border-accent hover:border-faint">
+          <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-line bg-panel px-4 font-condensed text-[0.9375rem] font-semibold focus-within:border-accent hover:border-faint">
             <ImagePlus className="size-4" /> {preview || person?.photo ? 'Change photo' : 'Add photo (optional)'}
             <input
               type="file"

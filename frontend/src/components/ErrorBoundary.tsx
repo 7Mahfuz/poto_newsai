@@ -44,7 +44,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
             <Tip tip={{ title: 'Try again', description: 'Reset this view and re-render the page.' }}>
               <button
                 onClick={() => this.setState({ error: null })}
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-panel px-4 text-sm hover:bg-panel-2"
+                className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-panel px-4 font-condensed text-[0.9375rem] font-semibold hover:bg-panel-2"
               >
                 Try again
               </button>
@@ -53,7 +53,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
           <Tip tip={{ title: 'Reload app', description: 'Refresh the browser tab to load a clean app state.' }}>
             <button
               onClick={() => window.location.reload()}
-              className="inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-on-accent hover:bg-accent-hover"
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-4 font-condensed text-[0.9375rem] font-semibold text-on-accent hover:bg-accent-hover"
             >
               <RotateCcw className="size-4" /> Reload app
             </button>

@@ -103,7 +103,7 @@ export function WorkspaceInbox() {
                   <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-panel-2 text-muted"><S.icon className="size-4" /></span>
                   <div className="min-w-0 flex-1 basis-64">
                     <div className="font-medium">{r.title}</div>
-                    <div className="mt-0.5 font-mono text-[0.6875rem] text-faint">
+                    <div className="mt-0.5 font-condensed text-xs text-faint">
                       {[S.label + (r.sender && r.source !== 'drive' ? ` · ${r.sender}` : ''), ago(r.received_at), bytes(r.size), longDuration(r.duration_seconds)].filter(Boolean).join(' · ')}
                     </div>
                     <p className={clsx('mt-1.5 text-sm', r.status === 'failed' ? 'text-danger' : 'text-muted')}>
@@ -121,7 +121,7 @@ export function WorkspaceInbox() {
                         <span className="line-clamp-2">{r.preview}</span>
                       )}
                     </p>
-                    {r.status === 'done' && <p className="mt-1 font-mono text-[0.6875rem] text-faint">{r.words.toLocaleString()} words{r.transcribed_with ? ` · ${r.transcribed_with}` : ''}</p>}
+                    {r.status === 'done' && <p className="mt-1 font-condensed text-xs text-faint">{r.words.toLocaleString()} words{r.transcribed_with ? ` · ${r.transcribed_with}` : ''}</p>}
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     {r.status === 'done' && (
@@ -164,7 +164,7 @@ export function WorkspaceInbox() {
 
 function Status({ ok, label, offText = 'not set up' }: { ok: boolean; label: string; offText?: string }) {
   return (
-    <span className={clsx('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1', ok ? 'border-success/25 bg-success/5 text-success' : 'border-line text-faint')}>
+    <span className={clsx('inline-flex items-center gap-1.5 border px-2.5 py-1', ok ? 'border-success/25 bg-success/5 text-success' : 'border-line text-faint')}>
       {ok ? <CircleCheck className="size-3.5" /> : <CircleAlert className="size-3.5" />} {label}: {ok ? 'on' : offText}
     </span>
   )

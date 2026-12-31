@@ -155,7 +155,7 @@ function Text({ name, n, note }: { name: string; n: number; note: string | null 
         <span className="line-clamp-2 text-sm font-medium leading-snug text-ink">{name}</span>
         <span className="block truncate text-xs text-muted">{n ? `${n === 1 ? 'draft' : 'drafts'} ${note ? `· ${note}` : 'in review'}` : 'No drafts'}</span>
       </span>
-      <span className={clsx('shrink-0 font-mono text-lg tabular-nums', n ? 'text-accent' : 'text-faint')}>{n}</span>
+      <span className={clsx('shrink-0 font-condensed text-lg tabular-nums', n ? 'text-accent' : 'text-faint')}>{n}</span>
     </>
   )
 }

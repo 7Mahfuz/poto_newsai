@@ -11,7 +11,7 @@ import { Button, Skeleton } from './ui'
 
 const STATE: Record<ApifyToken['state'], { label: string; dot: string; text: string }> = {
   working: { label: 'working', dot: 'bg-success', text: 'text-success' },
-  used_up: { label: 'credit used up', dot: 'bg-accent', text: 'text-accent' },
+  used_up: { label: 'credit used up', dot: 'bg-warning', text: 'text-warning' },
   refused: { label: 'expired or revoked', dot: 'bg-danger', text: 'text-danger' },
   unreachable: { label: 'not checked', dot: 'bg-faint', text: 'text-faint' },
 }
@@ -60,7 +60,7 @@ export function ApifyTokensPanel({ count }: { count: number }) {
               {counts.join(' · ')}
               {sm.left_usd !== null && <span className="text-muted"> · {money(sm.left_usd)} left this month</span>}
             </p>
-            <ul className="mt-2 space-y-2 font-mono text-[0.6875rem]">
+            <ul className="mt-2 space-y-2 font-condensed text-xs">
               {q.data!.tokens.map((t) => {
                 const st = STATE[t.state]
                 return (

@@ -138,27 +138,27 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
             <b className="text-ink">News from</b> and press Refresh news to read them now and write drafts for this day (up to 30 at a time), or press
             Write draft on any story below. Each draft is filed under potomac24.com categories and gets{' '}
             {d.auto.ai_images === false ? 'the source’s photo' : 'an AI picture next to the source’s photo'}. Drafts go to{' '}
-            <Link to={meta.reviewPath} className="text-accent hover:underline">{meta.review}</Link>.
+            <Link to={meta.reviewPath} className="font-medium text-accent hover:underline">{meta.review}</Link>.
           </>
         ) : manual ? (
           <>
             News from {plural(d.auto.orgs, 'regional news website')} in DC, Maryland, Virginia and Pennsylvania is not fetched
             automatically. Press Get news to read them now and write drafts for the newest stories (up to 15 at a time), or press
             Write draft on any story below. Drafts go to{' '}
-            <Link to={meta.reviewPath} className="text-accent hover:underline">{meta.review}</Link>.
+            <Link to={meta.reviewPath} className="font-medium text-accent hover:underline">{meta.review}</Link>.
           </>
         ) : general ? (
           <>
             Every hour, after the Potomac24 list, NewsAI reads {d ? plural(d.auto.orgs, 'regional news website') : 'the regional news websites'} in DC,
             Maryland, Virginia and Pennsylvania. It writes drafts for the newest stories (up to {d?.auto.max_per_run ?? 10} an hour, from the
             last {d?.auto.lookback_hours ?? 12} hours, so Potomac24 drafts always go first). The rest stay here with Write draft. Drafts go to{' '}
-            <Link to={meta.reviewPath} className="text-accent hover:underline">{meta.review}</Link>.
+            <Link to={meta.reviewPath} className="font-medium text-accent hover:underline">{meta.review}</Link>.
           </>
         ) : medtech ? (
           <>
             Every few hours NewsAI reads the news pages of the organizations on the Maryland MedTech list, after the Potomac24 list, and writes drafts
             for what is news. The rest stays here with Write draft. LinkedIn and Facebook posts are read with Get social posts on{' '}
-            <Link to={meta.reviewPath} className="text-accent hover:underline">{meta.review}</Link>.
+            <Link to={meta.reviewPath} className="font-medium text-accent hover:underline">{meta.review}</Link>.
           </>
         ) : (
           <>
@@ -195,14 +195,14 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
                   onClick={() => setRegion(r.key)}
                   aria-pressed={region === r.key}
                   className={clsx(
-                    'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.8125rem] transition-colors',
+                    'flex shrink-0 items-center gap-1.5 border px-3 py-1.5 text-[0.8125rem] transition-colors',
                     region === r.key ? 'border-accent bg-accent text-on-accent' : 'border-line bg-panel text-muted hover:border-faint hover:text-ink',
                     region !== r.key && n === 0 && 'opacity-55',
                   )}
                 >
                   <MapPin className="size-3.5" />
                   {r.name}
-                  <span className={clsx('font-mono text-[0.6875rem]', region === r.key ? 'opacity-80' : 'text-faint')}>{n}</span>
+                  <span className={clsx('font-condensed text-xs', region === r.key ? 'opacity-80' : 'text-faint')}>{n}</span>
                 </button>
               </Tip>
             )
@@ -226,7 +226,7 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
                   )}
                 >
                   {dayLabel(x.day, d.today)}
-                  <span className="font-mono text-[0.6875rem] text-faint">{x.drafted}/{x.total}</span>
+                  <span className="font-condensed text-xs text-faint">{x.drafted}/{x.total}</span>
                 </button>
               </Tip>
             ))}
@@ -260,7 +260,7 @@ export function DailyDesk({ stream = 'p24' }: { stream?: NewsStream }) {
             >
               <s.icon className="size-4" />
               {s.label}
-              <span className={clsx('rounded-md px-1.5 font-mono text-[0.6875rem]', readyCount(s.key) > 0 ? 'bg-accent/15 text-accent' : 'bg-panel-2 text-faint')}>
+              <span className={clsx('rounded-md px-1.5 font-condensed text-xs', readyCount(s.key) > 0 ? 'bg-accent/15 text-accent' : 'bg-panel-2 text-faint')}>
                 {counts[s.key]}
               </span>
             </button>
@@ -391,7 +391,7 @@ function RunStrip({ d }: { d: DeskDay }) {
         {write && <> · {plural(write.written ?? 0, 'draft')} written</>}
         {!!r.stats.cards?.written && <> · {plural(r.stats.cards.written, 'story', 'stories')} from Funding / Pitch / Events cards</>}
         {!!write?.waiting && <> · {write.waiting} waiting</>}
-        {r.status !== 'success' && <> · <Link to="/sources/potomac24" className="text-accent hover:underline">some feeds had problems</Link></>}
+        {r.status !== 'success' && <> · <Link to="/sources/potomac24" className="font-medium text-accent hover:underline">some feeds had problems</Link></>}
         {' '}· next check at {minute}
       </>
     )
@@ -409,7 +409,7 @@ function Group({ title, count, help, children }: { title: string; count: number;
     <section>
       <div className="mb-3">
         <h2 className="display text-xl font-semibold">
-          {title} <span className="font-mono text-sm text-faint">{count}</span>
+          {title} <span className="font-condensed text-sm text-faint">{count}</span>
         </h2>
         <p className="text-xs text-faint">{help}</p>
       </div>
@@ -429,7 +429,7 @@ function SectionMove({ item, onChanged }: { item: DeskItem; onChanged: () => voi
   })
   return (
     <Tip tip={{ title: 'Change section', description: 'Move this story to News, Events or Funding on the desk.' }}>
-      <label className="relative inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 font-mono text-[0.6875rem] uppercase tracking-[0.12em] text-muted hover:bg-panel-2 hover:text-ink">
+      <label className="relative inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 font-condensed text-xs uppercase tracking-wide text-muted hover:bg-panel-2 hover:text-ink">
         {SECTIONS.find((s) => s.key === item.section)!.label}
         <ChevronDown className="size-3" />
         <select
@@ -491,7 +491,7 @@ function DraftCard({ item, onChanged }: { item: DeskItem; onChanged: () => void 
             </Tip>
             <Link
               to={`/review/${a.id}`}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[0.8125rem] font-medium text-on-accent hover:bg-accent-hover"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 font-condensed text-sm font-semibold text-on-accent hover:bg-accent-hover"
             >
               <FilePenLine className="size-4" /> {a.status === 'draft' ? 'Review' : 'Open'}
             </Link>
@@ -540,7 +540,7 @@ function NotWritten({ items, lookback, manual, onChanged }: { items: DeskItem[];
         {shown.map((i) => <ItemRow key={i.id} item={i} onChanged={onChanged} />)}
       </ul>
       {items.length > NOT_WRITTEN_SHOWN && (
-        <button onClick={() => setAll((v) => !v)} className="mt-2 text-sm text-accent hover:underline">
+        <button onClick={() => setAll((v) => !v)} className="mt-2 text-sm font-medium text-accent hover:underline">
           {all ? 'Show fewer' : `Show all ${items.length}`}
         </button>
       )}

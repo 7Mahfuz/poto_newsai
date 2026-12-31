@@ -59,7 +59,7 @@ function Section({ title, icon, count, children, open, onToggle, action }: { tit
         <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 text-left">
           <span className="text-accent">{icon}</span>
           <span className="shrink-0 text-sm font-semibold">{title}</span>
-          {count != null && <span className="min-w-0 truncate font-mono text-xs text-faint">{count}</span>}
+          {count != null && <span className="min-w-0 truncate font-condensed text-xs text-faint">{count}</span>}
           <ChevronDown className={clsx('ml-auto size-4 text-faint transition-transform', !open && '-rotate-90')} />
         </button>
         {action}
@@ -127,7 +127,7 @@ function EventDetails({ w }: { w: Workspace }) {
 
 // ---- Speakers ---------------------------------------------------------------------------------------------
 
-const CONF = { high: 'text-success', medium: 'text-accent', low: 'text-danger' } as const
+const CONF = { high: 'text-success', medium: 'text-warning', low: 'text-danger' } as const
 
 function SpeakersCard({ w, open, setOpen }: { w: Workspace; open: boolean; setOpen: (v: boolean) => void }) {
   const qc = useQueryClient()
@@ -188,7 +188,7 @@ function SpeakersCard({ w, open, setOpen }: { w: Workspace; open: boolean; setOp
           <div className="space-y-1.5">
             {rows.map((s, i) => (
               <div key={i} className="grid grid-cols-[5.5rem_1fr_auto] items-start gap-1.5">
-                <input aria-label="Transcript label" value={s.label} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} placeholder="Speaker 1" maxLength={60} className="h-8 rounded-md border border-line bg-panel px-2 font-mono text-xs focus:border-accent/60 focus:outline-none" />
+                <input aria-label="Transcript label" value={s.label} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} placeholder="Speaker 1" maxLength={60} className="h-8 rounded-md border border-line bg-panel px-2 font-condensed text-xs focus:border-accent/60 focus:outline-none" />
                 <div className="space-y-1">
                   <input aria-label="Name" value={s.name} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} placeholder="Full name" maxLength={120} className="h-8 w-full rounded-md border border-line bg-panel px-2 text-sm focus:border-accent/60 focus:outline-none" />
                   <input aria-label="Role" value={s.role} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)))} placeholder="Title, organization" maxLength={200} className="h-7 w-full rounded-md border border-line-soft bg-panel px-2 text-xs text-muted focus:border-accent/60 focus:outline-none" />
@@ -209,17 +209,17 @@ function SpeakersCard({ w, open, setOpen }: { w: Workspace; open: boolean; setOp
           <div className="rounded-xl border border-accent/25 bg-accent/5 p-3">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-medium">AI suggestions. Check each one</span>
-              <button type="button" className="text-xs text-accent hover:underline" onClick={() => { suggested.forEach(adopt); setSuggested(null) }}>Use all</button>
+              <button type="button" className="text-xs font-medium text-accent hover:underline" onClick={() => { suggested.forEach(adopt); setSuggested(null) }}>Use all</button>
             </div>
             <ul className="space-y-2">
               {suggested.map((s, i) => (
                 <li key={i} className="flex items-start gap-2 text-xs">
                   <div className="min-w-0 flex-1">
                     <div>
-                      {s.label && <span className="mr-1 font-mono text-faint">{s.label} →</span>}
+                      {s.label && <span className="mr-1 font-condensed text-faint">{s.label} →</span>}
                       <span className="font-medium text-ink">{s.name || 'name unknown'}</span>
                       {s.role && <span className="text-muted">, {s.role}</span>}
-                      <span className={clsx('ml-1.5 font-mono text-[0.625rem] uppercase', CONF[s.confidence])}>{s.confidence}</span>
+                      <span className={clsx('ml-1.5 font-condensed text-[0.6875rem] uppercase', CONF[s.confidence])}>{s.confidence}</span>
                     </div>
                     {s.evidence && <div className="mt-0.5 text-faint">{s.evidence}</div>}
                   </div>
@@ -364,11 +364,11 @@ function MaterialsCard({ w }: { w: Workspace }) {
               return (
                 <li key={it.id} className={clsx('group rounded-lg border px-2.5 py-2', it.enabled ? 'border-transparent hover:bg-panel-2/50' : 'border-dashed border-line opacity-60')}>
                   <div className="flex items-start gap-2">
-                    <span className="mt-0.5 font-mono text-[0.625rem] text-faint">M{it.n}</span>
+                    <span className="mt-0.5 font-condensed text-[0.6875rem] text-faint">M{it.n}</span>
                     <KindIcon kind={it.kind} className={clsx('mt-0.5', it.kind === 'transcript' ? 'text-accent' : 'text-muted')} />
                     <button type="button" onClick={() => setViewing(it)} className="min-w-0 flex-1 text-left">
                       <div className="truncate text-sm font-medium">{it.title}</div>
-                      <div className="mt-0.5 font-mono text-[0.6875rem] text-faint">
+                      <div className="mt-0.5 font-condensed text-xs text-faint">
                         {[
                           KIND_LABEL[it.kind],
                           it.words ? `${it.words.toLocaleString()} words` : null,
@@ -397,7 +397,7 @@ function MaterialsCard({ w }: { w: Workspace }) {
                     </IconButton>
                   </div>
                   {it.status === 'transcribing' && !job && (
-                    <p className="mt-1.5 flex items-start gap-1.5 rounded-md bg-accent/10 px-2 py-1 text-[0.6875rem] text-accent">
+                    <p className="mt-1.5 flex items-start gap-1.5 rounded-md bg-warning/10 px-2 py-1 text-[0.6875rem] text-warning">
                       <Pause className="mt-px size-3 shrink-0" />
                       <span>
                         Paused at part {it.meta.parts_done ?? 0} of {it.meta.parts_total ?? '?'}. Add the same file again to carry on, or{' '}
@@ -406,7 +406,7 @@ function MaterialsCard({ w }: { w: Workspace }) {
                     </p>
                   )}
                   {it.meta.warning && (
-                    <p className="mt-1.5 flex items-start gap-1.5 text-[0.6875rem] text-accent">
+                    <p className="mt-1.5 flex items-start gap-1.5 text-[0.6875rem] text-warning">
                       <CircleAlert className="mt-px size-3 shrink-0" /> {it.meta.warning}
                     </p>
                   )}
@@ -431,12 +431,12 @@ function MediaJobRow({ j }: { j: queue.MediaJob }) {
       <div className="flex items-center gap-2">
         {active ? <LoaderCircle className="size-3.5 shrink-0 animate-spin text-accent" /> : j.status === 'done' ? <CircleCheck className="size-3.5 shrink-0 text-success" /> : j.status === 'paused' ? <Pause className="size-3.5 shrink-0 text-accent" /> : <CircleAlert className="size-3.5 shrink-0 text-danger" />}
         <span className="min-w-0 flex-1 truncate font-medium">{j.title}</span>
-        <span className="font-mono text-faint">{bytes(j.file.size)}{j.duration ? ` · ${longDuration(j.duration)}` : ''}</span>
+        <span className="font-condensed text-faint">{bytes(j.file.size)}{j.duration ? ` · ${longDuration(j.duration)}` : ''}</span>
       </div>
       {j.partsTotal > 0 && (
         <div className="mt-1.5 flex items-center gap-2">
           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-accent transition-all" style={{ width: `${pct}%` }} /></div>
-          <span className="font-mono text-[0.625rem] text-faint">{j.partsDone}/{j.partsTotal}</span>
+          <span className="font-condensed text-[0.6875rem] text-faint">{j.partsDone}/{j.partsTotal}</span>
         </div>
       )}
       {(j.message || j.status === 'done' || j.status === 'stopped') && (
@@ -489,7 +489,7 @@ function PasteDialog({ open, wsId, onClose, onAdded }: { open: boolean; wsId: nu
         </div>
         <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={14} placeholder="Paste here…" aria-label="Text" />
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-xs text-faint">{text.trim() ? `${text.trim().split(/\s+/).length.toLocaleString()} words` : ''}</span>
+          <span className="font-condensed text-xs text-faint">{text.trim() ? `${text.trim().split(/\s+/).length.toLocaleString()} words` : ''}</span>
           <div className="flex gap-2">
             <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
             <Button type="submit" variant="primary" loading={add.isPending} disabled={!text.trim()} disabledReason="Paste some text first.">Add</Button>
@@ -524,7 +524,7 @@ function SavedDialog({ open, wsId, onClose, onAdded }: { open: boolean; wsId: nu
           list.data.map((r) => (
             <button key={r.id} type="button" disabled={add.isPending} onClick={() => add.mutate(r.id)} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-panel-2 disabled:opacity-50">
               <div className="truncate text-sm font-medium">{r.title}</div>
-              <div className="font-mono text-[0.6875rem] text-faint">{ago(r.updated_at)} · {r.words.toLocaleString()} words{r.duration_seconds ? ` · ${longDuration(r.duration_seconds)}` : ''}</div>
+              <div className="font-condensed text-xs text-faint">{ago(r.updated_at)} · {r.words.toLocaleString()} words{r.duration_seconds ? ` · ${longDuration(r.duration_seconds)}` : ''}</div>
             </button>
           ))
         )}
@@ -556,7 +556,7 @@ function ItemDialog({ item, wsId, onClose, onSaved }: { item: WorkspaceItem | nu
       {item && (
         <div className="space-y-3 p-5">
           {item.upload_url && <img src={item.upload_url} alt={item.title} className="max-h-72 rounded-lg border border-line-soft object-contain" />}
-          <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[0.6875rem] text-faint">
+          <div className="flex flex-wrap gap-x-3 gap-y-1 font-condensed text-xs text-faint">
             <span>{KIND_LABEL[item.kind]}</span>
             {item.filename && <span>{item.filename}</span>}
             {item.size ? <span>{bytes(item.size)}</span> : null}
@@ -615,7 +615,7 @@ function DraftsCard({ w }: { w: Workspace }) {
                   {d.status === 'failed' || d.status === 'waiting' ? d.error : d.status === 'queued' ? 'Waiting its turn…' : d.step === 'writing' ? 'AI is writing…' : 'Reading the material…'}
                 </span>
               )}
-              <div className="font-mono text-[0.6875rem] text-faint">{ago(d.created_at)}{d.article_status ? ` · ${d.article_status === 'draft' ? 'in review' : d.article_status}` : ''}</div>
+              <div className="font-condensed text-xs text-faint">{ago(d.created_at)}{d.article_status ? ` · ${d.article_status === 'draft' ? 'in review' : d.article_status}` : ''}</div>
             </div>
             {d.status === 'failed' && (
               <IconButton label="Try again" onClick={() => retry.mutate(d.job_id)}><RotateCcw className="size-3.5" /></IconButton>

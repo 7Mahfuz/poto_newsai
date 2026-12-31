@@ -3,7 +3,7 @@ import { Search } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { ProviderOrder, type OrderItem } from './ProviderOrder'
-import { Button, Card, Eyebrow, Input, Select } from './ui'
+import { Button, Card, BlockHeading, Input, Select } from './ui'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
 import { easternDate, host } from '../lib/format'
@@ -59,7 +59,7 @@ export function WebSearchCard() {
   const tooShort = query.trim().length < 3
   return (
     <Card className="p-5">
-      <Eyebrow>Web search</Eyebrow>
+      <BlockHeading>Web search</BlockHeading>
       <p className="mt-1 text-xs text-faint">
         Finds a story on other news sites (Review page, On the web; social posts with no readable link). No AI. Every search that is
         on runs at the same time; the order decides whose results are listed first. Keys are set in <code className="font-mono">.env</code>.

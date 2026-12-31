@@ -3,7 +3,7 @@ import { clsx } from 'clsx'
 import { ArrowDown, ArrowLeft, ArrowUp, Code2, FileDown, FileText, GripVertical, LoaderCircle, Printer, RefreshCw, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { Button, Card, Empty, Eyebrow, Field, Input, SafeImg, Select, Textarea, Toggle } from '../components/ui'
+import { Button, Card, Empty, BlockHeading, Field, Input, SafeImg, Select, Textarea, Toggle } from '../components/ui'
 import { api } from '../lib/api'
 import { plural } from '../lib/format'
 import { fileStem, saveBlob, storyDate, useDebounced } from '../lib/magazine'
@@ -32,7 +32,7 @@ function DesignSetup({ settings, set }: { settings: IssueSettings; set: (patch: 
   const font = DESIGN_FONTS.find((f) => f.id === settings.font_family) ?? DESIGN_FONTS[0]
   return (
     <Card className="space-y-4 p-5">
-      <Eyebrow>Design</Eyebrow>
+      <BlockHeading>Design</BlockHeading>
       <div>
         <span className="text-[0.8125rem] font-medium text-muted">Theme</span>
         <div role="radiogroup" aria-label="Magazine theme" className="mt-1.5 grid grid-cols-2 gap-2">
@@ -105,7 +105,7 @@ function QrSetup({ settings, set }: { settings: IssueSettings; set: (patch: Part
   const on = settings.qr_code
   return (
     <Card className="space-y-4 p-5">
-      <Eyebrow>QR code</Eyebrow>
+      <BlockHeading>QR code</BlockHeading>
       <label className="flex items-center justify-between gap-3 text-sm">
         <span>
           QR code in every story
@@ -269,7 +269,7 @@ export function MagazineBuilder({
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(320px,400px)_1fr]">
       <div className="space-y-6">
         <Card className="space-y-4 p-5">
-          <Eyebrow>Issue</Eyebrow>
+          <BlockHeading>Issue</BlockHeading>
           <Field label="Title">
             <Input value={settings.title} maxLength={120} onChange={(e) => set({ title: e.target.value })} />
           </Field>
@@ -327,7 +327,7 @@ export function MagazineBuilder({
 
         <Card className="p-5">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <Eyebrow>Running order · {picked.length}</Eyebrow>
+            <BlockHeading>Running order · {picked.length}</BlockHeading>
             <Button size="sm" variant="ghost" icon={<ArrowLeft className="size-3.5" />} onClick={onBack}>
               Add stories
             </Button>
@@ -355,11 +355,11 @@ export function MagazineBuilder({
                 )}
               >
                 <GripVertical className="size-4 shrink-0 cursor-grab text-faint" aria-hidden />
-                <span className="w-5 shrink-0 text-right font-mono text-[0.6875rem] text-faint">{i + 1}</span>
+                <span className="w-5 shrink-0 text-right font-condensed text-xs text-faint">{i + 1}</span>
                 <SafeImg src={p.image ?? undefined} className="h-10 w-14 shrink-0 rounded-md object-cover" />
                 <div className="min-w-0 flex-1">
                   <p className="line-clamp-2 text-[0.8125rem] font-medium leading-snug">{p.title}</p>
-                  <p className="truncate font-mono text-[0.625rem] uppercase tracking-wider text-faint">{p.section} · {storyDate(p.date)}</p>
+                  <p className="truncate font-condensed text-[0.6875rem] uppercase tracking-wide text-faint">{p.section} · {storyDate(p.date)}</p>
                 </div>
                 <div className="flex shrink-0 flex-col">
                   <button type="button" aria-label="Move up" disabled={i === 0} onClick={() => move(i, i - 1)} className="rounded p-0.5 text-faint hover:text-ink disabled:opacity-30">

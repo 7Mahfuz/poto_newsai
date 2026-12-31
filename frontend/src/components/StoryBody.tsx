@@ -200,7 +200,7 @@ export function StoryBody({ article, toolbar, onUpdated, onConfirmRights, onMake
       <div className="group/gap absolute inset-x-0 -top-3 flex h-6 items-center justify-center">
         {dropAt === i && <span data-drop-line className="absolute inset-x-0 h-1 rounded-full bg-accent" />}
         {uploadingAt === i ? (
-          <span role="status" className="relative inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-0.5 text-xs text-muted shadow-sm">
+          <span role="status" className="relative inline-flex items-center gap-1.5 border border-line bg-panel px-2.5 py-0.5 text-xs text-muted shadow-sm">
             <LoaderCircle className="size-3.5 animate-spin" /> Uploading…
           </span>
         ) : (
@@ -209,7 +209,7 @@ export function StoryBody({ article, toolbar, onUpdated, onConfirmRights, onMake
               type="button"
               onClick={() => setPickAt(i)}
               aria-label={i === 0 ? 'Add pictures at the start' : i === blocks.length ? 'Add pictures at the end' : `Add pictures after part ${i}`}
-              className="inline-flex items-center gap-1 rounded-full border border-line bg-panel px-2.5 py-0.5 text-xs text-muted opacity-0 shadow-sm transition-opacity hover:text-ink focus-visible:opacity-100 group-hover/gap:opacity-100 [@media(hover:none)]:opacity-90"
+              className="inline-flex items-center gap-1 border border-line bg-panel px-2.5 py-0.5 text-xs text-muted opacity-0 shadow-sm transition-opacity hover:text-ink focus-visible:opacity-100 group-hover/gap:opacity-100 [@media(hover:none)]:opacity-90"
             >
               <ImagePlus className="size-3.5" /> Picture
             </button>
@@ -422,9 +422,9 @@ function PlacedPicture({ picture, candidate: c, index, last, busy, askRights, on
 
 function RightsBar({ children, className, onConfirm }: { children: ReactNode; className?: string; onConfirm: () => void }) {
   return (
-    <div className={clsx('flex flex-wrap items-center justify-between gap-2 rounded-lg bg-accent/10 px-3 py-2 text-left font-sans', className)}>
+    <div className={clsx('flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warning/10 px-3 py-2 text-left font-sans', className)}>
       <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-        <ShieldAlert className="size-4 shrink-0 text-accent" />
+        <ShieldAlert className="size-4 shrink-0 text-warning" />
         <span>{children}</span>
       </p>
       <Button size="sm" onClick={onConfirm} tip={{ title: 'Confirm rights', description: 'Record that Potomac24 may publish it. You are asked first, and your name is saved with it.' }}>
@@ -517,7 +517,7 @@ function CaptionForm({ picture, candidate, onSave }: { picture: Placed; candidat
         <Input value={text} onChange={(e) => setText(e.target.value)} maxLength={400} autoFocus placeholder="e.g. The new lab in Baltimore. Photo: TEDCO" />
       </Field>
       {missing && (
-        <p className="flex flex-wrap items-center gap-x-2 text-xs text-accent">
+        <p className="flex flex-wrap items-center gap-x-2 text-xs text-warning">
           The credit “{credit}” is missing.
           <button type="button" className="underline" onClick={() => setText(`${text.trim().replace(/([^.!?])$/, '$1.')} ${credit}`.trim())}>
             Add it back
@@ -616,9 +616,9 @@ function PicturePicker({ candidates, blocks, at, onUpload, onAdd }: {
                     >
                       <SafeImg src={c.thumb ?? c.url} alt={c.alt ?? ''} className="size-full object-cover" />
                       <span className="absolute left-1 top-1 flex items-center gap-1">
-                        <span className="rounded bg-canvas/90 px-1.5 py-px font-mono text-[0.5625rem] uppercase tracking-wide text-ink">{kindOf(c)}</span>
+                        <span className="rounded bg-canvas/90 px-1.5 py-px font-condensed text-[0.625rem] uppercase tracking-wide text-ink">{kindOf(c)}</span>
                         {needsRights(c) && (
-                          <span className="grid size-4 place-items-center rounded-full bg-canvas/90 text-accent">
+                          <span className="grid size-4 place-items-center rounded-full bg-canvas/90 text-warning">
                             <ShieldAlert className="size-2.5" />
                           </span>
                         )}
@@ -628,7 +628,7 @@ function PicturePicker({ candidates, blocks, at, onUpload, onAdd }: {
                       ) : (
                         inStory(c) && <InStoryBadge className="absolute bottom-6 right-1" />
                       )}
-                      <span className="absolute inset-x-0 bottom-0 truncate bg-canvas/85 px-1 py-0.5 text-center font-mono text-[0.5625rem] text-muted">{shortCredit(c)}</span>
+                      <span className="absolute inset-x-0 bottom-0 truncate bg-canvas/85 px-1 py-0.5 text-center font-condensed text-[0.625rem] text-muted">{shortCredit(c)}</span>
                     </button>
                   </Tip>
                 )
@@ -665,7 +665,7 @@ function PicturePicker({ candidates, blocks, at, onUpload, onAdd }: {
 
 export function InStoryBadge({ className }: { className?: string }) {
   return (
-    <span className={clsx('inline-flex items-center gap-0.5 rounded-full bg-canvas/90 px-1.5 py-px font-mono text-[0.5625rem] uppercase text-success', className)}>
+    <span className={clsx('inline-flex items-center gap-0.5 bg-canvas/90 px-1.5 py-px font-condensed text-[0.625rem] uppercase text-success', className)}>
       <Check className="size-2.5" /> In story
     </span>
   )

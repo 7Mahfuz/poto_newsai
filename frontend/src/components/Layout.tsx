@@ -95,7 +95,7 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
         <Fragment key={item.to}>
         {item.section && item.section !== items[i - 1]?.section && (
           SECTION_TITLE[item.section] ? (
-            <div className="mt-5 mb-1 px-3 font-mono text-[0.625rem] uppercase tracking-[0.18em] text-faint">{SECTION_TITLE[item.section]}</div>
+            <div className="mt-5 mb-1 px-3 font-condensed text-[0.6875rem] uppercase tracking-wide text-faint">{SECTION_TITLE[item.section]}</div>
           ) : (
             <div className="mx-3 my-3 border-t border-line-soft" />
           )
@@ -108,7 +108,7 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
             className={({ isActive }) =>
               clsx(
                 'group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors',
-                isActive ? 'bg-panel-2 text-ink' : 'text-muted hover:bg-panel-2/50 hover:text-ink',
+                isActive ? 'bg-panel-2 font-semibold text-ink' : 'text-muted hover:bg-panel-2/50 hover:text-ink',
               )
             }
           >
@@ -131,11 +131,11 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
                 {item.badge && (writing > 0 || drafts > 0) && (
                   <span className="ml-auto flex items-center gap-1.5">
                     {writing > 0 && (
-                      <span aria-label={`${writing} being written`} className="flex items-center gap-1 font-mono text-[0.6875rem] text-accent">
+                      <span aria-label={`${writing} being written`} className="flex items-center gap-1 font-condensed text-xs text-accent">
                         <LoaderCircle className="size-3 animate-spin" />{writing}
                       </span>
                     )}
-                    {drafts > 0 && <span aria-label={`${drafts} waiting for review`} className="rounded-md bg-accent/15 px-1.5 py-0.5 font-mono text-[0.6875rem] text-accent">{drafts}</span>}
+                    {drafts > 0 && <span aria-label={`${drafts} waiting for review`} className="rounded-md bg-accent px-1.5 py-0.5 font-condensed text-xs font-semibold text-on-accent">{drafts}</span>}
                   </span>
                 )}
               </>
@@ -149,8 +149,8 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
   )
 
   return (
-    <div className="press-bg flex min-h-full">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line-soft bg-canvas/80 px-3 py-5 backdrop-blur lg:flex">
+    <div className="flex min-h-full">
+      <aside data-theme="dark" className="rail sticky top-0 hidden h-screen w-60 shrink-0 flex-col px-3 py-5 text-ink lg:flex">
         <Brand />
         <div className="-mx-3 mt-8 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 pb-2">{nav}</div>
         <AccountMenu onLogout={onLogout} />
@@ -158,8 +158,8 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
 
       {mobileNav && (
         <div className="fixed inset-0 z-40 lg:hidden">
-          <div className="absolute inset-0 bg-canvas/70 backdrop-blur-sm" onClick={() => setMobileNav(false)} />
-          <aside className="absolute inset-y-0 left-0 flex w-64 flex-col border-r border-line bg-canvas px-3 py-5">
+          <div className="absolute inset-0 bg-black/50" onClick={() => setMobileNav(false)} />
+          <aside data-theme="dark" className="rail absolute inset-y-0 left-0 flex w-64 flex-col px-3 py-5 text-ink">
             <div className="flex items-center justify-between">
               <Brand />
               <Tip tip={{ title: 'Close menu', description: 'Dismiss the navigation drawer.' }}>
@@ -173,7 +173,7 @@ export function Layout({ onLogout }: { onLogout: () => void }) {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line-soft bg-canvas/75 px-4 backdrop-blur sm:px-8">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b-2 border-rule bg-canvas px-4 sm:px-8">
           <Tip tip={{ title: 'Open menu', description: 'Show the navigation sidebar.' }}>
             <button aria-label="Open menu" className="-ml-1 p-1.5 text-muted lg:hidden" onClick={() => setMobileNav(true)}>
               <Menu className="size-5" />
@@ -222,7 +222,7 @@ function Brand({ compact }: { compact?: boolean }) {
     <div className="px-2">
       <BrandLogo className={compact ? 'h-6' : 'h-9'} />
       {!compact && (
-        <div className="mt-1.5 font-mono text-[0.625rem] uppercase tracking-[0.18em] text-faint">NewsAI · Editor's desk</div>
+        <div className="mt-1.5 font-condensed text-[0.6875rem] uppercase tracking-wide text-faint">NewsAI · Editor's desk</div>
       )}
     </div>
   )

@@ -40,7 +40,7 @@ export function Dashboard() {
           </Tip>
           {first && (
             <Tip tip={{ title: 'Start reviewing', description: 'Opens the newest draft. After you approve or reject it, the next one opens.' }}>
-              <Link to={`/review/${first.id}`} onClick={clearReviewQueue} className="inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-on-accent shadow-[0_8px_20px_-10px_var(--c-accent)] hover:bg-accent-hover">
+              <Link to={`/review/${first.id}`} onClick={clearReviewQueue} className="inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-4 font-condensed text-[0.9375rem] font-semibold text-on-accent hover:bg-accent-hover">
                 Start reviewing <ArrowRight className="size-4" />
               </Link>
             </Tip>
@@ -65,14 +65,14 @@ export function Dashboard() {
   )
 }
 
-const outline = 'inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-panel px-4 text-sm font-medium hover:border-faint hover:bg-panel-2'
+const outline = 'inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-panel px-4 font-condensed text-[0.9375rem] font-semibold hover:border-faint hover:bg-panel-2'
 
 function MedtechIntro({ d }: { d: DashboardData }) {
   return (
     <>
       {plural(d.medtech.people, 'Medtech Leader')}, {plural(d.medtech.orgs, 'organization')} and {plural(d.medtech.links, 'page')} on the list
       {d.medtech.to_check > 0 && <>, {d.medtech.to_check} more to check</>}.{' '}
-      <Link to="/maryland-medtech" className="text-accent hover:underline">Open the list</Link>
+      <Link to="/maryland-medtech" className="font-medium text-accent hover:underline">Open the list</Link>
     </>
   )
 }
@@ -125,7 +125,7 @@ function NewsSection({ title, stream, news, intro, children }: { title: string; 
             {plural(news.draft, 'draft')} waiting, {news.today} written in the last 24 hours, {news.published} published. {intro}
           </p>
         </div>
-        <ReviewLink stream={stream} to={all} className="text-sm text-accent hover:underline">See all drafts</ReviewLink>
+        <ReviewLink stream={stream} to={all} className="text-sm font-medium text-accent hover:underline">See all drafts</ReviewLink>
       </div>
 
       <div className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
@@ -172,11 +172,11 @@ function Todo({ stream, to, n, label, note, icon: Icon, tone }: { stream: NewsSt
 function Latest({ news, stream }: { news: DashboardNews; stream: NewsStream }) {
   return (
     <Card className="min-w-0 self-start p-5">
-      <h3 className="text-sm font-semibold">Newest drafts</h3>
+      <h3 className="block-heading">Newest drafts</h3>
       {news.latest.length === 0 ? (
         <p className="mt-3 text-sm text-muted">
           No drafts are waiting. To get news, open{' '}
-          <Link to={STREAM[stream].path} className="text-accent hover:underline">{STREAM[stream].review}</Link> and press Filters & refresh.
+          <Link to={STREAM[stream].path} className="font-medium text-accent hover:underline">{STREAM[stream].review}</Link> and press Filters & refresh.
         </p>
       ) : (
         <ul className="mt-2 grid grid-cols-1 gap-x-6 md:grid-cols-2">
@@ -218,7 +218,7 @@ function BusiestOrgs({ stream }: { stream: NewsStream }) {
   const max = orgs[0]?.drafts ?? 1
   return (
     <Card className="p-5">
-      <h3 className="text-sm font-semibold">Drafts by organization</h3>
+      <h3 className="block-heading">Drafts by organization</h3>
       {!q.data ? (
         <p className="mt-3 text-sm text-muted" role="alert">The organizations didn't load. They are tried again every minute.</p>
       ) : orgs.length === 0 ? (
@@ -240,7 +240,7 @@ function BusiestOrgs({ stream }: { stream: NewsStream }) {
           ))}
         </ul>
       )}
-      {orgs.length > 5 && <button type="button" onClick={() => open([])} className="mt-2 text-sm text-accent hover:underline">See all drafts from {plural(orgs.length, 'organization')}</button>}
+      {orgs.length > 5 && <button type="button" onClick={() => open([])} className="mt-2 text-sm font-medium text-accent hover:underline">See all drafts from {plural(orgs.length, 'organization')}</button>}
     </Card>
   )
 }
@@ -250,7 +250,7 @@ function MedtechSections({ sections }: { sections: MedtechSection[] }) {
   if (!sections.length)
     return (
       <p className="rounded-xl border border-line-soft bg-panel px-4 py-6 text-sm text-muted">
-        The list is empty. <Link to="/maryland-medtech" className="text-accent hover:underline">Get the leaders and organizations</Link> first.
+        The list is empty. <Link to="/maryland-medtech" className="font-medium text-accent hover:underline">Get the leaders and organizations</Link> first.
       </p>
     )
   return (
@@ -262,9 +262,9 @@ function MedtechSections({ sections }: { sections: MedtechSection[] }) {
             <p className="mt-1 text-xs text-muted">{plural(s.people, 'leader')} · {plural(s.orgs, 'organization')}</p>
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-            <Link to={`/maryland-medtech?section=${encodeURIComponent(s.key)}`} className="text-accent hover:underline">See leaders</Link>
+            <Link to={`/maryland-medtech?section=${encodeURIComponent(s.key)}`} className="font-medium text-accent hover:underline">See leaders</Link>
             {s.drafts > 0 ? (
-              <button type="button" onClick={() => open(s.draft_org_ids)} className="text-accent hover:underline">Review {plural(s.drafts, 'draft')}</button>
+              <button type="button" onClick={() => open(s.draft_org_ids)} className="font-medium text-accent hover:underline">Review {plural(s.drafts, 'draft')}</button>
             ) : (
               <span className="text-faint">No drafts</span>
             )}
@@ -281,7 +281,7 @@ function KeysBanner() {
       <KeyRound className="mt-0.5 size-4 shrink-0 text-accent" />
       <div>
         <p className="font-medium text-ink">No AI is ready to write drafts</p>
-        <p className="mt-0.5 text-muted">Add an AI key on the server. <Link to="/settings" className="text-accent hover:underline">Settings</Link> shows which ones are connected.</p>
+        <p className="mt-0.5 text-muted">Add an AI key on the server. <Link to="/settings" className="font-medium text-accent hover:underline">Settings</Link> shows which ones are connected.</p>
       </div>
     </div>
   )

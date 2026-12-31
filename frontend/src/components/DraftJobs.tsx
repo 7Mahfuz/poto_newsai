@@ -83,7 +83,7 @@ export function WritingPill() {
         >
           <Hourglass className="size-4" />
           <span className="hidden sm:inline">{plural(waiting, 'story', 'stories')} waiting for AI</span>
-          <span className="font-mono text-xs sm:hidden">{waiting}</span>
+          <span className="font-condensed text-xs sm:hidden">{waiting}</span>
         </Link>
       </Tip>
     )
@@ -104,7 +104,7 @@ export function WritingPill() {
       >
         <LoaderCircle className="size-4 animate-spin" />
         <span className="hidden sm:inline">Writing {plural(active, 'story', 'stories')}</span>
-        <span className="font-mono text-xs sm:hidden">{active}</span>
+        <span className="font-condensed text-xs sm:hidden">{active}</span>
       </Link>
     </Tip>
   )
@@ -137,7 +137,7 @@ export function DraftJobsPanel({ stream }: { stream: NewsStream }) {
       <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-4 py-3 sm:px-5">
         <FilePenLine className="size-4 text-accent" />
         <div className="min-w-0 flex-1">
-          <h2 className="text-base font-semibold">Being written</h2>
+          <h2 className="block-heading">Being written</h2>
           <p className="text-xs text-faint">
             {active
               ? `The AI is working on ${plural(active, 'story', 'stories')}. You can leave this page; you'll get a message when each one is ready.${waitNote ? ` ${waitNote}` : ''}`
@@ -202,7 +202,7 @@ function JobRow({ job, onChange }: { job: DraftJob; onChange: () => void }) {
     job.status === 'done' ? <CircleCheck className="size-5 text-success" />
     : job.status === 'failed' ? <CircleAlert className="size-5 text-danger" />
     : job.status === 'queued' ? <Clock className="size-5 text-faint" />
-    : job.status === 'waiting' ? <Hourglass className="size-5 text-accent" />
+    : job.status === 'waiting' ? <Hourglass className="size-5 text-warning" />
     : <LoaderCircle className="size-5 animate-spin text-accent" />
 
   return (
@@ -230,7 +230,7 @@ function JobRow({ job, onChange }: { job: DraftJob; onChange: () => void }) {
       <div className="flex shrink-0 items-center gap-2">
         {job.status === 'done' && job.article_id && (
           <Tip tip={{ title: 'Review draft', description: 'Open the finished draft to edit, verify checks, and publish.' }}>
-            <Link to={`/review/${job.article_id}`} className="inline-flex h-8 items-center rounded-lg bg-accent px-3 text-[0.8125rem] font-medium text-on-accent hover:bg-accent-hover">
+            <Link to={`/review/${job.article_id}`} className="inline-flex h-8 items-center rounded-lg bg-accent px-3 font-condensed text-sm font-semibold text-on-accent hover:bg-accent-hover">
               Review draft
             </Link>
           </Tip>

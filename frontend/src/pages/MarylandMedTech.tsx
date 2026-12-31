@@ -61,7 +61,7 @@ export function LinkIcons({ links }: { links: MedtechLink[] }) {
             className="relative rounded-md transition-transform hover:scale-110"
           >
             <Mark platform={l.platform} />
-            {l.status === 'check' && <span className="absolute -right-1 -top-1 size-2.5 rounded-full border-2 border-panel bg-accent" />}
+            {l.status === 'check' && <span className="absolute -right-1 -top-1 size-2.5 rounded-full border-2 border-panel bg-warning" />}
           </a>
         </Tip>
       ))}
@@ -201,8 +201,8 @@ function RowActions({ kind, id, name, busy, removeNote, onEdit, onRemoved }: { k
 
 function OtherSite({ org }: { org: MedtechOrg }) {
   return (
-    <p className="flex items-start gap-2 rounded-lg bg-accent/10 p-3 text-sm">
-      <CircleAlert className="mt-0.5 size-4 shrink-0 text-accent" />
+    <p className="flex items-start gap-2 rounded-lg bg-warning/10 p-3 text-sm">
+      <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
       <span>The Who's Who links {org.name} to a website named “{org.site_name ?? host(org.website ?? '')}”. The pages found there may belong to that organization, not to {org.name}.</span>
     </p>
   )
@@ -243,7 +243,7 @@ export function PersonDialog({ person, org, section, busy, onClose, onOrg, onEdi
               {p.experience.map((j, i) => (
                 <li key={i} className="text-sm">
                   <span className="font-medium">{j.title}</span>
-                  {j.company && <> · {j.company_linkedin ? <a href={j.company_linkedin} target="_blank" rel="noreferrer" className="text-accent hover:underline">{j.company}</a> : j.company}</>}
+                  {j.company && <> · {j.company_linkedin ? <a href={j.company_linkedin} target="_blank" rel="noreferrer" className="font-medium text-accent hover:underline">{j.company}</a> : j.company}</>}
                   <span className="block text-xs text-faint">{[[j.start, j.end].filter(Boolean).join(' – '), j.location].filter(Boolean).join(' · ')}</span>
                 </li>
               ))}
@@ -300,7 +300,7 @@ export function Progress({ status }: { status: MedtechStatus }) {
         <div role="status" className="flex items-center gap-3 text-sm">
           <LoaderCircle className="size-4 animate-spin text-accent" />
           <span className="min-w-0 flex-1 truncate">{status.step}</span>
-          {!!status.total && <span className="font-mono text-xs text-faint">{status.done}/{status.total}</span>}
+          {!!status.total && <span className="font-condensed text-xs text-faint">{status.done}/{status.total}</span>}
         </div>
         {!!status.total && <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line"><div className="h-full bg-accent transition-all" style={{ width: `${(100 * (status.done ?? 0)) / status.total}%` }} /></div>}
         <p className="mt-2 text-xs text-faint">You can leave this page; the update carries on.</p>
@@ -388,8 +388,8 @@ export function MarylandMedTech() {
         }
       >
         The leaders building and funding Maryland medtech, their organizations and all their public pages, from{' '}
-        <a href={d?.source_url ?? 'https://ecphoracapital.com/whos-who/'} target="_blank" rel="noreferrer" className="text-accent hover:underline">Ecphora Capital's Who's Who</a>. Their news is on{' '}
-        <Link to="/medtech-news" className="text-accent hover:underline">MedTech News Review</Link>.
+        <a href={d?.source_url ?? 'https://ecphoracapital.com/whos-who/'} target="_blank" rel="noreferrer" className="font-medium text-accent hover:underline">Ecphora Capital's Who's Who</a>. Their news is on{' '}
+        <Link to="/medtech-news" className="font-medium text-accent hover:underline">MedTech News Review</Link>.
       </PageHeader>
 
       {st && <Progress status={st} />}
@@ -408,7 +408,7 @@ export function MarylandMedTech() {
             <div className="flex rounded-xl border border-line bg-panel p-1" role="tablist">
               {([['people', 'Medtech Leaders', d.people.length], ['orgs', 'Organizations', d.orgs.length]] as const).map(([key, label, n]) => (
                 <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={clsx('rounded-lg px-3 py-1.5 text-sm transition-colors', tab === key ? 'bg-accent text-on-accent' : 'text-muted hover:text-ink')}>
-                  {label} <span className="font-mono text-xs opacity-75">{n}</span>
+                  {label} <span className="font-condensed text-xs opacity-75">{n}</span>
                 </button>
               ))}
             </div>
@@ -445,7 +445,7 @@ export function MarylandMedTech() {
                               <div>
                                 <button type="button" className="text-left font-semibold hover:text-accent">{p.name}{p.credentials && <span className="font-normal text-faint">, {p.credentials}</span>}</button>
                                 {p.location && <p className="flex items-center gap-1 text-xs text-faint"><MapPin className="size-3 shrink-0" /> {p.location.replace(', United States', '')}</p>}
-                                {!p.listed && <p className="text-xs text-accent">No longer in the Who's Who</p>}
+                                {!p.listed && <p className="text-xs text-warning">No longer in the Who's Who</p>}
                                 {p.added_by === 'editor' && <p className="text-xs text-faint">Added by an editor</p>}
                               </div>
                             </div>
@@ -472,7 +472,7 @@ export function MarylandMedTech() {
                       <tr key={o.id} onClick={() => setOpen({ kind: 'org', id: o.id })} className="cursor-pointer align-top hover:bg-panel-2/50">
                         <td className="max-w-sm px-4 py-3"><button type="button" className="text-left font-semibold hover:text-accent">{o.name}</button>{o.description && <p className="line-clamp-2 text-xs text-faint">{o.description}</p>}</td>
                         <td className="px-4 py-3">
-                          {o.website && <a href={o.website} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-accent hover:underline">{host(o.website)}</a>}
+                          {o.website && <a href={o.website} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="font-medium text-accent hover:underline">{host(o.website)}</a>}
                           {o.site_is_other && <Tip tip={{ title: "Another organization's website", description: `It calls itself “${o.site_name}”. Its pages may not be ${o.name}'s own.` }}><p className="w-fit cursor-help text-xs text-muted underline decoration-dotted">Another name on this site</p></Tip>}
                         </td>
                         <td className="px-4 py-3 text-muted">{d.people.filter((p) => p.org_id === o.id).map((p) => p.name).join(', ')}</td>

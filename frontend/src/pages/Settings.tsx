@@ -10,7 +10,7 @@ import { ConnectionsCard } from '../components/ConnectionsCard'
 import { FreeSourcesCard } from '../components/FreeSources'
 import { Tip } from '../components/Tooltip'
 import { WebSearchCard } from '../components/WebSearchCard'
-import { Button, Card, Eyebrow, PageHeader, Skeleton, Textarea } from '../components/ui'
+import { Button, Card, BlockHeading, PageHeader, Skeleton, Textarea } from '../components/ui'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
 import { ago } from '../lib/format'
@@ -80,13 +80,13 @@ export function Settings() {
           {config.data && <ConnectionsCard config={config.data} />}
           <WebSearchCard />
           <Card className="p-5">
-            <Eyebrow>Pipeline tuning</Eyebrow>
+            <BlockHeading>Pipeline tuning</BlockHeading>
             <dl className="mt-3 space-y-2 text-sm">
               {config.data &&
                 Object.entries(config.data.pipeline).map(([k, v]) => (
                   <div key={k} className="flex justify-between gap-3">
                     <dt className="text-muted">{k.replaceAll('_', ' ')}</dt>
-                    <dd className="font-mono text-ink">{v}</dd>
+                    <dd className="font-condensed text-ink">{v}</dd>
                   </div>
                 ))}
             </dl>
@@ -125,7 +125,7 @@ function PromptEditor({ promptKey, version, system }: { promptKey: string; versi
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-sm text-muted">{PROMPT_INFO[promptKey]?.desc}</p>
-          <p className="mt-0.5 font-mono text-[0.6875rem] text-faint">version {version}</p>
+          <p className="mt-0.5 font-condensed text-xs text-faint">version {version}</p>
         </div>
         <div className="flex gap-2">
           <Button
@@ -165,7 +165,7 @@ function PromptEditor({ promptKey, version, system }: { promptKey: string; versi
         <ul className="mt-4 divide-y divide-line-soft rounded-xl border border-line-soft">
           {history.data?.map((p) => (
             <li key={p.version} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-              <span className="font-mono text-xs">v{p.version}</span>
+              <span className="font-condensed text-xs">v{p.version}</span>
               <span className="flex-1 truncate text-xs text-faint">{p.system.slice(0, 100)}</span>
               <span className="text-xs text-faint">{ago(p.created_at)}</span>
               <Button

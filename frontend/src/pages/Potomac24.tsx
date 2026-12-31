@@ -30,7 +30,7 @@ function GapsReportLink({ compact }: { compact?: boolean }) {
         className={clsx(
           'inline-flex items-center gap-2 rounded-lg font-medium whitespace-nowrap transition-colors',
           compact
-            ? 'text-xs text-accent hover:underline'
+            ? 'text-xs font-medium text-accent hover:underline'
             : 'h-10 border border-line bg-panel px-4 text-sm text-ink hover:border-faint hover:bg-panel-2',
         )}
       >
@@ -222,19 +222,19 @@ export function Potomac24() {
                 </Card>
 
                 <div>
-                  <h2 className="mb-3 text-base font-semibold">What we can read from each organization</h2>
+                  <h2 className="mb-3 block-heading">What we can read from each organization</h2>
                   <CapabilityMatrix data={list.data!} orgs={orgs} />
                 </div>
 
                 <div>
-                  <h2 className="text-base font-semibold">Each organization's feeds</h2>
+                  <h2 className="block-heading">Each organization's feeds</h2>
                   <p className="mt-1 text-sm text-muted">Test a feed to preview what it returns, or follow it so NewsAI checks it every hour.</p>
                   <div className="mb-5 mt-4 flex flex-wrap items-center gap-2">
                     <FilterChip active={filter === 'all'} onClick={() => setFilter('all')} label="All" count={orgs.length} tip="Show every organization regardless of feed readiness." />
                     {STATUS_ORDER.map((s) => (
                       <FilterChip key={s} active={filter === s} onClick={() => setFilter(s)} label={STATUS[s].label} count={counts[s]} tip={list.data!.status_legend[s]} />
                     ))}
-                    <span className="ml-auto flex items-center gap-1.5 font-mono text-[0.6875rem] text-faint">
+                    <span className="ml-auto flex items-center gap-1.5 font-condensed text-xs text-faint">
                       <MapPin className="size-3.5" /> {list.data!.region} · checked {list.data!.checked_on}
                     </span>
                   </div>
@@ -262,7 +262,7 @@ function CapabilityMatrix({ data, orgs }: { data: SourceList; orgs: SourceListOr
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft px-4 py-3 sm:px-5">
         <div>
-          <h2 className="text-base font-semibold">What we can collect</h2>
+          <h2 className="block-heading">What we can collect</h2>
           <p className="text-xs text-faint">Click any cell to see why.<span className="sm:hidden"> Swipe the table sideways for every channel.</span></p>
           <div className="mt-1"><GapsReportLink compact /></div>
         </div>
@@ -288,10 +288,10 @@ function CapabilityMatrix({ data, orgs }: { data: SourceList; orgs: SourceListOr
         <table className="w-full min-w-[640px] text-sm">
           <thead>
             <tr className="border-b border-line-soft text-left">
-              <th className="sticky left-0 z-10 bg-panel px-4 py-2.5 font-mono text-[0.625rem] font-normal uppercase tracking-[0.14em] text-faint sm:px-5">Organization</th>
+              <th className="sticky left-0 z-10 bg-panel px-4 py-2.5 font-condensed text-[0.6875rem] font-normal uppercase tracking-wide text-faint sm:px-5">Organization</th>
               {CHANNELS.map((c) => (
                 <Tip key={c.key} tip={{ title: c.label, description: data.channel_legend[c.key] }}>
-                  <th className="px-2 py-2.5 text-center font-mono text-[0.625rem] font-normal uppercase tracking-[0.14em] text-faint">
+                  <th className="px-2 py-2.5 text-center font-condensed text-[0.6875rem] font-normal uppercase tracking-wide text-faint">
                     {c.label}
                   </th>
                 </Tip>
@@ -304,7 +304,7 @@ function CapabilityMatrix({ data, orgs }: { data: SourceList; orgs: SourceListOr
                 <td className="sticky left-0 z-10 max-w-36 bg-panel px-4 py-2 sm:max-w-none sm:px-5">
                   <Tip tip={{ title: o.name, description: 'Scroll to this organization’s feeds below.' }}>
                     <a href={`#org-${o.id}`} className="flex items-center gap-2 hover:text-accent">
-                      <span className={clsx('size-2 shrink-0 rounded-full', o.status === 'ready' ? 'bg-success' : o.status === 'partial' ? 'bg-accent' : o.status === 'manual' ? 'bg-info' : 'bg-danger/70')} />
+                      <span className={clsx('size-2 shrink-0 rounded-full', o.status === 'ready' ? 'bg-success' : o.status === 'partial' ? 'bg-warning' : o.status === 'manual' ? 'bg-info' : 'bg-danger/70')} />
                       <span className="truncate">{o.name}</span>
                     </a>
                   </Tip>
@@ -334,8 +334,8 @@ function CapabilityMatrix({ data, orgs }: { data: SourceList; orgs: SourceListOr
             <tr className="border-t border-line text-xs text-muted">
               <td className="sticky left-0 z-10 bg-panel px-4 py-2.5 font-medium sm:px-5">Works / partly</td>
               {CHANNELS.map((c) => (
-                <td key={c.key} className="px-2 py-2.5 text-center font-mono">
-                  <span className="text-success">{works(c.key)}</span> / <span className="text-accent">{partly(c.key)}</span>
+                <td key={c.key} className="px-2 py-2.5 text-center font-condensed">
+                  <span className="text-success">{works(c.key)}</span> / <span className="text-warning">{partly(c.key)}</span>
                 </td>
               ))}
             </tr>
@@ -357,7 +357,7 @@ function FilterChip({ active, onClick, label, count, tip }: { active: boolean; o
           active ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line-soft text-muted hover:border-line hover:text-ink',
         )}
       >
-        {label} <span className="ml-1 font-mono text-[0.6875rem] text-faint">{count}</span>
+        {label} <span className="ml-1 font-condensed text-xs text-faint">{count}</span>
       </button>
     </Tip>
   )
@@ -369,7 +369,7 @@ function OrgCard({ org, onAdded }: { org: SourceListOrg; onAdded: () => void }) 
       <div id={`org-${org.id}`} className="flex flex-wrap items-center gap-2">
         <h3 className="text-base font-semibold">{org.name}</h3>
         <StatusBadge status={org.status} />
-        <span className="font-mono text-[0.625rem] uppercase tracking-[0.14em] text-faint">{org.org_type}</span>
+        <span className="font-condensed text-[0.6875rem] uppercase tracking-wide text-faint">{org.org_type}</span>
       </div>
       <p className="mt-1.5 text-sm text-muted">{org.note}</p>
       <div className="mt-3 flex flex-wrap gap-1.5">
@@ -440,11 +440,11 @@ function FeedRow({ org, feed, onAdded }: { org: SourceListOrg; feed: OrgFeed; on
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="font-medium">{feed.label}</span>
             {feed.quality === 'partial' && (
-              <span className="rounded border border-accent/25 bg-accent/10 px-1 font-mono text-[0.625rem] uppercase text-accent">partial</span>
+              <span className="rounded border border-warning/25 bg-warning/10 px-1 font-condensed text-[0.6875rem] uppercase text-warning">partial</span>
             )}
           </div>
           <Tip tip={{ title: `${org.name} · ${feed.label}`, description: feed.url }}>
-            <p className="truncate font-mono text-[0.6875rem] text-faint">
+            <p className="truncate font-condensed text-xs text-faint">
               {feed.type} · {host(feed.url)} · {feed.category}{feed.note ? ` · ${feed.note}` : ''}
             </p>
           </Tip>
@@ -461,7 +461,7 @@ function FeedRow({ org, feed, onAdded }: { org: SourceListOrg; feed: OrgFeed; on
           </Button>
           {feed.added ? (
             <Tip tip={{ title: 'Following feed', description: 'Already followed. Click to inspect or pause it on the Sources page.' }}>
-              <Link to="/sources" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[0.8125rem] text-success hover:bg-success/10">
+              <Link to="/sources" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 font-condensed text-sm font-semibold text-success hover:bg-success/10">
                 <CircleCheck className="size-4" /> Following
               </Link>
             </Tip>

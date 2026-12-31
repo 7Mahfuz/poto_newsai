@@ -190,7 +190,7 @@ function Chip({ children, icon, onClick, disabled, disabledReason, tip, primary 
         onClick={onClick}
         disabled={disabled}
         className={clsx(
-          'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45',
+          'inline-flex h-7 items-center gap-1.5 border px-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45',
           primary ? 'border-accent/40 bg-accent/10 text-accent hover:bg-accent/20' : 'border-line bg-panel text-muted hover:border-faint hover:text-ink',
         )}
       >
@@ -245,7 +245,7 @@ const Markdown = ({ children }: { children: string }) => (
 function Footer({ m }: { m: WorkspaceMessage }) {
   const trimmed = m.meta.trimmed ?? []
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[0.6875rem] text-faint">
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-condensed text-xs text-faint">
       <span>{ago(m.created_at)}</span>
       {m.model && <span>{m.model.replace(/^gemini_web:/, 'gemini web: ')}</span>}
       {trimmed.length > 0 && (
@@ -288,7 +288,7 @@ function SystemLine({ icon, children }: { icon: ReactNode; children: ReactNode }
 
 const CHECK = {
   exact: { label: 'Word for word', desc: 'Found word for word in the transcript (filler words aside).', cls: 'text-success bg-success/10 border-success/25', icon: CircleCheck },
-  close: { label: 'Close', desc: 'Most of the words match the transcript, but not exactly. Compare with the recording before quoting.', cls: 'text-accent bg-accent/10 border-accent/25', icon: CircleAlert },
+  close: { label: 'Close', desc: 'Most of the words match the transcript, but not exactly. Compare with the recording before quoting.', cls: 'text-warning bg-warning/10 border-warning/25', icon: CircleAlert },
   not_found: { label: 'Not found', desc: "This wording isn't in the transcript. Don't use it as a quote unless you check the recording.", cls: 'text-danger bg-danger/10 border-danger/25', icon: CircleAlert },
 } as const
 
@@ -322,9 +322,9 @@ function QuoteCard({ q }: { q: Quote }) {
       <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
         <span className="font-medium text-ink">{q.speaker || 'Unknown speaker'}</span>
         {q.role && <span>{q.role}</span>}
-        {(q.material || q.time) && <span className="font-mono text-faint">{[q.material, q.time].filter(Boolean).join(' · ')}</span>}
+        {(q.material || q.time) && <span className="font-condensed text-faint">{[q.material, q.time].filter(Boolean).join(' · ')}</span>}
         <Tip tip={{ title: c.label, description: c.desc }}>
-          <span className={clsx('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[0.625rem] uppercase tracking-wider', c.cls)}>
+          <span className={clsx('inline-flex items-center gap-1 border px-2 py-0.5 font-condensed text-[0.6875rem] uppercase tracking-wide', c.cls)}>
             <c.icon className="size-3" /> {c.label}
           </span>
         </Tip>
@@ -389,7 +389,7 @@ function ArticleMessage({ m, w, onChanged }: { m: WorkspaceMessage; w: Workspace
           <p className="display mt-0.5 text-lg leading-snug font-semibold">{m.content}</p>
         </div>
         {m.article_id && (
-          <Link to={`/review/${m.article_id}`} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 text-[0.8125rem] font-medium hover:bg-panel-2">
+          <Link to={`/review/${m.article_id}`} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 font-condensed text-sm font-semibold hover:bg-panel-2">
             Open <ExternalLink className="size-3.5" />
           </Link>
         )}
@@ -436,7 +436,7 @@ function RevisionMessage({ m, w, onChanged }: { m: WorkspaceMessage; w: Workspac
           Undo
         </Button>
         {m.article_id && (
-          <Link to={`/review/${m.article_id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[0.8125rem] text-muted hover:bg-panel-2 hover:text-ink">
+          <Link to={`/review/${m.article_id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 font-condensed text-sm font-semibold text-muted hover:bg-panel-2 hover:text-ink">
             Open draft <ExternalLink className="size-3.5" />
           </Link>
         )}
@@ -445,7 +445,7 @@ function RevisionMessage({ m, w, onChanged }: { m: WorkspaceMessage; w: Workspac
         <div className="mt-3 grid gap-3 md:grid-cols-2">
           {(['before', 'after'] as const).map((k) => (
             <div key={k} className="rounded-lg border border-line-soft bg-panel-2/40 p-3">
-              <div className="mb-1 font-mono text-[0.625rem] tracking-wider text-faint uppercase">{k}</div>
+              <div className="mb-1 font-condensed text-[0.6875rem] tracking-wide text-faint uppercase">{k}</div>
               <div className="max-h-72 overflow-y-auto text-sm"><Markdown>{m.meta[k] ?? ''}</Markdown></div>
             </div>
           ))}
@@ -523,7 +523,7 @@ function ArticleDialog({ open, w, materials, onClose, onStarted }: { open: boole
           The AI writes from the {plural(materials, 'material')} switched on{off ? ` (${off} switched off ${off === 1 ? 'is' : 'are'} left out)` : ''}, the event details, the confirmed speakers and the house style. Then it checks the wording is original and every fact is backed by the material.
         </p>
         {transcribing > 0 && (
-          <p className="flex items-start gap-2 rounded-lg bg-accent/10 px-3 py-2 text-xs text-accent">
+          <p className="flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">
             <CircleAlert className="mt-px size-3.5 shrink-0" /> {plural(transcribing, 'recording is', 'recordings are')} still being transcribed. Only the parts done so far will be used.
           </p>
         )}

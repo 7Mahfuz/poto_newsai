@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { CircleAlert, CircleCheck, FileUp, ImagePlus, LoaderCircle, ScrollText, Star, Trash2, WandSparkles, X } from 'lucide-react'
+import { CircleAlert, CircleCheck, FileUp, ImagePlus, LoaderCircle, Star, Trash2, WandSparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { DragEvent, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -255,8 +255,7 @@ export function Transcript() {
         <div className="space-y-6">
           <Card className="p-4 sm:p-5">
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              <ScrollText className="size-4 text-accent" />
-              <h2 className="text-base font-semibold">Transcript</h2>
+              <h2 className="block-heading">Transcript</h2>
               <span className="text-xs text-faint">required</span>
               <div className="ml-auto flex gap-2">
                 <input
@@ -307,7 +306,7 @@ export function Transcript() {
           </Card>
 
           <Card className="p-4 sm:p-5">
-            <h2 className="text-base font-semibold">Event details <span className="text-xs font-normal text-faint">optional</span></h2>
+            <h2 className="block-heading">Event details <span className="text-xs font-normal normal-case text-faint">optional</span></h2>
             <p className="mt-1 text-sm text-muted">These are treated as facts, so the story can name the event correctly. Leave blank anything you're unsure of.</p>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <Field label="Meeting or program name">
@@ -328,7 +327,7 @@ export function Transcript() {
 
         <div className="space-y-6 xl:sticky xl:top-20 xl:self-start">
           <Card className="p-4 sm:p-5">
-            <h2 className="text-base font-semibold">Instructions <span className="text-xs font-normal text-faint">optional</span></h2>
+            <h2 className="block-heading">Instructions <span className="text-xs font-normal normal-case text-faint">optional</span></h2>
             <div className="mt-3 space-y-4">
               <Field label="Style">
                 <Select
@@ -382,7 +381,7 @@ export function Transcript() {
 
           <Card className="p-4 sm:p-5">
             <div className="flex items-center gap-2">
-              <h2 className="text-base font-semibold">Photos <span className="text-xs font-normal text-faint">optional · up to {MAX_PHOTOS}</span></h2>
+              <h2 className="block-heading">Photos <span className="text-xs font-normal normal-case text-faint">optional · up to {MAX_PHOTOS}</span></h2>
               <input
                 ref={photoInput}
                 type="file"
@@ -480,9 +479,9 @@ function Meter({ chars, words, minutes }: { chars: number; words: number; minute
   return (
     <div id="transcript-meter" className="mt-3">
       <div className="h-1.5 overflow-hidden rounded-full bg-panel-2">
-        <div className={clsx('h-full rounded-full transition-all', over ? 'bg-danger' : pct > 85 ? 'bg-accent' : 'bg-success')} style={{ width: `${pct}%` }} />
+        <div className={clsx('h-full rounded-full transition-all', over ? 'bg-danger' : pct > 85 ? 'bg-warning' : 'bg-success')} style={{ width: `${pct}%` }} />
       </div>
-      <div className="mt-1.5 flex flex-wrap justify-between gap-2 font-mono text-[0.6875rem] text-faint">
+      <div className="mt-1.5 flex flex-wrap justify-between gap-2 font-condensed text-xs text-faint">
         <span>{words.toLocaleString()} words{words > 0 ? ` · about ${minutes} min of talk` : ''}</span>
         <span className={clsx(over && 'text-danger')}>{chars.toLocaleString()} / {MAX_CHARS.toLocaleString()} characters</span>
       </div>
@@ -508,7 +507,7 @@ function PhotoRow({
         <div className="relative size-20 shrink-0 overflow-hidden rounded-lg bg-panel-2">
           <img src={photo.preview} alt="" className={clsx('size-full object-cover', photo.status === 'uploading' && 'opacity-50')} />
           {photo.status === 'uploading' && <LoaderCircle className="absolute inset-0 m-auto size-5 animate-spin text-ink" />}
-          {lead && <span className="absolute left-1 top-1 rounded bg-accent px-1 font-mono text-[0.5625rem] uppercase text-on-accent">Lead</span>}
+          {lead && <span className="absolute left-1 top-1 rounded bg-accent px-1 font-condensed text-[0.625rem] uppercase text-on-accent">Lead</span>}
         </div>
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex items-center gap-1">

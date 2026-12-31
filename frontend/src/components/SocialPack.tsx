@@ -12,7 +12,7 @@ import { Modal } from '../pages/workspace/shared'
 import { ago, friendlyAiError } from '../lib/format'
 import { socialApi } from '../lib/newsroom'
 import type { SocialCard, SocialImage, SocialPack } from '../lib/newsroom'
-import { Button, Card, Eyebrow, Input, Textarea } from './ui'
+import { Button, Card, BlockHeading, Input, Textarea } from './ui'
 
 type Tab = 'linkedin' | 'x' | 'newsletter' | 'instagram'
 const TABS: { key: Tab; label: string; icon: typeof Mail }[] = [
@@ -540,7 +540,7 @@ export function SocialPackDialog({ articleId, headline, open, onClose }: { artic
                         <div className="min-w-0 flex-1 pb-1">
                           <Textarea value={post} rows={3} onChange={(e) => setDraft({ ...p, x_thread: p.x_thread.map((x, j) => (j === i ? e.target.value : x)) })} aria-label={`Post ${i + 1}`} />
                           <div className="mt-1 flex items-center justify-between text-xs">
-                            <span className={clsx('font-mono', len > X_LIMIT ? 'text-danger' : 'text-faint')}>{i + 1}/{p.x_thread.length} · {len}/{X_LIMIT}{len > X_LIMIT ? ' · too long for X' : ''}</span>
+                            <span className={clsx('font-condensed', len > X_LIMIT ? 'text-danger' : 'text-faint')}>{i + 1}/{p.x_thread.length} · {len}/{X_LIMIT}{len > X_LIMIT ? ' · too long for X' : ''}</span>
                             <CopyButton text={withLink(post)} />
                           </div>
                         </div>
@@ -593,7 +593,7 @@ export function SocialPackDialog({ articleId, headline, open, onClose }: { artic
                       Download all slides
                     </Button>
                   </div>
-                  <Eyebrow>Caption</Eyebrow>
+                  <BlockHeading>Caption</BlockHeading>
                   <Textarea value={p.instagram_caption} rows={6} onChange={(e) => setDraft({ ...p, instagram_caption: e.target.value })} aria-label="Instagram caption" />
                   <div className="flex justify-end"><CopyButton text={p.instagram_caption} label="Copy caption" /></div>
                 </div>
@@ -624,7 +624,7 @@ export function SocialPackCard({ articleId, headline }: { articleId: number; hea
   const pack = useQuery({ queryKey: ['social', articleId], queryFn: () => socialApi.get(articleId) })
   return (
     <Card className="p-5">
-      <Eyebrow className="flex items-center gap-1.5"><Share2 className="size-3.5" /> Social pack</Eyebrow>
+      <BlockHeading>Social pack</BlockHeading>
       <p className="mt-2 text-sm text-muted">
         {pack.data ? `Ready: LinkedIn, ${pack.data.x_thread.length}-post X thread, newsletter blurb and ${pack.data.cards.length} Instagram slides.` : 'LinkedIn post, X thread, newsletter blurb and Instagram slides from this story, in one click.'}
       </p>

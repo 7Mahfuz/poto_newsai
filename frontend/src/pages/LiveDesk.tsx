@@ -8,7 +8,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { SocialPackDialog } from '../components/SocialPack'
 import { Tip } from '../components/Tooltip'
-import { Button, Card, Eyebrow, Field, Input, PageHeader, Select, Skeleton, Textarea, Toggle } from '../components/ui'
+import { Button, Card, BlockHeading, Eyebrow, Field, Input, PageHeader, Select, Skeleton, Textarea, Toggle } from '../components/ui'
 import { useConfirm } from '../lib/confirm'
 import { useDraftJobs } from '../lib/draftJobs'
 import { ago, friendlyAiError, plural } from '../lib/format'
@@ -65,7 +65,7 @@ function Setup() {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
       <Card className="p-6">
-        <Eyebrow>New event</Eyebrow>
+        <BlockHeading>New event</BlockHeading>
         <h2 className="display mt-1 text-2xl font-semibold">What are you covering?</h2>
         <p className="mt-1 text-sm text-muted">The event's name and host help the AI name speakers and spot what's new.</p>
         <form
@@ -86,7 +86,7 @@ function Setup() {
         </form>
       </Card>
       <Card className="p-5">
-        <Eyebrow>Or continue an event workspace</Eyebrow>
+        <BlockHeading>Or continue an event workspace</BlockHeading>
         {list.isLoading ? (
           <Skeleton className="mt-3 h-40" />
         ) : (list.data ?? []).length === 0 ? (
@@ -133,7 +133,7 @@ function Level() {
 
 function Timer() {
   const ms = rec.useLiveClock()
-  return <span className="font-mono text-2xl tabular-nums">{clock(ms)}</span>
+  return <span className="font-condensed text-2xl tabular-nums">{clock(ms)}</span>
 }
 
 function MomentCard({ m, fresh, onStar }: { m: Moment; fresh: boolean; onStar: () => void }) {
@@ -141,11 +141,11 @@ function MomentCard({ m, fresh, onStar }: { m: Moment; fresh: boolean; onStar: (
   return (
     <li className={clsx('rounded-xl border bg-panel p-3.5 transition-colors', fresh ? 'animate-moment-in border-accent/60' : 'border-line-soft', m.starred && 'bg-accent/5')}>
       <div className="flex items-center gap-2 text-xs">
-        <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium text-white" style={{ background: style.color }}>{style.label}</span>
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 font-medium text-white" style={{ background: style.color }}>{style.label}</span>
         <Tip tip={{ title: `Newsworthiness ${m.score}/5`, description: '5 could lead the story.' }}>
-          <span className="cursor-help font-mono tracking-tight text-accent">{'●'.repeat(m.score)}<span className="text-line">{'●'.repeat(5 - m.score)}</span></span>
+          <span className="cursor-help font-condensed tracking-tight text-accent">{'●'.repeat(m.score)}<span className="text-line">{'●'.repeat(5 - m.score)}</span></span>
         </Tip>
-        {m.time && <span className="font-mono text-faint">{m.time}</span>}
+        {m.time && <span className="font-condensed text-faint">{m.time}</span>}
         {m.kind === 'quote' && m.check === 'exact' && <span className="text-success">word for word ✓</span>}
         <span className="flex-1" />
         {m.kind === 'quote' && (
@@ -252,7 +252,7 @@ function StoryPanel({ wsId, itemId, starred }: { wsId: number; itemId: number; s
   }
   return (
     <Card className="p-5">
-      <Eyebrow>Write the story now</Eyebrow>
+      <BlockHeading>Write the story now</BlockHeading>
       <p className="mt-1 text-sm text-muted">
         {starred ? `The AI leads with your ${plural(starred, 'starred moment')}` : 'Star moments to tell the AI what to lead with'}, uses the full transcript and the workspace's
         material, and follows the house style. The draft goes to the Potomac24 News Review.
@@ -386,7 +386,7 @@ function Desk({ wsId }: { wsId: number }) {
       <Card className={clsx('mb-5 flex flex-wrap items-center gap-4 p-4', state.status === 'recording' && 'border-danger/40')}>
         {recording ? (
           <>
-            <span className="inline-flex items-center gap-2 rounded-full bg-danger px-3 py-1 text-sm font-bold tracking-wider text-white">
+            <span className="inline-flex items-center gap-2 bg-danger px-3 py-1 text-sm font-bold tracking-wider text-white">
               <span className={clsx('size-2 rounded-full bg-white', state.status === 'recording' && 'animate-pulse')} /> {state.status === 'paused' ? 'PAUSED' : 'LIVE'}
             </span>
             <Timer />
@@ -400,7 +400,7 @@ function Desk({ wsId }: { wsId: number }) {
           </>
         ) : ended ? (
           <>
-            <span className="inline-flex items-center gap-2 rounded-full bg-panel-2 px-3 py-1 text-sm font-semibold text-muted">ENDED</span>
+            <span className="inline-flex items-center gap-2 bg-panel-2 px-3 py-1 text-sm font-semibold text-muted">ENDED</span>
             <span className="text-sm text-muted">{plural(live!.words, 'word')} · {plural(live!.moments.length, 'moment')} · {starred} starred</span>
           </>
         ) : (
@@ -447,8 +447,8 @@ function Desk({ wsId }: { wsId: number }) {
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_420px]">
         <Card className="flex h-[620px] flex-col p-5">
           <div className="flex items-center justify-between">
-            <Eyebrow>Transcript</Eyebrow>
-            <span className="font-mono text-xs text-faint">
+            <BlockHeading>Transcript</BlockHeading>
+            <span className="font-condensed text-xs text-faint">
               {live ? plural(live.words, 'word') : ''}{sending ? ` · sending ${plural(sending, 'minute')}…` : ''}
             </span>
           </div>
@@ -477,7 +477,7 @@ function Desk({ wsId }: { wsId: number }) {
 
         <Card className="flex h-[620px] flex-col p-5">
           <div className="flex items-center justify-between">
-            <Eyebrow className="flex items-center gap-1.5"><Sparkles className="size-3.5 text-accent" /> Moments · {moments.length}</Eyebrow>
+            <BlockHeading>Moments · {moments.length}</BlockHeading>
             {starred > 0 && <span className="text-xs text-accent">★ {starred} starred</span>}
           </div>
           <div className="mt-3 flex flex-wrap gap-1.5">
@@ -486,7 +486,7 @@ function Desk({ wsId }: { wsId: number }) {
                 key={k ?? 'all'}
                 type="button"
                 onClick={() => setFilter(k)}
-                className={clsx('rounded-full border px-2.5 py-0.5 text-xs transition-colors', filter === k ? 'border-accent bg-accent text-on-accent' : 'border-line text-muted hover:border-faint')}
+                className={clsx('border px-2.5 py-0.5 text-xs transition-colors', filter === k ? 'border-accent bg-accent text-on-accent' : 'border-line text-muted hover:border-faint')}
               >
                 {k === null ? 'All' : k === 'starred' ? '★ Starred' : MOMENT_STYLE[k].label}
               </button>

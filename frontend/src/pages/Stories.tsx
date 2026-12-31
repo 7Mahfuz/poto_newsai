@@ -174,7 +174,7 @@ function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
       <div className="flex flex-wrap items-start gap-4 p-5">
         <div className="flex w-14 shrink-0 flex-col items-center">
           <span className={clsx('display text-3xl font-bold', multi ? 'text-accent' : 'text-faint')}>{c.outlets.length}</span>
-          <span className="font-mono text-[0.625rem] uppercase tracking-wider text-faint">{c.outlets.length === 1 ? 'outlet' : 'outlets'}</span>
+          <span className="font-condensed text-[0.6875rem] uppercase tracking-wide text-faint">{c.outlets.length === 1 ? 'outlet' : 'outlets'}</span>
         </div>
         <div className="min-w-0 flex-1">
           <Tip
@@ -191,7 +191,7 @@ function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
             {c.outlets.map((o) => (
               <span key={o} className="flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ background: inkForName(o) }} />{o}</span>
             ))}
-            <span className="font-mono text-faint">· first seen {ago(c.first_seen)}</span>
+            <span className="font-condensed text-faint">· first seen {ago(c.first_seen)}</span>
           </div>
           <Tip
             tip={{
@@ -206,7 +206,7 @@ function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
             >
               <ChevronDown className={clsx('size-3.5 transition-transform', open && 'rotate-180')} />
               {open ? 'Hide articles' : `Show ${c.article_count} ${c.article_count === 1 ? 'article' : 'articles'} to pick from`}
-              {pickedHere > 0 && <span className="ml-1 rounded-full bg-accent/12 px-1.5 py-0.5 text-[0.625rem] text-accent">{pickedHere} picked</span>}
+              {pickedHere > 0 && <span className="ml-1 bg-accent/12 px-1.5 py-0.5 text-[0.625rem] text-accent">{pickedHere} picked</span>}
             </button>
           </Tip>
           {c.published_id && c.new_since_published > 0 && (
@@ -256,7 +256,7 @@ function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
           <Eyebrow className={clsx(c.status === 'ready' && 'text-success', c.status === 'failed' && 'text-danger')}>{statusLabel}</Eyebrow>
           {c.generated_id ? (
             <Tip tip={{ title: 'Open draft', description: 'Inspect and edit the generated draft in the Review desk.' }}>
-              <Link to={`/review/${c.generated_id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[0.8125rem] hover:border-faint">
+              <Link to={`/review/${c.generated_id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 font-condensed text-sm font-semibold hover:border-faint">
                 Open draft <ArrowUpRight className="size-3.5" />
               </Link>
             </Tip>
@@ -344,10 +344,10 @@ function StoryRow({ c, selection }: { c: Cluster; selection: Selection }) {
                   <a href={a.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate hover:text-accent">{a.title}</a>
                   {!a.has_text && (
                     <Tip tip={{ title: 'Full text missing', description: reason }}>
-                      <span className="shrink-0 font-mono text-[0.625rem] text-faint">no text yet</span>
+                      <span className="shrink-0 font-condensed text-[0.6875rem] text-faint">no text yet</span>
                     </Tip>
                   )}
-                  <span className="shrink-0 font-mono text-[0.625rem] text-faint">{ago(a.published_at ?? a.fetched_at)}</span>
+                  <span className="shrink-0 font-condensed text-[0.6875rem] text-faint">{ago(a.published_at ?? a.fetched_at)}</span>
                 </li>
               )
             })}

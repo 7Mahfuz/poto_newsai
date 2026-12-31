@@ -115,7 +115,7 @@ export function createTooltipAuraScene(canvas: HTMLCanvasElement): TooltipAuraSc
 
   const uResolution = new Vector2(window.innerWidth || 1, window.innerHeight || 1)
   const uBox = new Vector4(0, 0, 80, 28)
-  const uPrimary = new Color('#c15f3c')
+  const uPrimary = new Color('#5280a0')
   const uSecondary = new Color('#f09d51')
 
   const haloGeo = new PlaneGeometry(2, 2)

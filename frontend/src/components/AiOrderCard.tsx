@@ -7,7 +7,7 @@ import { useConfirm } from '../lib/confirm'
 import type { AiTier } from '../lib/types'
 import { AiModelsPanel } from './AiModelsPanel'
 import { ProviderOrder, type OrderItem } from './ProviderOrder'
-import { Card, Eyebrow } from './ui'
+import { Card, BlockHeading } from './ui'
 
 /** Settings: which AI provider is asked first, for writing & review and for reading articles. */
 export function AiOrderCard() {
@@ -51,7 +51,7 @@ export function AiOrderCard() {
 
   return (
     <Card className="p-5">
-      <Eyebrow>AI order</Eyebrow>
+      <BlockHeading>AI order</BlockHeading>
       <p className="mt-1 text-xs text-faint">
         Which AI is asked first. When it is busy, out of free quota or fails, the next one takes over. Keys are set under Connections. Jobs switched on in
         the Claude card go to Claude (paid) before this list.

@@ -86,7 +86,7 @@ function Stepper({ step, count, onStep }: { step: 'pick' | 'build'; count: numbe
             step === it.id ? 'bg-panel font-medium text-ink shadow-sm' : 'text-muted hover:text-ink',
           )}
         >
-          <span className={clsx('grid size-5 place-items-center rounded-full font-mono text-[0.6875rem]', step === it.id ? 'bg-accent text-on-accent' : 'bg-panel-2 text-faint')}>
+          <span className={clsx('grid size-5 place-items-center rounded-full font-condensed text-xs', step === it.id ? 'bg-accent text-on-accent' : 'bg-panel-2 text-faint')}>
             {it.n}
           </span>
           {it.label}
@@ -340,7 +340,7 @@ function TermMenu({
     <div className="relative" ref={box}>
       <Button size="md" icon={icon} onClick={() => setOpen((o) => !o)} aria-expanded={open} className={clsx(selected.length > 0 && 'border-accent/50 text-accent')}>
         {label}
-        {selected.length > 0 && <span className="rounded bg-accent/15 px-1.5 font-mono text-[0.6875rem]">{selected.length}</span>}
+        {selected.length > 0 && <span className="rounded bg-accent/15 px-1.5 font-condensed text-xs">{selected.length}</span>}
         <ChevronDown className={clsx('size-3.5 transition-transform', open && 'rotate-180')} />
       </Button>
       {open && (
@@ -363,7 +363,7 @@ function TermMenu({
                   <input type="checkbox" checked={selected.includes(r.id)} onChange={() => toggle(r.id)} className="size-4 accent-[var(--c-accent)]" />
                   {r.special && <Star className="size-3.5 text-accent" />}
                   <span className={clsx('flex-1 truncate', r.depth === 0 && !find && 'font-medium')}>{r.name}</span>
-                  <span className="font-mono text-[0.6875rem] text-faint">{r.count}</span>
+                  <span className="font-condensed text-xs text-faint">{r.count}</span>
                 </label>
               ))
             )}
@@ -392,7 +392,7 @@ function StoryCard({ post, picked, onToggle }: { post: MagazinePost; picked: boo
           </div>
         )}
         {post.editors_pick && (
-          <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-lg bg-panel/90 px-2 py-1 font-mono text-[0.6875rem] text-accent shadow-sm backdrop-blur">
+          <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-lg bg-panel/90 px-2 py-1 font-condensed text-xs text-accent shadow-sm backdrop-blur">
             <Star className="size-3" /> Editor's pick
           </span>
         )}
@@ -401,7 +401,7 @@ function StoryCard({ post, picked, onToggle }: { post: MagazinePost; picked: boo
         </label>
       </div>
       <div className="flex flex-1 flex-col p-5">
-        <div className="truncate font-mono text-[0.6875rem] uppercase tracking-[0.12em] text-faint">
+        <div className="truncate font-condensed text-xs uppercase tracking-wide text-faint">
           {post.section} · {storyDate(post.date)}
         </div>
         <h3 className="display mt-1 line-clamp-3 text-lg font-semibold leading-snug">{post.title}</h3>

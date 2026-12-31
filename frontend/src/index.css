@@ -5,27 +5,34 @@
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 /*
- * Theme tokens. Light is the default: warm ivory paper with a clay accent.
- * Dark is a warm charcoal (not blue-black). Utilities such as bg-panel or text-accent read these
- * variables, so switching data-theme on <html> re-colors the whole app.
+ * Theme tokens. Light is potomac24.com itself (Foxiz theme options, --g-color #5280a0) and matches the partner portal:
+ * white page, black text and rules, the site blue. Dark is the site's own dark mode. Utilities such as bg-panel or
+ * text-accent read these variables, so switching data-theme re-colors the whole app; data-theme="dark" also works on
+ * one element (the sidebar).
+ *
+ * accent = links, icons and borders (the site blue, darkened so small text stays readable); accent-fill = what bg-accent
+ * paints: buttons and badges. warning = needs a look, never the accent. rule = the heavy black lines of the site's menu.
  */
 :root {
-  --c-canvas: #f4f3ee;
+  --c-canvas: #ffffff;
   --c-panel: #ffffff;
-  --c-panel-2: #efede5;
+  --c-panel-2: #eef3f6;
   --c-proof: #ffffff;
-  --c-line: #dcd9cd;
-  --c-line-soft: #e8e5db;
-  --c-ink: #1f1e1d;
-  --c-muted: #5e5d59;
-  --c-faint: #8f8c83;
-  --c-accent: #c15f3c;
-  --c-accent-hover: #a94f2f;
+  --c-line: #bfbfbf;
+  --c-line-soft: #d9d9d9;
+  --c-ink: #000000;
+  --c-muted: #525252;
+  --c-faint: #6b6b6b;
+  --c-rule: #000000;
+  --c-accent: #3d6884;
+  --c-accent-fill: #5280a0;
+  --c-accent-hover: #3d6884;
   --c-on-accent: #ffffff;
 
   /* status colors */
   --c-success: #2f7d55;
-  --c-danger: #b3412e;
+  --c-warning: #925b00;
+  --c-danger: #b3261e;
   --c-info: #2f6fa8;
 
   /* source inks: one per outlet on the review screen */
@@ -39,27 +46,28 @@
   --c-p24-navy: #003063;
   --c-p24-red: #e60000;
 
-  --grid-line: rgb(31 30 29 / 0.03);
-  --glow: rgb(193 95 60 / 0.08);
   color-scheme: light;
 }
 
-:root[data-theme='dark'] {
-  --c-canvas: #262624;
-  --c-panel: #30302e;
-  --c-panel-2: #3a3a37;
-  --c-proof: #2c2c2a;
-  --c-line: #4a4945;
-  --c-line-soft: #3e3d3a;
-  --c-ink: #f4f3ee;
-  --c-muted: #c2beb2;
-  --c-faint: #8f8b81;
-  --c-accent: #d97757;
-  --c-accent-hover: #e48b6d;
-  --c-on-accent: #1f1e1d;
+[data-theme='dark'] {
+  --c-canvas: #191c20;
+  --c-panel: #1f2328;
+  --c-panel-2: #2b323a;
+  --c-proof: #1f2328;
+  --c-line: #4a4f55;
+  --c-line-soft: #383d43;
+  --c-ink: #ffffff;
+  --c-muted: #c0c3c6;
+  --c-faint: #9a9ea3;
+  --c-rule: #ffffff;
+  --c-accent: #8fb6d0;
+  --c-accent-fill: #5280a0;
+  --c-accent-hover: #446e8c;
+  --c-on-accent: #ffffff;
 
   --c-success: #7bc29a;
-  --c-danger: #e8866f;
+  --c-warning: #f2c56b;
+  --c-danger: #ff8a80;
   --c-info: #7fb2e5;
 
   --src-1: #7fb2e5;
@@ -71,43 +79,32 @@
   --c-p24-navy: #9dbbe6;
   --c-p24-red: #ff5448;
 
-  --grid-line: rgb(244 243 238 / 0.035);
-  --glow: rgb(217 119 87 / 0.07);
   color-scheme: dark;
 }
 
 :root[data-theme='leaf'] {
-  /* Light and green: sage paper, leaf-green accent, deep forest ink. Body text and labels are 6:1 or better; --c-faint is for secondary hints only (about 4:1). */
+  /* Light and green: sage paper, leaf-green accent, deep forest ink. Same type and square corners as the site. */
   --c-canvas: #eaf1df;
   --c-panel: #f8fbf2;
   --c-panel-2: #dfe9d1;
   --c-proof: #fbfdf7;
-  --c-line: #c9d8b9;
-  --c-line-soft: #dbe7cd;
+  --c-line: #b9caa7;
+  --c-line-soft: #cfdebf;
   --c-ink: #1d2a1b;
   --c-muted: #4a5b46;
-  --c-faint: #6f806a;
+  --c-faint: #5f7059;
+  --c-rule: #1d2a1b;
   --c-accent: #3b7a4a;
+  --c-accent-fill: #3b7a4a;
   --c-accent-hover: #2e6339;
-  --c-on-accent: #ffffff;
 
   --c-success: #2a7a4a;
-  --c-danger: #b3412e;
-  --c-info: #2f6fa8;
-
-  --src-1: #2f6fa8;
-  --src-2: #7b5bc9;
-  --src-3: #2f8a6e;
-  --src-4: #b5487a;
-  --src-5: #a86a12;
-
-  --c-p24-navy: #003063;
-  --c-p24-red: #e60000;
-
-  --grid-line: rgb(29 42 27 / 0.035);
-  --glow: rgb(59 122 74 / 0.09);
-  color-scheme: light;
 }
+
+/* The always-dark sidebar, as in the partner portal. */
+.rail { background: #191c20; }
+:root[data-theme='dark'] .rail { background: #101215; }
+:root[data-theme='leaf'] .rail { --c-accent: #a3cf86; --c-accent-fill: #3b7a4a; --c-panel-2: #2f3f2d; background: #1d2a1b; }
 
 @theme inline {
   --color-canvas: var(--c-canvas);
@@ -120,9 +117,12 @@
   --color-muted: var(--c-muted);
   --color-faint: var(--c-faint);
   --color-accent: var(--c-accent);
+  --background-color-accent: var(--c-accent-fill);
+  --color-rule: var(--c-rule);
   --color-accent-hover: var(--c-accent-hover);
   --color-on-accent: var(--c-on-accent);
   --color-success: var(--c-success);
+  --color-warning: var(--c-warning);
   --color-danger: var(--c-danger);
   --color-info: var(--c-info);
   --color-p24-navy: var(--c-p24-navy);
@@ -130,10 +130,22 @@
 }
 
 @theme {
-  --font-display: 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
-  --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
-  --font-serif: 'Newsreader', ui-serif, Georgia, serif;
+  /* The families potomac24.com uses: headlines, body text, and menu, buttons and labels. */
+  --font-display: 'Merriweather', Georgia, serif;
+  --font-sans: 'Merriweather Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-serif: 'Merriweather', Georgia, serif;
+  --font-condensed: 'Roboto Condensed', 'Arial Narrow', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* potomac24.com is square-cornered; only real circles (dots, avatars, switches) stay round. */
+  --radius: 0;
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --radius-2xl: 0;
+  --radius-3xl: 0;
 
   --animate-pulse-dot: pulse-dot 1.4s ease-in-out infinite;
   @keyframes pulse-dot {
@@ -179,23 +191,27 @@ body {
   background: var(--c-canvas);
   color: var(--c-ink);
   font-family: var(--font-sans);
+  font-weight: var(--body-weight, 300); /* the site's light body text; other fonts chosen in Settings use 400 */
   -webkit-font-smoothing: antialiased;
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-/* Faint paper grid behind the app, with a soft accent glow at the top. */
-.press-bg {
-  background-image:
-    radial-gradient(1200px 500px at 85% -10%, var(--glow), transparent 60%),
-    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
-  background-size: auto, 48px 48px, 48px 48px;
-  background-attachment: fixed;
+/* Headlines and page titles. */
+.display { font-family: var(--font-display); font-weight: 700; }
+
+@layer base {
+  strong, b { font-weight: 700; }
 }
 
-.display { font-family: var(--font-display); font-variation-settings: 'wdth' 85; letter-spacing: -0.02em; }
+/* Small label above a title. */
+@utility kicker { @apply font-condensed text-sm font-semibold tracking-wide text-muted uppercase; }
+/* Section title as on the site: blue dot, condensed capitals. */
+@utility block-heading {
+  @apply flex items-center gap-2 font-condensed text-base leading-snug font-semibold text-ink uppercase;
+  &::before { content: ''; @apply size-2.5 shrink-0 rounded-full bg-accent; }
+}
 
-:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; border-radius: 6px; }
+:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
 
 /* Search inputs draw their own clear button. */
 input[type='search']::-webkit-search-cancel-button { display: none; }
@@ -213,19 +229,21 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
  * purpose: they must not follow the app's text size or theme. The layout follows the page's own width.
  */
 .site-page {
-  --c-canvas: #f4f3ee;
+  --c-canvas: #ffffff;
   --c-panel: #ffffff;
-  --c-panel-2: #f1f1f1;
+  --c-panel-2: #eef3f6;
   --c-line: #d5d5d5;
   --c-line-soft: #e6e6e6;
   --c-ink: #000000;
   --c-muted: #555555;
   --c-faint: #6b6b6b;
-  --c-accent: #b0522f;
-  --c-accent-hover: #96431f;
+  --c-accent: #3d6884;
+  --c-accent-fill: #5280a0;
+  --c-accent-hover: #3d6884;
   --c-on-accent: #ffffff;
   --c-success: #2f7d55;
-  --c-danger: #b3412e;
+  --c-warning: #925b00;
+  --c-danger: #b3261e;
   --site-head: 'Merriweather', Georgia, serif;
   --site-text: 'Merriweather Sans', ui-sans-serif, system-ui, sans-serif;
   --site-meta: 'Crimson Text', Georgia, serif;

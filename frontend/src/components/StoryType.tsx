@@ -37,7 +37,7 @@ export function KeyDateChip({ d, compact = false }: { d: KeyDate; compact?: bool
       <span
         className={clsx(
           'inline-flex items-center gap-1 whitespace-nowrap',
-          passed ? 'text-danger line-through decoration-1' : soon ? 'text-accent' : undefined,
+          passed ? 'text-danger line-through decoration-1' : soon ? 'text-warning' : undefined,
         )}
       >
         <Icon className="size-3" /> {d.label} {keyDateText(d)}

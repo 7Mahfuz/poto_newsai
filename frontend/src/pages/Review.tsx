@@ -50,7 +50,7 @@ import { ResearchCard } from '../components/ResearchCard'
 import { ClaudeTools } from '../components/ClaudeTools'
 import { claudeReason, money, useClaudeStatus } from '../lib/claude'
 import { useSeconds } from '../lib/useSeconds'
-import { Button, Card, Chip, Eyebrow, Field, ImageTextOption, imageTextMissing, imageTextToSend, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
+import { Button, Card, Chip, BlockHeading, Field, ImageTextOption, imageTextMissing, imageTextToSend, Input, OriginalityMeter, SafeImg, Select, Skeleton, StatusPill, Textarea } from '../components/ui'
 import { streamOf } from '../lib/streams'
 import { onDeskTab, openDeskTab, type DeskTab } from '../lib/deskTabs'
 import { NEEDS, needsOf } from '../lib/needs'
@@ -490,7 +490,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
                 </div>
               ) : (
                 <div className="flex items-center gap-2">
-                  {dirty && <span className="hidden text-xs text-accent sm:inline">Unsaved changes</span>}
+                  {dirty && <span className="hidden text-xs text-warning sm:inline">Unsaved changes</span>}
                   <Button
                     size="sm"
                     variant="ghost"
@@ -566,7 +566,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
             <Checks article={article} inks={inks} onRecheck={() => recheck.mutate()} rechecking={recheck.isPending} />
             <section aria-label="Sources">
               <div className="mb-2 flex items-baseline justify-between">
-                <Eyebrow>Sources · {article.sources.length}</Eyebrow>
+                <BlockHeading>Sources · {article.sources.length}</BlockHeading>
                 <span className="text-[0.6875rem] text-faint [@media(hover:none)]:hidden">hover one to see its claims</span>
               </div>
               <div className="space-y-3">
@@ -601,7 +601,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
               </p>
               {article.fact_map && article.fact_map.length > 0 && (
                 <div className="mt-4 border-t border-line-soft pt-4">
-                  <h2 className="text-sm font-semibold">Where each fact came from</h2>
+                  <h2 className="block-heading">Where each fact came from</h2>
                   <p className="mt-2 text-xs leading-relaxed text-faint">
                     The facts this draft states, each with coloured dots for the sources that back it (the colours match the source cards above).
                     Hover a claim to light up its sources. A hollow red dot means no source backs that claim: check it before you approve.
@@ -654,7 +654,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
           </TabPanel>
           <TabPanel id="share" tab={tab}>
             <Card className="p-5">
-              <Eyebrow>Copy or download</Eyebrow>
+              <BlockHeading>Copy or download</BlockHeading>
               <div className="-ml-2 mt-2 flex flex-wrap gap-1">
                 <ExportButton id={article.id} format="md" />
                 <PdfButton article={article} />
@@ -663,7 +663,7 @@ function ReviewDesk({ article }: { article: ArticleDetail }) {
             </Card>
             <SocialPackCard articleId={article.id} headline={article.headline} />
             <Card className="p-5">
-              <Eyebrow>Summary</Eyebrow>
+              <BlockHeading>Summary</BlockHeading>
               <p className="mt-2 text-sm leading-relaxed text-muted">{article.summary}</p>
               {article.key_points && article.key_points.length > 0 && (
                 <ul className="mt-4 space-y-2">
@@ -730,7 +730,7 @@ function DeskTabs({ tab, onChange, pictures, open }: { tab: DeskTab; onChange: (
               className={clsx('flex h-9 w-full items-center justify-center gap-1.5 rounded-lg text-[0.8125rem] transition-colors', tab === t.key ? 'bg-panel-2 font-medium text-ink' : 'text-muted hover:text-ink')}
             >
               {t.label}
-              {t.key === 'check' && open && <span className="size-1.5 rounded-full bg-accent" aria-label="something is open" />}
+              {t.key === 'check' && open && <span className="size-1.5 rounded-full bg-warning" aria-label="something is open" />}
               {t.key === 'pictures' && pictures > 0 && <span className="text-xs tabular-nums text-muted">{pictures}</span>}
             </button>
           </Tip>
@@ -776,9 +776,9 @@ function BeforeApproving({ article, rechecking, onRecheck }: { article: ArticleD
       </div>
     )
   return (
-    <section aria-label="Before you approve" className="rounded-2xl border border-accent/30 bg-accent/[0.06] p-4">
-      <h2 className="text-sm font-semibold">Before you approve</h2>
-      <ul className="mt-2 divide-y divide-accent/15">
+    <section aria-label="Before you approve" className="rounded-2xl border border-warning/30 bg-warning/[0.06] p-4">
+      <h2 className="block-heading">Before you approve</h2>
+      <ul className="mt-2 divide-y divide-warning/15">
         {items.map((it) => (
           <li key={it.key} className="py-2.5 text-sm leading-relaxed text-muted last:pb-0">
             {it.text}
@@ -823,7 +823,7 @@ function SourceDate({ source }: { source: RawArticleDetail }) {
           : { title: 'No publish date', description: `The source didn't say when it was published. NewsAI read it ${ago(source.fetched_at)}.` }
       }
     >
-      <span className="ml-auto whitespace-nowrap font-mono text-[0.625rem] text-faint">{exact ?? `read ${ago(source.fetched_at)}`}</span>
+      <span className="ml-auto whitespace-nowrap font-condensed text-[0.6875rem] text-faint">{exact ?? `read ${ago(source.fetched_at)}`}</span>
     </Tip>
   )
 }
@@ -877,7 +877,7 @@ function DatesAndLinks({ article, onUpdated }: { article: ArticleDetail; onUpdat
   return (
     <section className="rounded-2xl border border-line-soft bg-panel p-4" aria-label="Dates and links">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <Eyebrow>Dates & links</Eyebrow>
+        <BlockHeading>Dates & links</BlockHeading>
         <StoryTypeBadge type={article.story_type} />
       </div>
       {article.key_dates.length > 0 && (
@@ -923,7 +923,7 @@ function DatesAndLinks({ article, onUpdated }: { article: ArticleDetail; onUpdat
               {platformOf(s.url) ? <SocialMark platform={platformOf(s.url)!} className="mt-px" /> : <ExternalLink className="mt-0.5 size-3 shrink-0 text-faint" />}
               <span className="min-w-0 flex-1">
                 <a href={s.url} target="_blank" rel="noreferrer" className="line-clamp-2 hover:text-accent">{s.title}</a>
-                <span className="mt-0.5 flex gap-2 font-mono text-[0.625rem] text-faint">
+                <span className="mt-0.5 flex gap-2 font-condensed text-[0.6875rem] text-faint">
                   <span className="truncate">{s.source.name} · {host(s.url)}</span>
                   <SourceDate source={s} />
                 </span>
@@ -942,7 +942,7 @@ function DatesAndLinks({ article, onUpdated }: { article: ArticleDetail; onUpdat
             <div className="mt-2 space-y-2">
               {other.map(({ s, links }) => (
                 <div key={s.id}>
-                  {other.length > 1 && <p className="mb-1 font-mono text-[0.625rem] text-faint">{s.source.name}</p>}
+                  {other.length > 1 && <p className="mb-1 font-condensed text-[0.6875rem] text-faint">{s.source.name}</p>}
                   <ul className="space-y-1 text-xs">
                     {links.map((l) => (
                       <li key={l.url} className="min-w-0">
@@ -979,7 +979,7 @@ function TopicPicker({ value, onChange }: { value: string; onChange: (v: string)
   const Icon = categoryMeta(value).icon
   return (
     <Tip tip={{ title: 'Change topic', description: 'Reassign this story to a different news category.' }}>
-      <label className="relative inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 font-mono text-[0.6875rem] uppercase tracking-[0.14em] text-accent hover:bg-accent/10">
+      <label className="relative inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 font-condensed text-xs uppercase tracking-wide text-accent hover:bg-accent/10">
         <Icon className="size-3.5" />
         {value}
         <ChevronDown className="size-3" />
@@ -1005,7 +1005,7 @@ function P24CategoryPicker({ value, saving, onChange }: { value: string[]; savin
   return (
     <div className="mt-3 flex flex-wrap items-center gap-1.5">
       <Tip tip={{ title: 'potomac24.com categories', description: 'Where the story is filed on the site. The first is the main section. Up to three.' }}>
-        <span className="mr-1 font-mono text-[0.6875rem] uppercase tracking-[0.14em] text-faint">Filed under</span>
+        <span className="mr-1 font-condensed text-xs uppercase tracking-wide text-faint">Filed under</span>
       </Tip>
       {value.length === 0 && <span className="text-xs text-faint">No category yet</span>}
       {value.map((c, i) => (
@@ -1098,7 +1098,7 @@ function SourceCard({
             <ExternalLink className="ml-1 inline size-3 opacity-50 group-hover:opacity-100" />
           </a>
         )}
-        <div className="mt-2 flex items-center justify-between font-mono text-[0.625rem] text-faint">
+        <div className="mt-2 flex items-center justify-between font-condensed text-[0.6875rem] text-faint">
           <span>
             {isCard(source)
               ? source.author ? `card · ${source.author}` : 'Funding / Pitch card'
@@ -1106,7 +1106,7 @@ function SourceCard({
               : isSubmitted(source) ? (source.author ? `transcript · ${source.author}` : 'submitted transcript') : platform ? `${PLATFORM_LABEL[platform]} post` : host(source.url)}
           </span>
           {overlap && (
-            <span className={clsx(overlap.overlap > threshold ? 'text-danger' : overlap.overlap > threshold / 2 ? 'text-accent' : 'text-success')}>
+            <span className={clsx(overlap.overlap > threshold ? 'text-danger' : overlap.overlap > threshold / 2 ? 'text-warning' : 'text-success')}>
               {pct(overlap.overlap)} wording overlap
             </span>
           )}
@@ -1141,7 +1141,7 @@ function SourceCard({
           {overlap && overlap.copied_runs.length > 0 && (
             <div>
               <p className="font-medium text-danger">Wording shared with this source:</p>
-              {overlap.copied_runs.map((r, i) => <p key={i} className="mt-1 rounded bg-danger/10 px-2 py-1 font-mono text-[0.625rem] text-danger">…{r}…</p>)}
+              {overlap.copied_runs.map((r, i) => <p key={i} className="mt-1 rounded bg-danger/10 px-2 py-1 font-condensed text-[0.6875rem] text-danger">…{r}…</p>)}
             </div>
           )}
           <details className="text-faint">
@@ -1203,7 +1203,7 @@ function ReviewBar({
             onLeave(queue.url)
           }}
           aria-label={`Back to ${backTo}`}
-          className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-sm text-muted hover:bg-panel-2 hover:text-ink"
+          className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 font-condensed text-sm font-semibold text-muted hover:bg-panel-2 hover:text-ink"
         >
           <ArrowLeft className="size-4" /> <span className="hidden md:inline">{backTo}</span>
         </a>
@@ -1217,7 +1217,7 @@ function ReviewBar({
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
         {article.status === 'draft' && (
           <Tip tip={{ title: needs.label, description: `${needs.desc} Press to see the checks.` }}>
-            <button type="button" onClick={() => openDeskTab('check')} aria-label={`${needs.label}: see the checks`} className={clsx('inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[0.8125rem] font-medium', needs.tone)}>
+            <button type="button" onClick={() => openDeskTab('check')} aria-label={`${needs.label}: see the checks`} className={clsx('inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 font-condensed text-sm font-semibold', needs.tone)}>
               <needs.icon className="size-4" /> <span className="hidden sm:inline">{needs.label}</span>
             </button>
           </Tip>
@@ -1289,7 +1289,7 @@ function WordPressButton({ article, sending, blockedReason, onSend }: { article:
           href={article.wordpress.edit_url}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-success/30 bg-success/10 px-3 text-sm font-medium text-success hover:bg-success/15"
+          className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-success/30 bg-success/10 px-3 font-condensed text-sm font-semibold text-success hover:bg-success/15"
         >
           <ExternalLink className="size-4" /> <span className="sm:hidden">WordPress</span><span className="hidden sm:inline">Open in WordPress</span>
         </a>
@@ -1438,7 +1438,7 @@ function Regenerate({
   const num = (v: string) => (v.trim() === '' ? null : Math.round(Number(v)) || null)
   return (
     <Card className="scroll-mt-24 p-5">
-      <Eyebrow>Rewrite with AI</Eyebrow>
+      <BlockHeading>Rewrite with AI</BlockHeading>
       {signedOff ? (
         <div className="mt-3 space-y-3">
           <p className="text-sm text-muted">
@@ -1483,7 +1483,7 @@ function Regenerate({
                   aria-checked={preset === p}
                   onClick={() => update({ min: p.min, max: p.max })}
                   className={clsx(
-                    'rounded-full border px-2.5 py-0.5 text-xs transition-colors',
+                    'border px-2.5 py-0.5 text-xs transition-colors',
                     preset === p ? 'border-accent bg-accent/10 text-ink' : 'border-line text-muted hover:text-ink',
                   )}
                 >
@@ -1617,7 +1617,7 @@ function AiTools({
         body: (
           <div className="space-y-2">
             {r.summary_of_changes && <p>{r.summary_of_changes}</p>}
-            <p className="font-mono text-[0.6875rem] text-faint">{wordCount(article.body_md)} → {wordCount(r.body_md)} words</p>
+            <p className="font-condensed text-xs text-faint">{wordCount(article.body_md)} → {wordCount(r.body_md)} words</p>
             <div className="prose prose-sm max-h-72 max-w-none overflow-y-auto rounded-lg border border-line-soft bg-panel-2/40 p-3 text-ink dark:prose-invert">
               <Markdown components={{ img: ({ src, alt }) => <SafeImg src={src as string} alt={alt} /> }}>{r.body_md}</Markdown>
             </div>
@@ -1640,7 +1640,7 @@ function AiTools({
 
   return (
     <Card className="p-5">
-      <Eyebrow className="flex items-center gap-1.5"><Sparkles className="size-3.5" /> AI editing tools</Eyebrow>
+      <BlockHeading>AI editing tools</BlockHeading>
       <div className="mt-3 space-y-4">
         <div>
           <Button
@@ -1671,7 +1671,7 @@ function AiTools({
                       disabled={!!locked}
                       className="w-full px-3 py-2 text-left transition-colors hover:bg-panel-2 disabled:opacity-50"
                     >
-                      {h.angle && <span className="font-mono text-[0.625rem] uppercase tracking-wider text-faint">{h.angle}</span>}
+                      {h.angle && <span className="font-condensed text-[0.6875rem] uppercase tracking-wide text-faint">{h.angle}</span>}
                       <span className="block text-sm font-medium leading-snug">{h.headline}</span>
                       {h.dek && <span className="mt-0.5 block text-xs text-muted">{h.dek}</span>}
                     </button>
@@ -1722,7 +1722,7 @@ function Checks({
   const verdict = fc?.verdict ?? 'unknown'
   const V = {
     pass: { icon: ShieldCheck, cls: 'text-success', label: 'Every claim traced to a source' },
-    warn: { icon: ShieldAlert, cls: 'text-accent', label: 'Minor issues to check' },
+    warn: { icon: ShieldAlert, cls: 'text-warning', label: 'Minor issues to check' },
     fail: { icon: ShieldAlert, cls: 'text-danger', label: 'Unsupported or contradicted claims' },
     unknown: { icon: ShieldQuestion, cls: 'text-faint', label: 'Fact check not available' },
   }[verdict]
@@ -1731,7 +1731,7 @@ function Checks({
   return (
     <Card className="p-5">
       <div className="flex items-center justify-between">
-        <Eyebrow>Checks</Eyebrow>
+        <BlockHeading>Checks</BlockHeading>
         <Button
           size="sm"
           variant="ghost"
@@ -1744,7 +1744,7 @@ function Checks({
         </Button>
       </div>
       {fc?.stale && (
-        <div className="mt-3 rounded-lg border border-accent/30 bg-accent/10 p-3 text-xs leading-relaxed">
+        <div className="mt-3 rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs leading-relaxed">
           <p className="font-medium text-ink">Text changed since the fact check</p>
           <p className="mt-0.5 text-muted">The result below describes the earlier text. Re-run the checks before approving.</p>
           <Button
@@ -1780,7 +1780,7 @@ function Checks({
                   <li key={s.id} className="flex items-center gap-2 text-xs">
                     <span className="size-2 shrink-0 rounded-full" style={{ background: inks.get(s.id) }} />
                     <span className="min-w-0 flex-1 truncate text-muted">{s.source.name}</span>
-                    <span className={clsx('font-mono', v.overlap > threshold ? 'text-danger' : 'text-faint')}>{pct(v.overlap)} shared</span>
+                    <span className={clsx('font-condensed', v.overlap > threshold ? 'text-danger' : 'text-faint')}>{pct(v.overlap)} shared</span>
                   </li>
                 )
               })}
@@ -1804,14 +1804,14 @@ function Checks({
           {fc?.notes && <p className="mt-2 text-xs text-faint">{fc.notes}</p>}
           {fc?.background && fc.background.length > 0 && (
             <div className="mt-3">
-              <p className="text-xs font-medium text-accent">General background to check ({fc.background.length})</p>
+              <p className="text-xs font-medium text-warning">General background to check ({fc.background.length})</p>
               <p className="mt-0.5 text-xs text-faint">
                 Not from the sources: the AI added these from general knowledge to reach the story's length. Check each one, and edit or delete it if it's
                 wrong or out of date.
               </p>
               <ul className="mt-2 space-y-2">
                 {fc.background.map((b, i) => (
-                  <li key={i} className="rounded-lg border-l-2 border-accent bg-panel-2 p-2.5 text-xs text-ink">
+                  <li key={i} className="rounded-lg border-l-2 border-warning bg-panel-2 p-2.5 text-xs text-ink">
                     {b}
                   </li>
                 ))}
@@ -1845,7 +1845,7 @@ function PostLinks({ links }: { links: NonNullable<NonNullable<FactCheck['source
           const ok = l.outcome === 'used' || l.outcome === 'background' || l.outcome === 'person'
           return (
             <li key={l.url}>
-              <a href={l.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+              <a href={l.url} target="_blank" rel="noreferrer" className="font-medium text-accent hover:underline">
                 {l.title || l.url}
               </a>
               {l.document && <span className="ml-1 text-muted">(PDF report)</span>}
@@ -1876,7 +1876,7 @@ function SourceCheck({ check }: { check: NonNullable<FactCheck['source_check']> 
           <ul className="mt-1.5 space-y-1">
             {check.on_web.map((w) => (
               <li key={w.url}>
-                <a href={w.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                <a href={w.url} target="_blank" rel="noreferrer" className="font-medium text-accent hover:underline">
                   {w.title || w.url}
                 </a>
                 {!w.readable && (
@@ -1891,7 +1891,7 @@ function SourceCheck({ check }: { check: NonNullable<FactCheck['source_check']> 
           {check.found_on_web.readable === false
             ? "The post's story was found on the web, but that site blocks the app, so the draft uses the post only. Read the original:"
             : 'The post had no readable link, so its story was found on the web and used as a source:'}{' '}
-          <a href={check.found_on_web.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+          <a href={check.found_on_web.url} target="_blank" rel="noreferrer" className="font-medium text-accent hover:underline">
             {check.found_on_web.title || check.found_on_web.url}
           </a>
         </p>
@@ -1906,7 +1906,7 @@ function SourceCheck({ check }: { check: NonNullable<FactCheck['source_check']> 
           <ul className="mt-1.5 space-y-1">
             {check.added_later.map((a) => (
               <li key={a.url}>
-                <a href={a.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                <a href={a.url} target="_blank" rel="noreferrer" className="font-medium text-accent hover:underline">
                   {a.kind === 'website' ? 'Website' : a.kind === 'web' ? 'Web page you added' : a.kind === 'facebook' ? 'Facebook post' : 'LinkedIn post'}: {a.title || a.url}
                 </a>
               </li>
@@ -1964,7 +1964,7 @@ function HeroPicture({ full, thumb }: { full: string; thumb?: string }) {
         />
       )}
       {state === 'loading' && (
-        <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-canvas/90 px-2.5 py-1 font-mono text-[0.625rem] uppercase tracking-wide text-muted shadow-sm">
+        <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 bg-canvas/90 px-2.5 py-1 font-condensed text-[0.6875rem] uppercase tracking-wide text-muted shadow-sm">
           <LoaderCircle className="size-3.5 animate-spin" /> {preview ? 'Loading full size' : 'Loading image'}
         </span>
       )}
@@ -2027,7 +2027,7 @@ function PictureRights({ article, onConfirmRights, confirming }: { article: Arti
     return (
       <section aria-label="Picture rights" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/30 bg-accent/10 px-4 py-3">
         <div className="flex min-w-0 flex-1 basis-72 gap-2">
-          <ShieldAlert className="mt-0.5 size-4 shrink-0 text-accent" />
+          <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" />
           <div className="min-w-0">
             <p className="text-sm font-medium">Do we have the right to publish this {c.ai_edited ? 'image' : 'photo'}?</p>
             <p className="mt-0.5 text-xs text-muted">
@@ -2135,7 +2135,7 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
   return (
     <Card className="scroll-mt-24 p-5">
       <div className="flex items-baseline justify-between gap-2">
-        <Eyebrow>Images{all.length > 0 && ` · ${all.length}`}</Eyebrow>
+        <BlockHeading>Images{all.length > 0 && ` · ${all.length}`}</BlockHeading>
               </div>
       {candidates.length > 0 && (
         <p className="mt-1 text-xs text-muted">
@@ -2229,18 +2229,18 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
                   >
                     <SafeImg src={c.thumb ?? c.url} alt={c.alt ?? ''} loading="lazy" draggable={false} className="size-full object-cover transition-transform group-hover:scale-[1.03]" />
                     <span className="absolute left-1 top-1 flex items-center gap-1">
-                      <span className="rounded bg-canvas/90 px-1.5 py-px font-mono text-[0.5625rem] uppercase tracking-wide text-ink">{kindOf(c)}</span>
+                      <span className="rounded bg-canvas/90 px-1.5 py-px font-condensed text-[0.625rem] uppercase tracking-wide text-ink">{kindOf(c)}</span>
                       {caution && (
-                        <span className="grid size-4 place-items-center rounded-full bg-canvas/90 text-accent" aria-label="Rights not confirmed">
+                        <span className="grid size-4 place-items-center rounded-full bg-canvas/90 text-warning" aria-label="Rights not confirmed">
                           <ShieldAlert className="size-2.5" />
                         </span>
                       )}
                     </span>
-                    <span className="absolute inset-x-0 bottom-0 truncate bg-canvas/85 px-1 py-0.5 text-center font-mono text-[0.5625rem] text-muted">
+                    <span className="absolute inset-x-0 bottom-0 truncate bg-canvas/85 px-1 py-0.5 text-center font-condensed text-[0.625rem] text-muted">
                       {shortCredit(c)}
                     </span>
                     {active && (
-                      <span className="absolute right-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-accent px-1.5 py-px font-mono text-[0.5625rem] uppercase text-on-accent">
+                      <span className="absolute right-1 top-1 inline-flex items-center gap-0.5 bg-accent px-1.5 py-px font-condensed text-[0.625rem] uppercase text-on-accent">
                         <Check className="size-2.5" /> In use
                       </span>
                     )}
@@ -2251,7 +2251,7 @@ function ImagePicker({ article, onPick, onUpdated }: { article: ArticleDetail; o
             })}
           </div>
           <p className="mt-2 text-[0.6875rem] text-faint">
-            Each image shows whose it is. <ShieldAlert className="inline size-3 text-accent" /> = another outlet's photo: rights must be confirmed before approving.
+            Each image shows whose it is. <ShieldAlert className="inline size-3 text-warning" /> = another outlet's photo: rights must be confirmed before approving.
           </p>
         </>
       )}
@@ -2393,7 +2393,7 @@ function AddImageText({ article, onUpdated }: { article: ArticleDetail; onUpdate
         className="mt-2 h-9"
       />
       {!t && article.headline && (
-        <button type="button" onClick={() => setText(article.headline.slice(0, 120))} className="mt-1 text-[0.6875rem] text-accent hover:underline">
+        <button type="button" onClick={() => setText(article.headline.slice(0, 120))} className="mt-1 text-[0.6875rem] font-medium text-accent hover:underline">
           Use the headline
         </button>
       )}
@@ -2615,7 +2615,7 @@ function GenerateImage({ article, onUpdated }: { article: ArticleDetail; onUpdat
       />
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
         {lastAi?.instruction && !text && (
-          <button type="button" onClick={() => setDescription(lastAi.instruction!)} className="text-[0.6875rem] text-accent hover:underline">
+          <button type="button" onClick={() => setDescription(lastAi.instruction!)} className="text-[0.6875rem] font-medium text-accent hover:underline">
             Start from the last description
           </button>
         )}
@@ -2766,7 +2766,7 @@ function Feedback({ article, onSave }: { article: ArticleDetail; onSave: (b: Par
   return (
     <Card className="p-5">
       <div className="flex items-center justify-between">
-        <Eyebrow>Your feedback</Eyebrow>
+        <BlockHeading>Your feedback</BlockHeading>
         <div className="flex gap-1">
           {[1, -1].map((r) => {
             const Icon = r === 1 ? ThumbsUp : ThumbsDown

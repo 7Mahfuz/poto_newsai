@@ -58,7 +58,7 @@ function RadarScope({ items, checking }: { items: Signal[]; checking: boolean })
       {blips.map(({ s, x, y, size, delay }) => (
         <span
           key={s.id}
-          className={clsx('absolute rounded-full animate-blip', s.matched ? 'bg-accent' : 'bg-success')}
+          className={clsx('absolute rounded-full animate-blip', s.matched ? 'bg-warning' : 'bg-success')}
           style={{ left: `${x}%`, top: `${y}%`, width: size, height: size, animationDelay: `${delay}s` }}
         />
       ))}
@@ -77,7 +77,7 @@ function CheckSummary({ check }: { check: RadarCheck | null }) {
       <p>
         {plural(check.form_d_found, 'funding filing')} and {plural(check.awards_found, 'federal award')} found ·{' '}
         <b className="text-ink">{check.added} new</b>
-        {check.matched > 0 && <> · <span className="text-accent">{check.matched} you've covered before</span></>}
+        {check.matched > 0 && <> · <span className="text-warning">{check.matched} you've covered before</span></>}
       </p>
       {check.errors.length > 0 && (
         <Tip tip={{ title: 'Some records could not be read', description: check.errors.join(' · ') }}>
@@ -117,8 +117,8 @@ function SignalCard({
           </Tip>
         )}
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[0.6875rem] uppercase tracking-wider">
-            <span className={clsx('inline-flex items-center gap-1 rounded-full px-2 py-0.5', award ? 'bg-info/12 text-info' : 'bg-success/12 text-success')}>
+          <div className="flex flex-wrap items-center gap-2 font-condensed text-xs uppercase tracking-wide">
+            <span className={clsx('inline-flex items-center gap-1 px-2 py-0.5', award ? 'bg-info/12 text-info' : 'bg-success/12 text-success')}>
               {award ? <Landmark className="size-3" /> : <Building2 className="size-3" />}
               {award ? `${d.program ?? 'SBIR'} award${d.phase ? ` · Phase ${d.phase}` : ''}` : s.is_amendment ? 'SEC filing · update' : 'SEC funding filing'}
             </span>
@@ -130,7 +130,7 @@ function SignalCard({
                   description: [org && `On your ${org.group === 'companies' ? 'covered-companies' : 'organization'} list.`, ...stories.map((m) => `Story: “${m.name}”`)].filter(Boolean).join(' '),
                 }}
               >
-                <span className="inline-flex cursor-help items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-on-accent">
+                <span className="inline-flex cursor-help items-center gap-1 bg-warning px-2 py-0.5 text-panel">
                   <Sparkles className="size-3" /> covered before
                 </span>
               </Tip>
@@ -175,7 +175,7 @@ function SignalCard({
             Write story
           </Button>
         )}
-        <a href={s.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[0.8125rem] text-muted hover:bg-panel-2 hover:text-ink">
+        <a href={s.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 font-condensed text-sm font-semibold text-muted hover:bg-panel-2 hover:text-ink">
           {award ? 'Award record' : 'Filing on sec.gov'} <ArrowUpRight className="size-3.5" />
         </a>
         <span className="flex-1" />
@@ -221,7 +221,7 @@ function SettingsDialog({ open, settings, onClose }: { open: boolean; settings: 
                   type="button"
                   aria-pressed={on}
                   onClick={() => setStates(on ? states.filter((s) => s !== code) : [...states, code])}
-                  className={clsx('rounded-full border px-3 py-1 text-sm transition-colors', on ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-faint')}
+                  className={clsx('border px-3 py-1 text-sm transition-colors', on ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-faint')}
                 >
                   {name}
                 </button>
@@ -398,7 +398,7 @@ export function Radar() {
             ))}
           </div>
           <p className="text-xs text-faint">
-            <span className="mr-1 inline-block size-2 rounded-full bg-accent" /> orange blips are companies Potomac24 has covered before · newest records sit
+            <span className="mr-1 inline-block size-2 rounded-full bg-warning" /> amber blips are companies Potomac24 has covered before · newest records sit
             closest to the centre · bigger blips are bigger amounts
           </p>
         </div>
@@ -417,7 +417,7 @@ export function Radar() {
                 }}
                 className={clsx('rounded-lg px-3 py-1.5 text-sm transition-colors', tab === t.key ? 'bg-accent text-on-accent' : 'text-muted hover:text-ink')}
               >
-                {t.label} <span className="font-mono text-xs opacity-75">{counts?.[t.key] ?? 0}</span>
+                {t.label} <span className="font-condensed text-xs opacity-75">{counts?.[t.key] ?? 0}</span>
               </button>
             </Tip>
           ))}
